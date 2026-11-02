@@ -43,7 +43,9 @@ class PlannerTests(unittest.TestCase):
             self.assertEqual(plan.commands[0].argv, ("uv", "sync", "--locked"))
             self.assertEqual(plan.commands[0].phase, PlanPhase.ACQUISITION)
             self.assertTrue(plan.commands[0].network_required)
-            self.assertEqual(plan.commands[1].argv, ("uv", "run", "python", "-m", "pytest"))
+            self.assertEqual(
+                plan.commands[1].argv, ("uv", "run", "--no-sync", "python", "-m", "pytest")
+            )
             self.assertFalse(plan.commands[1].network_required)
 
     def test_editable_pip_requires_explicit_profile_selection(self) -> None:
@@ -381,8 +383,8 @@ class WorkspaceAndExecutorTests(unittest.TestCase):
                     docker_executable=str(launcher),
                 )
 
-            self.assertEqual(result.status, ExecutionStatus.PASS)
-            self.assertEqual(result.run.state, ResultState.VERIFIED_PASS)
+            self.assertEqual(result.status, ExecutionStatus.PREPARED)
+            self.assertEqual(result.run.state, ResultState.NOT_VERIFIED)
             self.assertIn("uv launched", result.commands[0].stdout)
             self.assertNotIn("PATH", result.commands[0].command.env)
             self.assertNotIn(windows_path, result.commands[0].command.to_json())

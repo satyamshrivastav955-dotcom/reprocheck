@@ -4,6 +4,8 @@
 .pytest_cache
 .ruff_cache
 .venv
+.reprocheck
+**/.reprocheck
 **/.venv
 __pycache__
 dist

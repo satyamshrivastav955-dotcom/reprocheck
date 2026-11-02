@@ -543,7 +543,7 @@ class PythonProfileTests(unittest.TestCase):
         self.assertEqual(plan.profile, "python-uv")
         self.assertEqual(
             [item.argv for item in plan.commands],
-            [("uv", "sync", "--locked"), ("uv", "run", "python", "-m", "pytest")],
+            [("uv", "sync", "--locked"), ("uv", "run", "--no-sync", "python", "-m", "pytest")],
         )
         self.assertTrue(plan.commands[0].network_required)
         self.assertFalse(plan.commands[1].network_required)

@@ -10,14 +10,16 @@ import re
 import shutil
 import signal
 import subprocess
+import sysconfig
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from enum import Enum
 from pathlib import Path, PurePosixPath
 from typing import IO, Callable, Mapping
 
+from ..application.events import EventSink, emit
 from ..models import (
     CommandExecution,
     CommandSpec,
@@ -35,6 +37,8 @@ DEFAULT_MAX_OUTPUT_BYTES = 64 * 1024
 DEFAULT_DOCKER_CPUS = "1"
 DEFAULT_DOCKER_MEMORY = "512m"
 DEFAULT_DOCKER_PIDS_LIMIT = "128"
+DEFAULT_TIMEOUT_SECONDS = 600.0
+DEFAULT_HOST_CPU_SECONDS = 120
 PYTHON_DOCKER_IMAGE = "ghcr.io/astral-sh/uv:python3.12-bookworm-slim"
 NODE_DOCKER_IMAGE = "node:22-slim"
 DEFAULT_ENV_ALLOWLIST = frozenset(
@@ -59,21 +63,23 @@ DEFAULT_ENV_ALLOWLIST = frozenset(
 _SECRET_ENV_RE = __import__("re").compile(
     r"(?i)(?:token|secret|password|passwd|api[_-]?key|private[_-]?key|credential)"
 )
+# Docker client failures start a line with the client's own prefix.  Matching only
+# at line starts (and only for the exit codes the client uses) keeps a test that
+# merely *prints* these words from being reclassified as an infrastructure error.
 _DOCKER_STARTUP_ERROR_RE = re.compile(
-    r"(?:exec: .*executable file not found in \$PATH|"
-    r"OCI runtime .* failed|docker: (?:error|cannot)|Error response from daemon|"
-    r"Cannot connect to the Docker daemon|"
-    r"The command ['\"]?docker(?:\.exe)?['\"]? could not be found|"
-    r"docker(?:\.exe)?: command not found)",
-    re.IGNORECASE,
+    r"^\s*(?:docker(?:\.exe)?: |error response from daemon|"
+    r"cannot connect to the docker daemon|"
+    r"the command ['\"]?docker(?:\.exe)?['\"]? could not be found)",
+    re.IGNORECASE | re.MULTILINE,
 )
+_DOCKER_CLIENT_EXIT_CODES = frozenset({1, 125, 126, 127})
 _CONTAINER_HOST_ENV_NAMES = frozenset(
     {"PATH", "PATHEXT", "HOME", "USER", "USERNAME", "TEMP", "TMP", "TMPDIR", "SYSTEMROOT"}
 )
 
 
 def docker_image_for_profile(profile: str) -> str:
-    """Return the pinned default image for a supported verification profile."""
+    """Return the default image tag for a supported verification profile."""
 
     return NODE_DOCKER_IMAGE if profile == "node-npm" else PYTHON_DOCKER_IMAGE
 
@@ -87,6 +93,9 @@ class VerificationStatus(str, Enum):
     TIMEOUT = "timeout"
     INFRA_ERROR = "infra_error"
     DENIED = "denied"
+    PREPARED = "prepared"
+    CANCELED = "canceled"
+    ACQUISITION_FAILED = "acquisition_failed"
 
 
 # A shorter name is useful to callers that model command execution rather than
@@ -119,9 +128,24 @@ def _container_environment(
     return container_environment
 
 
-def _is_docker_startup_error(stderr: str) -> bool:
-    """Return whether Docker failed before the requested process could start."""
+def _mount_field(value: str) -> str:
+    """Quote one ``--mount`` field the way Docker parses it (CSV), so a path that
+    contains a comma or a quote cannot add or change mount options."""
 
+    if any(character in value for character in (",", '"', "\n", "\r")):
+        return '"' + value.replace('"', '""') + '"'
+    return value
+
+
+def _is_docker_startup_error(stderr: str, exit_code: int | None = None) -> bool:
+    """Return whether Docker failed before the requested process could start.
+
+    A successful exit (0) is never a startup error, and the exit code must be one
+    the Docker client itself produces.
+    """
+
+    if exit_code is not None and exit_code not in _DOCKER_CLIENT_EXIT_CODES:
+        return False
     return _DOCKER_STARTUP_ERROR_RE.search(stderr) is not None
 
 
@@ -146,6 +170,14 @@ def sanitize_environment(
     return sanitized
 
 
+def evidence_environment(environment: Mapping[str, str]) -> dict[str, str]:
+    """Portable observations retain names without disclosing host path/user values."""
+    return {
+        name: "<REDACTED_HOST_VALUE>" if name in _CONTAINER_HOST_ENV_NAMES else value
+        for name, value in environment.items()
+    }
+
+
 def _omitted_environment_names(
     source: Mapping[str, str], *, allowlist: frozenset[str]
 ) -> tuple[str, ...]:
@@ -165,13 +197,30 @@ def _environment_fingerprint(
         separators=(",", ":"),
     ).encode("utf-8")
     return EnvironmentFingerprint(
-        os_name=platform.system(),
-        architecture=platform.machine(),
-        os_version=platform.platform(),
-        python_version=platform.python_version(),
-        runtime_versions={"python": platform.python_version()},
-        tool_versions={"backend": backend},
+        os_name="unknown" if backend == "docker" else platform.system(),
+        architecture="unknown"
+        if backend == "docker"
+        else (platform.machine() or sysconfig.get_platform()),
+        os_version=None if backend == "docker" else platform.platform(),
+        python_version=None if backend == "docker" else platform.python_version(),
+        runtime_versions={} if backend == "docker" else {"python": platform.python_version()},
+        tool_versions={"backend": backend, "measurement_scope": "launcher environment"},
         environment_digest=hashlib.sha256(digest_input).hexdigest(),
+    )
+
+
+def verification_completed(plan: VerificationPlan, commands: tuple[CommandExecution, ...]) -> bool:
+    """A pass requires the complete required argv sequence, including verification."""
+    return (
+        any(item.phase is PlanPhase.VERIFICATION for item in plan.commands)
+        and len(commands) == len(plan.commands)
+        and all(
+            observed.succeeded
+            and observed.result_state is ResultState.VERIFIED_PASS
+            and (observed.command.executable, *observed.command.args) == planned.argv
+            and (observed.command.cwd or ".") == (planned.command.cwd or ".")
+            for planned, observed in zip(plan.commands, commands, strict=True)
+        )
     )
 
 
@@ -182,6 +231,8 @@ def _resource_preexec(
 ) -> tuple[Callable[[], None] | None, tuple[str, ...]]:
     if os.name == "nt":
         return None, ("Process resource limits are unavailable on this platform.",)
+    if threading.active_count() > 1:
+        return None, ("Host resource limits omitted while terminal threads are active.",)
     try:
         import resource
     except ImportError:
@@ -204,29 +255,57 @@ class _OutputCollector:
     def __init__(self, stream: IO[bytes], maximum: int) -> None:
         self._stream = stream
         self._maximum = maximum
-        self._chunks: list[bytes] = []
-        self._size = 0
+        # Keep the beginning and the end: a test runner's summary is at the end.
+        self._head_limit = maximum // 2
+        self._tail_limit = maximum - self._head_limit
+        self._head = bytearray()
+        self._tail = bytearray()
+        self._total = 0
+        self.error: str | None = None
         self._thread = threading.Thread(target=self._collect, daemon=True)
 
     def start(self) -> None:
         self._thread.start()
 
     def _collect(self) -> None:
+        try:
+            self._read()
+        except (OSError, ValueError):
+            self.error = "Output pipe could not be read completely."
+
+    def _read(self) -> None:
         stream = self._stream
         while True:
             chunk = stream.read(8192)
             if not chunk:
                 return
-            if self._size < self._maximum:
-                remaining = self._maximum - self._size
-                self._chunks.append(chunk[:remaining])
-                self._size += min(len(chunk), remaining)
+            self._total += len(chunk)
+            room = self._head_limit - len(self._head)
+            if room > 0:
+                self._head += chunk[:room]
+                chunk = chunk[room:]
+            if chunk and self._tail_limit:
+                self._tail += chunk
+                if len(self._tail) > self._tail_limit:
+                    del self._tail[: len(self._tail) - self._tail_limit]
 
     def join(self) -> None:
         self._thread.join(timeout=5.0)
 
+    @property
+    def complete(self) -> bool:
+        return not self._thread.is_alive() and self.error is None
+
     def value(self) -> str:
-        return b"".join(self._chunks).decode("utf-8", errors="replace")
+        if self._total <= self._maximum:
+            value = bytes(self._head) + bytes(self._tail)
+        else:
+            marker = b"<TRUNCATED>"
+            room = max(0, self._maximum - len(marker))
+            head = bytes(self._head)[: room // 2]
+            tail = bytes(self._tail)[len(self._tail) - (room - len(head)) :] if room else b""
+            value = (head + marker + tail)[: self._maximum]
+        return value.decode("utf-8", errors="replace")
 
 
 @dataclass(frozen=True)
@@ -236,15 +315,37 @@ class _ProcessOutcome:
     stderr: str
     timed_out: bool
     error: str | None = None
+    canceled: bool = False
 
 
 def _terminate_process_group(process: subprocess.Popen[bytes]) -> None:
     if os.name == "nt":
+        if process.poll() is not None:
+            # An exited root no longer identifies a Windows process tree safely.
+            # Escaped descendants require stronger isolation; do not kill a reused PID.
+            return
         try:
-            process.send_signal(getattr(signal, "CTRL_BREAK_EVENT", signal.SIGTERM))
-            process.wait(timeout=0.5)
+            # Kill the owned tree while its root PID still exists; a cooperative
+            # parent can exit on CTRL_BREAK while leaving descendants behind.
+            subprocess.run(
+                ["taskkill", "/PID", str(process.pid), "/T", "/F"],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=5,
+                check=False,
+            )
         except (OSError, subprocess.TimeoutExpired):
-            process.kill()
+            pass
+        if process.poll() is None:
+            try:
+                process.kill()
+            except OSError:
+                pass
+        try:
+            process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            pass
         return
 
     killpg = getattr(os, "killpg", None)
@@ -252,8 +353,9 @@ def _terminate_process_group(process: subprocess.Popen[bytes]) -> None:
     sigkill = getattr(signal, "SIGKILL", signal.SIGTERM)
 
     if callable(killpg) and callable(getpgid):
+        group_id = process.pid  # start_new_session creates this owned group.
         try:
-            killpg(getpgid(process.pid), signal.SIGTERM)
+            killpg(group_id, signal.SIGTERM)
         except (OSError, ProcessLookupError):
             try:
                 process.terminate()
@@ -262,17 +364,20 @@ def _terminate_process_group(process: subprocess.Popen[bytes]) -> None:
         try:
             process.wait(timeout=0.5)
         except subprocess.TimeoutExpired:
+            pass
+        # The leader may exit before descendants that ignore SIGTERM. Keep the
+        # captured group ID and reap the entire group regardless of leader status.
+        try:
+            killpg(group_id, sigkill)
+        except (OSError, ProcessLookupError):
             try:
-                killpg(getpgid(process.pid), sigkill)
-            except (OSError, ProcessLookupError):
-                try:
-                    process.kill()
-                except OSError:
-                    pass
-            try:
-                process.wait(timeout=1.0)
-            except subprocess.TimeoutExpired:
+                process.kill()
+            except OSError:
                 pass
+        try:
+            process.wait(timeout=1.0)
+        except subprocess.TimeoutExpired:
+            pass
     else:
         try:
             process.terminate()
@@ -290,6 +395,7 @@ def _run_argv(
     maximum_output_bytes: int,
     cpu_seconds: int | None,
     address_space_bytes: int | None,
+    cancellation: threading.Event | None = None,
 ) -> _ProcessOutcome:
     if not argv or any(not isinstance(item, str) or not item for item in argv):
         return _ProcessOutcome(None, "", "", False, "command argv must contain non-empty strings")
@@ -325,18 +431,50 @@ def _run_argv(
     stdout.start()
     stderr.start()
     timed_out = False
+    canceled = False
     try:
-        process.wait(timeout=timeout_seconds)
-    except subprocess.TimeoutExpired:
-        timed_out = True
+        deadline = time.monotonic() + timeout_seconds if timeout_seconds is not None else None
+        while process.poll() is None:
+            if cancellation is not None and cancellation.is_set():
+                canceled = True
+                break
+            if deadline is not None and time.monotonic() >= deadline:
+                timed_out = True
+                break
+            try:
+                process.wait(timeout=0.1)
+            except subprocess.TimeoutExpired:
+                continue
+        if timed_out or canceled:
+            _terminate_process_group(process)
+    except KeyboardInterrupt:
         _terminate_process_group(process)
-    stdout.join()
-    stderr.join()
+        if cancellation is None:
+            raise
+        cancellation.set()
+        canceled = True
+    except BaseException:
+        _terminate_process_group(process)
+        raise
+    finally:
+        stdout.join()
+        stderr.join()
+    incomplete = not stdout.complete or not stderr.complete
+    if incomplete:
+        # An exited leader can leave owned descendants holding its output pipes.
+        # Do not report complete command evidence while capture is still active.
+        _terminate_process_group(process)
+        stdout.join()
+        stderr.join()
     return _ProcessOutcome(
         process.returncode,
         stdout.value(),
         stderr.value(),
         timed_out,
+        error="Output capture incomplete; a pipe failed or a descendant retained command pipes."
+        if incomplete
+        else None,
+        canceled=canceled,
     )
 
 
@@ -379,6 +517,8 @@ def _executed_check_id(plan: VerificationPlan, planned: PlannedCommand) -> str |
     argv = planned.argv
     if plan.profile == "python-uv" and argv[:2] == ("uv", "run"):
         argv = argv[2:]
+        if argv[:1] == ("--no-sync",):
+            argv = argv[1:]
     elif plan.profile not in {"python-pip-editable", "node-npm"}:
         return None
     if argv[:3] in {("python", "-m", "pytest"), ("python", "-m", "unittest")}:
@@ -418,10 +558,14 @@ class SubprocessExecutor:
         docker_memory: str = DEFAULT_DOCKER_MEMORY,
         docker_pids_limit: str = DEFAULT_DOCKER_PIDS_LIMIT,
         max_output_bytes: int = DEFAULT_MAX_OUTPUT_BYTES,
-        default_timeout_seconds: float = 600.0,
-        cpu_seconds: int | None = 120,
+        default_timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
+        cpu_seconds: int | None = DEFAULT_HOST_CPU_SECONDS,
         address_space_bytes: int | None = None,
         environment_allowlist: frozenset[str] = DEFAULT_ENV_ALLOWLIST,
+        event_sink: EventSink | None = None,
+        cancellation: threading.Event | None = None,
+        launch_environment: Mapping[str, str] | None = None,
+        docker_evidence: Mapping[str, str] | None = None,
     ) -> None:
         if backend not in {"host", "docker"}:
             raise ValueError("backend must be 'host' or 'docker'")
@@ -431,6 +575,7 @@ class SubprocessExecutor:
         self.allow_host_exec = allow_host_exec
         self.docker_executable = docker_executable
         self.docker_image = docker_image
+        self.docker_evidence = docker_evidence
         self.docker_cpus = docker_cpus
         self.docker_memory = docker_memory
         self.docker_pids_limit = docker_pids_limit
@@ -439,6 +584,11 @@ class SubprocessExecutor:
         self.cpu_seconds = cpu_seconds
         self.address_space_bytes = address_space_bytes
         self.environment_allowlist = environment_allowlist
+        self.event_sink = event_sink
+        self.cancellation = cancellation or threading.Event()
+        self.launch_environment = sanitize_environment(
+            source=launch_environment, allowlist=environment_allowlist
+        )
 
     @property
     def docker_available(self) -> bool:
@@ -447,6 +597,7 @@ class SubprocessExecutor:
     def _environment(self, command: CommandSpec) -> tuple[dict[str, str], tuple[str, ...]]:
         explicit = dict(command.env)
         environment = sanitize_environment(
+            source=self.launch_environment,
             overrides=explicit,
             allowlist=self.environment_allowlist,
         )
@@ -457,7 +608,8 @@ class SubprocessExecutor:
         limitations: tuple[str, ...] = ()
         if omitted:
             limitations = (
-                "Environment variables outside the allowlist were omitted: " + ", ".join(omitted),
+                f"{len(omitted)} environment variable(s) outside the allowlist were omitted "
+                "(names withheld).",
             )
         return environment, limitations
 
@@ -468,6 +620,7 @@ class SubprocessExecutor:
         workspace: Path,
         environment: Mapping[str, str],
         image: str,
+        cidfile: Path | None = None,
     ) -> tuple[str, ...]:
         network = "bridge" if planned.network_required else "none"
         env_args: list[str] = []
@@ -477,6 +630,8 @@ class SubprocessExecutor:
             self.docker_executable,
             "run",
             "--rm",
+            "--pull=never",
+            *(("--cidfile", str(cidfile)) if cidfile is not None else ()),
             "--network",
             network,
             "--cap-drop=ALL",
@@ -490,13 +645,58 @@ class SubprocessExecutor:
             "--tmpfs",
             "/tmp:rw,noexec,nosuid,size=64m",
             "--mount",
-            f"type=bind,src={workspace},dst=/workspace",
+            f"type=bind,{_mount_field('src=' + str(workspace))},dst=/workspace",
             "--workdir",
-            "/workspace",
+            "/workspace"
+            + ("/" + (planned.command.cwd or "") if planned.command.cwd not in {None, "."} else ""),
             *env_args,
             image,
             *planned.argv,
         )
+
+    def _stop_container(self, cidfile: Path) -> str | None:
+        """Remove only the container ID recorded by this owned invocation."""
+        try:
+            container_id = cidfile.read_text(encoding="ascii").strip()
+            if not re.fullmatch(r"[a-f0-9]{12,64}", container_id):
+                return "Owned container cleanup: invalid container ID; no removal attempted."
+            completed = subprocess.run(
+                [self.docker_executable, "rm", "--force", container_id],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=10,
+                check=False,
+            )
+            if completed.returncode != 0:
+                # --rm may already have removed it; confirm absence rather than guessing.
+                inspected = subprocess.run(
+                    [
+                        self.docker_executable,
+                        "container",
+                        "ls",
+                        "--all",
+                        "--quiet",
+                        "--no-trunc",
+                        "--filter",
+                        f"id={container_id}",
+                    ],
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.DEVNULL,
+                    timeout=10,
+                    check=False,
+                )
+                if inspected.returncode != 0:
+                    return "Owned container cleanup could not be confirmed: Docker query failed."
+                if inspected.stdout.strip():
+                    return "Owned container cleanup failed; the recorded container still exists."
+        except FileNotFoundError:
+            if cidfile.exists():
+                return "Owned container cleanup failed: Docker executable unavailable."
+        except (OSError, subprocess.TimeoutExpired, UnicodeError) as error:
+            return "Owned container cleanup could not be confirmed: " + bounded_redact(str(error))
+        return None
 
     def _control_result(
         self,
@@ -534,13 +734,67 @@ class SubprocessExecutor:
         if approved is not None and not isinstance(approved, bool):
             raise TypeError("approved must be an explicit boolean")
         effective_run_id = run_id or f"{plan.profile}-run"
-        safe_environment = sanitize_environment(allowlist=self.environment_allowlist)
+        safe_environment = self.launch_environment
         environment = _environment_fingerprint(
             _container_environment(safe_environment, profile=plan.profile)
             if self.backend == "docker"
             else safe_environment,
             self.backend,
         )
+        # Include all effective command overrides in the run's input identity.
+        command_inputs = [self._environment(item.command)[0] for item in plan.commands]
+        if self.backend == "docker":
+            command_inputs = [
+                _container_environment(item, profile=plan.profile) for item in command_inputs
+            ]
+        environment = replace(
+            environment,
+            environment_digest=hashlib.sha256(
+                json.dumps(
+                    {"launch": environment.environment_digest, "commands": command_inputs},
+                    sort_keys=True,
+                    separators=(",", ":"),
+                ).encode()
+            ).hexdigest(),
+        )
+        environment = replace(
+            environment,
+            tool_versions={
+                **environment.tool_versions,
+                "image_reference": self.docker_image or docker_image_for_profile(plan.profile)
+                if self.backend == "docker"
+                else "not_applicable",
+                "executor_settings_digest": hashlib.sha256(
+                    json.dumps(
+                        {
+                            "docker_executable": self.docker_executable
+                            if self.backend == "docker"
+                            else None,
+                            "docker_cpus": self.docker_cpus,
+                            "docker_memory": self.docker_memory,
+                            "docker_pids_limit": self.docker_pids_limit,
+                            "max_output_bytes": self.max_output_bytes,
+                            "default_timeout_seconds": self.default_timeout_seconds,
+                            "cpu_seconds": self.cpu_seconds,
+                            "address_space_bytes": self.address_space_bytes,
+                            "environment_allowlist": sorted(self.environment_allowlist),
+                        },
+                        sort_keys=True,
+                    ).encode()
+                ).hexdigest(),
+            },
+        )
+        if self.backend == "docker" and self.docker_evidence is not None:
+            environment = replace(
+                environment,
+                os_name=self.docker_evidence["os"],
+                architecture=self.docker_evidence["architecture"],
+                tool_versions={
+                    **environment.tool_versions,
+                    "image_id": self.docker_evidence["id"],
+                    "measurement_scope": "installed image identity and launch inputs",
+                },
+            )
         if approved is not True:
             return self._control_result(
                 plan,
@@ -580,6 +834,15 @@ class SubprocessExecutor:
             )
         else:
             limitations.add(
+                "Child runtime and dependency resolution versions are not measured separately. "
+                + (
+                    "Installed image OS, architecture, and immutable ID were recorded."
+                    if self.docker_evidence
+                    else "Image OS, architecture and immutable ID were unavailable; "
+                    "mutable tags remain outside proven equivalence."
+                )
+            )
+            limitations.add(
                 "Docker execution is backend-isolated, but sandbox completeness is not claimed."
             )
             if plan.profile == "python-pip-editable":
@@ -604,10 +867,27 @@ class SubprocessExecutor:
         evidence: list[Evidence] = []
         run_error: str | None = None
         overall_status = VerificationStatus.PASS
+        cleanup_failures: list[str] = []
         try:
             source = workspace_source or plan.repository
+            from ..application.contracts import source_metadata_digest
+            from ..fingerprint import fingerprint_repository
+
+            source_identity = fingerprint_repository(source)
+            source_metadata = source_metadata_digest(source)
             with materialize_workspace(source) as workspace:
+                if (
+                    fingerprint_repository(workspace) != source_identity
+                    or source_metadata_digest(workspace) != source_metadata
+                ):
+                    raise WorkspaceError(
+                        "Inputs changed while materializing the independent workspace."
+                    )
+                emit(self.event_sink, "workspace", effective_run_id, "Independent workspace ready")
                 for index, planned in enumerate(plan.commands):
+                    if self.cancellation is not None and self.cancellation.is_set():
+                        overall_status = VerificationStatus.CANCELED
+                        break
                     command = planned.command
                     command_environment, env_limitations = self._environment(command)
                     limitations.update(env_limitations)
@@ -620,13 +900,14 @@ class SubprocessExecutor:
                         executable=command.executable,
                         args=command.args,
                         cwd=command.cwd,
-                        env=container_environment,
+                        env=evidence_environment(container_environment),
                         timeout_seconds=command.timeout_seconds,
                         description=command.description,
                     )
                     try:
                         cwd = _safe_cwd(workspace, command)
                         argv = planned.argv
+                        cidfile = workspace.parent / f"{workspace.name}-command-{index}.cid"
                         if self.backend == "docker":
                             image = self.docker_image or (docker_image_for_profile(plan.profile))
                             argv = self._docker_argv(
@@ -634,6 +915,7 @@ class SubprocessExecutor:
                                 workspace=workspace,
                                 environment=container_environment,
                                 image=image,
+                                cidfile=cidfile,
                             )
                             cwd = workspace
                         timeout = command.timeout_seconds or self.default_timeout_seconds
@@ -641,25 +923,55 @@ class SubprocessExecutor:
                             raise ValueError("command timeout must be positive")
                         command_started = _now()
                         monotonic_started = time.monotonic()
-                        process_outcome = _run_argv(
-                            argv,
-                            cwd=cwd,
-                            environment=command_environment,
-                            timeout_seconds=timeout,
-                            maximum_output_bytes=self.max_output_bytes,
-                            cpu_seconds=self.cpu_seconds,
-                            address_space_bytes=self.address_space_bytes,
+                        emit(
+                            self.event_sink,
+                            "command_started",
+                            effective_run_id,
+                            planned.purpose,
+                            planned.phase.value,
                         )
+                        try:
+                            process_outcome = _run_argv(
+                                argv,
+                                cwd=cwd,
+                                environment=command_environment,
+                                timeout_seconds=timeout,
+                                maximum_output_bytes=self.max_output_bytes,
+                                cpu_seconds=self.cpu_seconds,
+                                address_space_bytes=self.address_space_bytes,
+                                cancellation=self.cancellation,
+                            )
+                        finally:
+                            if self.backend == "docker":
+                                try:
+                                    cleanup_error = self._stop_container(cidfile)
+                                    if cleanup_error:
+                                        cleanup_failures.append(cleanup_error)
+                                except OSError as error:
+                                    cleanup_failures.append(
+                                        "Owned container cleanup failed: "
+                                        + bounded_redact(str(error))
+                                    )
+                                try:
+                                    cidfile.unlink(missing_ok=True)
+                                except OSError as error:
+                                    cleanup_failures.append(
+                                        "Container ID file cleanup failed: "
+                                        + bounded_redact(str(error))
+                                    )
                         duration_ms = int((time.monotonic() - monotonic_started) * 1000)
                         finished = _now()
-                        if process_outcome.timed_out:
+                        if process_outcome.canceled:
+                            command_status = VerificationStatus.CANCELED
+                            result_state = ResultState.NOT_VERIFIED
+                        elif process_outcome.timed_out:
                             command_status = VerificationStatus.TIMEOUT
                             result_state = ResultState.NOT_VERIFIED
                         elif process_outcome.error is not None:
                             command_status = VerificationStatus.INFRA_ERROR
                             result_state = ResultState.NOT_VERIFIED
                         elif self.backend == "docker" and _is_docker_startup_error(
-                            process_outcome.stderr
+                            process_outcome.stderr, process_outcome.exit_code
                         ):
                             command_status = VerificationStatus.INFRA_ERROR
                             result_state = ResultState.NOT_VERIFIED
@@ -667,7 +979,11 @@ class SubprocessExecutor:
                             command_status = VerificationStatus.PASS
                             result_state = ResultState.VERIFIED_PASS
                         else:
-                            command_status = VerificationStatus.FAIL
+                            command_status = (
+                                VerificationStatus.ACQUISITION_FAILED
+                                if planned.phase is PlanPhase.ACQUISITION
+                                else VerificationStatus.FAIL
+                            )
                             result_state = ResultState.VERIFIED_FAIL
                         safe_command_execution = CommandExecution(
                             command=safe_command,
@@ -683,9 +999,21 @@ class SubprocessExecutor:
                             duration_ms=duration_ms,
                             timed_out=process_outcome.timed_out,
                         )
+                    except KeyboardInterrupt:
+                        self.cancellation.set()
+                        command_status = VerificationStatus.CANCELED
+                        safe_command_execution = CommandExecution(
+                            command=safe_command,
+                            result_state=ResultState.NOT_VERIFIED,
+                            stderr="Interrupted; command completion was not observed.",
+                            started_at=_now(),
+                            finished_at=_now(),
+                        )
                     except (OSError, ValueError, WorkspaceError) as error:
                         command_status = VerificationStatus.INFRA_ERROR
-                        run_error = bounded_redact(str(error))
+                        run_error = bounded_redact(
+                            "; ".join((str(error), *getattr(error, "__notes__", ())))
+                        )
                         safe_command_execution = CommandExecution(
                             command=safe_command,
                             result_state=ResultState.NOT_VERIFIED,
@@ -695,6 +1023,13 @@ class SubprocessExecutor:
                         )
 
                     command_executions.append(safe_command_execution)
+                    emit(
+                        self.event_sink,
+                        "command_finished",
+                        effective_run_id,
+                        f"{planned.purpose}: {command_status.value}",
+                        planned.phase.value,
+                    )
                     evidence_id = f"{effective_run_id}-command-{index + 1}"
                     evidence.append(
                         Evidence(
@@ -723,13 +1058,40 @@ class SubprocessExecutor:
                     try:
                         workspace_observer(workspace)
                     except (OSError, ValueError, WorkspaceError) as error:
-                        overall_status = VerificationStatus.INFRA_ERROR
-                        run_error = bounded_redact(str(error))
+                        if overall_status is VerificationStatus.PASS:
+                            overall_status = VerificationStatus.INFRA_ERROR
+                        run_error = bounded_redact("; ".join(filter(None, (run_error, str(error)))))
+        except KeyboardInterrupt:
+            self.cancellation.set()
+            overall_status = VerificationStatus.CANCELED
+            run_error = "Interrupted; partial evidence does not establish verification."
         except (OSError, RuntimeError, WorkspaceError) as error:
-            overall_status = VerificationStatus.INFRA_ERROR
-            run_error = bounded_redact(str(error))
+            if overall_status is VerificationStatus.PASS:
+                overall_status = VerificationStatus.INFRA_ERROR
+            run_error = bounded_redact(
+                "; ".join(filter(None, (run_error, str(error), *getattr(error, "__notes__", ()))))
+            )
 
         finished = _now()
+        if cleanup_failures:
+            limitations.update(cleanup_failures)
+            run_error = bounded_redact("; ".join(filter(None, (run_error, *cleanup_failures))))
+            if overall_status is VerificationStatus.PASS:
+                overall_status = VerificationStatus.INFRA_ERROR
+        if overall_status is VerificationStatus.PASS and not any(
+            item.phase is PlanPhase.VERIFICATION for item in plan.commands
+        ):
+            overall_status = VerificationStatus.PREPARED
+            limitations.add(
+                "Environment prepared; no verification command was planned or executed."
+            )
+        if overall_status is VerificationStatus.PASS and not verification_completed(
+            plan, tuple(command_executions)
+        ):
+            overall_status = VerificationStatus.INFRA_ERROR
+            run_error = "Required verification command evidence is incomplete."
+        if overall_status is VerificationStatus.CANCELED:
+            limitations.add("Execution canceled; partial evidence does not establish verification.")
         if overall_status is VerificationStatus.PASS:
             run_state = ResultState.VERIFIED_PASS
         elif overall_status is VerificationStatus.FAIL:
@@ -747,6 +1109,7 @@ class SubprocessExecutor:
             finished_at=finished,
             error=run_error,
         )
+        emit(self.event_sink, "run_finished", effective_run_id, overall_status.value)
         return ExecutionResult(
             status=overall_status,
             profile=plan.profile,
@@ -812,7 +1175,9 @@ __all__ = [
     "DEFAULT_DOCKER_PIDS_LIMIT",
     "NODE_DOCKER_IMAGE",
     "PYTHON_DOCKER_IMAGE",
+    "DEFAULT_HOST_CPU_SECONDS",
     "DEFAULT_MAX_OUTPUT_BYTES",
+    "DEFAULT_TIMEOUT_SECONDS",
     "ExecutionResult",
     "ExecutionStatus",
     "DockerExecutor",

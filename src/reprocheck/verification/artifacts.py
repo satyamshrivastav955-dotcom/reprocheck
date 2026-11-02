@@ -3,13 +3,34 @@
 from __future__ import annotations
 
 import os
+import stat
+import time
 from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
+from ..discovery import adopt_descriptor
 from ..models import JSONValue
 
-ARTIFACT_FINGERPRINT_ALGORITHM = "artifacts-v1"
+ARTIFACT_FINGERPRINT_ALGORITHM = "artifacts-v2"
+MAX_ARTIFACT_ENTRIES = 10000
+MAX_ARTIFACT_BYTES = 256 * 1024 * 1024
+MAX_ARTIFACT_SECONDS = 30.0
+
+
+@dataclass
+class _ArtifactBudget:
+    entries: int = 0
+    bytes_read: int = 0
+    started: float = 0.0
+
+    def check(self) -> None:
+        if self.entries > MAX_ARTIFACT_ENTRIES:
+            raise ArtifactError("selected artifacts exceed the 10000-entry limit")
+        if self.bytes_read > MAX_ARTIFACT_BYTES:
+            raise ArtifactError("selected artifacts exceed the 256 MiB read limit")
+        if time.monotonic() - self.started > MAX_ARTIFACT_SECONDS:
+            raise ArtifactError("selected artifacts exceed the 30-second collection limit")
 
 
 class ArtifactError(ValueError):
@@ -42,6 +63,8 @@ class ArtifactManifest:
     missing: tuple[str, ...]
     complete: bool
     digest: str | None
+    directories: tuple[str, ...] = ()
+    errors: tuple[str, ...] = ()
 
     def to_dict(self) -> dict[str, JSONValue]:
         return {
@@ -51,6 +74,12 @@ class ArtifactManifest:
             "missing": list(self.missing),
             "complete": self.complete,
             "digest": self.digest,
+            "directories": list(self.directories),
+            "errors": list(self.errors),
+            "comparison_policy": (
+                "relative paths, directory membership, file sizes and SHA-256; "
+                "no timestamps or permissions"
+            ),
         }
 
 
@@ -69,6 +98,7 @@ def _relative_path(value: str) -> PurePosixPath:
         or relative == PurePosixPath(".")
         or relative.as_posix() != normalized
         or any(part in {"", ".", ".."} for part in relative.parts)
+        or any(":" in part for part in relative.parts)
     ):
         raise ArtifactError(f"artifact path must be workspace-relative: {value!r}")
     return relative
@@ -82,6 +112,11 @@ def normalize_artifact_paths(paths: tuple[str, ...] | list[str]) -> tuple[str, .
 
 def _contained_path(root: Path, relative: PurePosixPath) -> Path:
     candidate = root.joinpath(*relative.parts)
+    current = root
+    for part in relative.parts:
+        current = current / part
+        if current.is_symlink() or current.is_junction():
+            raise ArtifactError(f"artifact path is redirected: {relative.as_posix()!r}")
     try:
         candidate.resolve(strict=False).relative_to(root.resolve(strict=True))
     except (OSError, RuntimeError, ValueError) as error:
@@ -89,30 +124,36 @@ def _contained_path(root: Path, relative: PurePosixPath) -> Path:
     return candidate
 
 
-def _file_digest(path: Path) -> tuple[int, str]:
+def _file_digest(path: Path, budget: _ArtifactBudget) -> tuple[int, str]:
     digest = sha256()
     size = 0
     try:
         descriptor = os.open(
-            path, os.O_RDONLY | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0)
+            path,
+            os.O_RDONLY
+            | getattr(os, "O_CLOEXEC", 0)
+            | getattr(os, "O_NOFOLLOW", 0)
+            | getattr(os, "O_NONBLOCK", 0),
         )
     except OSError as error:
         raise ArtifactError(f"cannot open artifact safely: {path}") from error
-    try:
-        with os.fdopen(descriptor, "rb") as stream:
-            while chunk := stream.read(1024 * 1024):
-                size += len(chunk)
-                digest.update(chunk)
-    except BaseException:
-        try:
-            os.close(descriptor)
-        except OSError:
-            pass
-        raise
+    with adopt_descriptor(descriptor, "rb") as stream:
+        if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+            raise ArtifactError("artifact changed to a non-regular file")
+        while chunk := stream.read(1024 * 1024):
+            size += len(chunk)
+            budget.bytes_read += len(chunk)
+            budget.check()
+            digest.update(chunk)
     return size, digest.hexdigest()
 
 
-def _regular_files(root: Path, relative: PurePosixPath) -> tuple[PurePosixPath, ...]:
+def _regular_files(
+    root: Path,
+    relative: PurePosixPath,
+    budget: _ArtifactBudget,
+    directories: set[str],
+) -> tuple[PurePosixPath, ...]:
     candidate = _contained_path(root, relative)
     if candidate.is_symlink():
         raise ArtifactError(f"artifact path is a symlink: {relative.as_posix()!r}")
@@ -124,22 +165,40 @@ def _regular_files(root: Path, relative: PurePosixPath) -> tuple[PurePosixPath, 
         )
 
     files: list[PurePosixPath] = []
-    with os.scandir(candidate) as entries:
-        for entry in sorted(entries, key=lambda item: item.name):
-            child = relative / entry.name
-            if entry.is_symlink():
-                raise ArtifactError(f"artifact contains a symlink: {child.as_posix()!r}")
-            if entry.is_dir(follow_symlinks=False):
-                files.extend(_regular_files(root, child))
-            elif entry.is_file(follow_symlinks=False):
-                files.append(child)
-            else:
-                raise ArtifactError(f"artifact contains a non-regular entry: {child.as_posix()!r}")
+    pending = [relative]
+    while pending:
+        directory = pending.pop()
+        directories.add(directory.as_posix())
+        with os.scandir(_contained_path(root, directory)) as entries:
+            for entry in entries:
+                budget.entries += 1
+                budget.check()
+                child = directory / entry.name
+                if entry.is_symlink() or Path(entry.path).is_junction():
+                    raise ArtifactError(f"artifact contains a symlink: {child.as_posix()!r}")
+                if entry.is_dir(follow_symlinks=False):
+                    pending.append(child)
+                elif entry.is_file(follow_symlinks=False):
+                    files.append(child)
+                else:
+                    raise ArtifactError(
+                        f"artifact contains a non-regular entry: {child.as_posix()!r}"
+                    )
     return tuple(files)
 
 
-def _aggregate_digest(files: tuple[ArtifactFile, ...]) -> str:
+def _aggregate_digest(
+    files: tuple[ArtifactFile, ...],
+    directories: tuple[str, ...] = (),
+    *,
+    algorithm: str = "artifacts-v2",
+) -> str:
     digest = sha256()
+    if algorithm == "artifacts-v2":
+        digest.update(b"artifacts-v2\x00")
+        for directory in directories:
+            value = directory.encode("utf-8")
+            digest.update(b"D" + len(value).to_bytes(8, "big") + value)
     for item in files:
         path_bytes = item.path.encode("utf-8")
         digest.update(len(path_bytes).to_bytes(8, "big"))
@@ -157,8 +216,10 @@ def collect_artifacts(workspace: Path, paths: tuple[str, ...] | list[str]) -> Ar
         return ArtifactManifest(ARTIFACT_FINGERPRINT_ALGORITHM, (), (), (), False, None)
 
     files_by_path: dict[str, Path] = {}
+    directories: set[str] = set()
     missing: list[str] = []
     root = workspace.resolve(strict=True)
+    budget = _ArtifactBudget(started=time.monotonic())
     for value in normalized:
         relative = PurePosixPath(value)
         candidate = _contained_path(root, relative)
@@ -167,12 +228,15 @@ def collect_artifacts(workspace: Path, paths: tuple[str, ...] | list[str]) -> Ar
         if not candidate.exists():
             missing.append(value)
             continue
-        for file_relative in _regular_files(root, relative):
+        budget.entries += 1
+        budget.check()
+        for file_relative in _regular_files(root, relative, budget, directories):
             files_by_path[file_relative.as_posix()] = _contained_path(root, file_relative)
 
     artifact_files: list[ArtifactFile] = []
     for value in sorted(files_by_path):
-        size, file_hash = _file_digest(files_by_path[value])
+        budget.check()
+        size, file_hash = _file_digest(files_by_path[value], budget)
         artifact_files.append(ArtifactFile(value, size, file_hash))
     collected = tuple(artifact_files)
     complete = not missing and bool(collected)
@@ -182,15 +246,26 @@ def collect_artifacts(workspace: Path, paths: tuple[str, ...] | list[str]) -> Ar
         files=collected,
         missing=tuple(missing),
         complete=complete,
-        digest=_aggregate_digest(collected) if complete else None,
+        digest=_aggregate_digest(collected, tuple(sorted(directories))) if complete else None,
+        directories=tuple(sorted(directories)),
     )
 
 
-def empty_artifact_manifest(paths: tuple[str, ...] | list[str]) -> ArtifactManifest:
+def empty_artifact_manifest(
+    paths: tuple[str, ...] | list[str], *, error: str | None = None
+) -> ArtifactManifest:
     """Return an incomplete manifest when a run never reached workspace observation."""
 
     normalized = normalize_artifact_paths(paths)
-    return ArtifactManifest(ARTIFACT_FINGERPRINT_ALGORITHM, normalized, (), (), False, None)
+    return ArtifactManifest(
+        ARTIFACT_FINGERPRINT_ALGORITHM,
+        normalized,
+        (),
+        (),
+        False,
+        None,
+        errors=(error,) if error else (),
+    )
 
 
 def artifacts_match(first: ArtifactManifest, second: ArtifactManifest) -> bool:
@@ -199,6 +274,7 @@ def artifacts_match(first: ArtifactManifest, second: ArtifactManifest) -> bool:
     return (
         first.complete
         and second.complete
+        and first.algorithm == second.algorithm
         and first.requested_paths == second.requested_paths
         and first.digest is not None
         and first.digest == second.digest

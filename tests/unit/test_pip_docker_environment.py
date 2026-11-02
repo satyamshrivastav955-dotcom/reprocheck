@@ -66,7 +66,10 @@ class PipDockerEnvironmentTests(unittest.TestCase):
                 self.assertNotIn("HOME", environment)
                 self.assertNotIn("REPROCHECK_TEST_SECRET", environment)
                 self.assertNotIn("/untrusted-host", environment["PATH"])
-                self.assertEqual(dict(result.commands[index].command.env), environment)
+                self.assertEqual(
+                    dict(result.commands[index].command.env),
+                    executor_module.evidence_environment(environment),
+                )
                 self.assertEqual(tuple(argv[-len(original_argv[index]) :]), original_argv[index])
                 self.assertEqual(
                     argv[argv.index("--network") + 1], "bridge" if index == 0 else "none"

@@ -76,6 +76,7 @@ class VerificationPlan:
 PYTHON_UV_PROFILE: Final[str] = "python-uv"
 PYTHON_PIP_PROFILE: Final[str] = "python-pip-editable"
 NODE_NPM_PROFILE: Final[str] = "node-npm"
+PYTHON_BUILD_PROFILE: Final[str] = "python-build"
 _PROFILE_ALIASES: Final[dict[str, str]] = {
     "python": PYTHON_UV_PROFILE,
     "python-uv": PYTHON_UV_PROFILE,
@@ -83,13 +84,27 @@ _PROFILE_ALIASES: Final[dict[str, str]] = {
     "python-pip-editable": PYTHON_PIP_PROFILE,
     "node": NODE_NPM_PROFILE,
     "node-npm": NODE_NPM_PROFILE,
+    "python-build": PYTHON_BUILD_PROFILE,
 }
 
 
 def available_profiles() -> tuple[str, ...]:
     """Return profiles whose command vocabulary is explicitly supported."""
 
-    return (PYTHON_UV_PROFILE, PYTHON_PIP_PROFILE, NODE_NPM_PROFILE)
+    return (PYTHON_UV_PROFILE, PYTHON_PIP_PROFILE, NODE_NPM_PROFILE, PYTHON_BUILD_PROFILE)
+
+
+def default_artifacts(profile: str | None) -> tuple[str, ...]:
+    """Artifacts compared by default for a profile whose outputs are known."""
+
+    resolved = _PROFILE_ALIASES.get(profile.lower()) if profile is not None else None
+    return ("dist",) if resolved == PYTHON_BUILD_PROFILE else ()
+
+
+def select_artifacts(profile: str | None, artifacts: tuple[str, ...]) -> tuple[str, ...]:
+    """Use the caller's artifacts, or the profile's default when none were given."""
+
+    return tuple(artifacts) or default_artifacts(profile)
 
 
 def _regular_file(root: Path, relative: str) -> Path | None:
@@ -479,6 +494,15 @@ def _command(
     )
 
 
+def _is_python_test_file(path: str) -> bool:
+    """Static test evidence: a ``tests/`` or ``test/`` tree, or pytest/unittest file names."""
+
+    pure = PurePosixPath(path)
+    if pure.parts and pure.parts[0] in {"tests", "test"}:
+        return True
+    return pure.suffix == ".py" and (pure.name.startswith("test_") or pure.stem.endswith("_test"))
+
+
 def _python_plan(
     root: Path,
     profile: str,
@@ -495,7 +519,7 @@ def _python_plan(
         raise ProfileError("a Python profile requires pyproject.toml or setup.py")
 
     has_tests = any(
-        item.path.startswith("tests/") and not item.is_symlink for item in summary.files
+        _is_python_test_file(item.path) and not item.is_symlink for item in summary.files
     )
     limitations: list[str] = []
     if profile == PYTHON_UV_PROFILE:
@@ -521,7 +545,7 @@ def _python_plan(
             timeout_seconds=timeout,
         )
         test_executable = "uv"
-        test_args: tuple[str, ...] = ("run", "python", "-m", "pytest")
+        test_args: tuple[str, ...] = ("run", "--no-sync", "python", "-m", "pytest")
     else:
         install_args, test_args = _pip_profile_args(root, with_tests=include_tests and has_tests)
         install = _command(
@@ -556,7 +580,8 @@ def _python_plan(
         )
     elif include_tests:
         limitations.append(
-            "No repository tests directory was discovered; no Python test command was planned."
+            "No repository tests were discovered (a tests/ or test/ tree, test_*.py or *_test.py); "
+            "no Python test command was planned."
         )
 
     return VerificationPlan(
@@ -569,6 +594,59 @@ def _python_plan(
     )
 
 
+def _python_build_plan(root: Path, *, timeout: float | None) -> VerificationPlan:
+    """Build the project's sdist and wheel once; the profile is never selected implicitly."""
+
+    pyproject = _python_file(root, "pyproject.toml")
+    if pyproject is None:
+        raise ProfileError("python-build requires a pyproject.toml with a [build-system] table")
+    try:
+        if pyproject.stat().st_size > _PYTHON_READ_LIMIT:
+            raise ProfileError("pyproject.toml exceeds the bounded profile read size")
+        data = tomllib.loads(pyproject.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, tomllib.TOMLDecodeError) as error:
+        raise ProfileError(f"cannot read pyproject.toml safely: {error}") from error
+    build_system = data.get("build-system")
+    if not isinstance(build_system, dict) or not isinstance(build_system.get("requires"), list):
+        raise ProfileError(
+            "python-build requires [build-system] requires in pyproject.toml; "
+            "setup.py-only projects are detected but not executable"
+        )
+    requires = [item for item in build_system["requires"] if isinstance(item, str)]
+    limitations = [
+        "The build backend executes project code: the command is allowlisted, "
+        "its behaviour is not.",
+        "Build requirements are fetched from package registries at build time (network enabled "
+        "for the build command); uv.lock does not pin them.",
+    ]
+    unpinned = [item for item in requires if "==" not in item and "@" not in item]
+    if unpinned:
+        limitations.append(
+            "build-system.requires is not fully pinned ("
+            + ", ".join(sorted(unpinned)[:5])
+            + "); resolved build tools can change between runs."
+        )
+    limitations.append(
+        "SOURCE_DATE_EPOCH is not set by this profile; it is never injected silently."
+    )
+    command = _command(
+        "uv",
+        ("build", "--out-dir", "dist"),
+        phase=PlanPhase.VERIFICATION,
+        network_required=True,
+        purpose="Build the source distribution and wheel",
+        timeout_seconds=timeout,
+    )
+    return VerificationPlan(
+        repository=root,
+        profile=PYTHON_BUILD_PROFILE,
+        ecosystem=Ecosystem.PYTHON,
+        commands=(command,),
+        acquisition=AcquisitionPolicy(network_required=False, reason="No separate acquisition."),
+        limitations=tuple(limitations),
+    )
+
+
 def _node_plan(
     root: Path,
     *,
@@ -576,9 +654,7 @@ def _node_plan(
     include_test: bool,
     timeout: float | None,
 ) -> VerificationPlan:
-    summary = discover_repository(root)
-    names = {PurePosixPath(item.path).name.lower() for item in summary.files if not item.is_symlink}
-    if "package-lock.json" not in names:
+    if _regular_file(root, "package-lock.json") is None:
         raise ProfileError(
             "node-npm requires package-lock.json; npm install is not an approved profile command"
         )
@@ -660,22 +736,48 @@ def plan_verification(
         raise ProfileError(f"unknown verification profile: {profile!r}")
 
     if selected is None:
-        names = {
-            PurePosixPath(item.path).name.lower() for item in summary.files if not item.is_symlink
-        }
+        python_root = (
+            _python_file(root, "uv.lock") is not None
+            and _python_file(root, "pyproject.toml") is not None
+        )
+        node_root = (
+            _regular_file(root, "package-lock.json") is not None
+            and _regular_file(root, "package.json") is not None
+        )
+        if python_root and node_root:
+            raise ProfileError(
+                "ambiguous root profiles; select --profile python-uv or node-npm explicitly"
+            )
         if (
             Ecosystem.PYTHON in detected
             and _python_file(root, "uv.lock") is not None
             and _python_file(root, "pyproject.toml") is not None
         ):
             selected = PYTHON_UV_PROFILE
-        elif Ecosystem.NODE in detected and "package-lock.json" in names:
+        elif Ecosystem.NODE in detected and _regular_file(root, "package-lock.json") is not None:
             selected = NODE_NPM_PROFILE
         else:
+            nested = sorted(
+                {
+                    str(PurePosixPath(item.path).parent)
+                    for item in summary.files
+                    if PurePosixPath(item.path).name
+                    in {"package.json", "pyproject.toml", "setup.py"}
+                    and "/" in item.path
+                    and not item.is_symlink
+                }
+            )
+            if nested:
+                raise ProfileError(
+                    "no supported root profile; choose an explicit project root path from: "
+                    + ", ".join(nested[:10])
+                )
             raise ProfileError(
                 "no recognized safe profile; select python-pip-editable explicitly for editable pip"
             )
 
+    if selected == PYTHON_BUILD_PROFILE:
+        return _python_build_plan(root, timeout=timeout_seconds)
     if selected in {PYTHON_UV_PROFILE, PYTHON_PIP_PROFILE}:
         return _python_plan(
             root,
@@ -713,6 +815,8 @@ __all__ = [
     "ProfileError",
     "VerificationPlan",
     "available_profiles",
+    "default_artifacts",
+    "select_artifacts",
     "build_plan",
     "create_verification_plan",
     "plan_verification",

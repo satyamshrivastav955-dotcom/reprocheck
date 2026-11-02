@@ -8,8 +8,9 @@ import stat
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
+from typing import Any
 
-from ..discovery import discover_repository, resolve_repository_root
+from ..discovery import adopt_descriptor, discover_repository, resolve_repository_root
 
 
 class WorkspaceError(RuntimeError):
@@ -72,10 +73,13 @@ def _copy_regular_file(source: Path, destination: Path, mode: int) -> None:
         raise WorkspaceError(f"cannot create workspace file: {destination}") from error
 
     try:
-        with (
-            os.fdopen(descriptor, "rb") as source_stream,
-            os.fdopen(destination_descriptor, "wb") as destination_stream,
-        ):
+        source_stream = adopt_descriptor(descriptor, "rb")
+    except BaseException:
+        _close_quietly(destination_descriptor)
+        _unlink_quietly(destination)
+        raise
+    try:
+        with source_stream, adopt_descriptor(destination_descriptor, "wb") as destination_stream:
             copied = 0
             while True:
                 chunk = source_stream.read(1024 * 1024)
@@ -86,17 +90,40 @@ def _copy_regular_file(source: Path, destination: Path, mode: int) -> None:
             if copied != status.st_size:
                 raise WorkspaceError(f"repository file changed while copying: {source}")
         os.chmod(destination, stat.S_IMODE(status.st_mode))
-    except BaseException:
+    except BaseException as error:
+        # Both descriptors belong to the streams above, which close them exactly once.
         try:
-            os.close(descriptor)
-        except OSError:
-            pass
-        try:
-            os.close(destination_descriptor)
-        except OSError:
-            pass
-        destination.unlink(missing_ok=True)
+            destination.unlink(missing_ok=True)
+        except OSError as cleanup_error:
+            error.add_note(f"Partial file cleanup failed: {cleanup_error}")
         raise
+
+
+def _close_quietly(descriptor: int) -> None:
+    try:
+        os.close(descriptor)
+    except OSError:
+        pass
+
+
+def _unlink_quietly(path: Path) -> None:
+    try:
+        path.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def _retry_after_making_writable(function: Any, path: str, error: BaseException) -> None:
+    """``rmtree`` error handler: read-only entries (common on Windows, or files made
+    by a container user) are made writable once and the removal is retried."""
+
+    if isinstance(error, FileNotFoundError):
+        return
+    try:
+        os.chmod(path, stat.S_IRWXU)
+        function(path)
+    except FileNotFoundError:
+        return
 
 
 @dataclass
@@ -112,7 +139,15 @@ class MaterializedWorkspace:
 
     def __exit__(self, exc_type: object, exc_value: object, traceback: object) -> None:
         if self._owned:
-            shutil.rmtree(self.path, ignore_errors=True)
+            try:
+                shutil.rmtree(self.path, onexc=_retry_after_making_writable)
+            except FileNotFoundError:
+                pass
+            except OSError as error:
+                if isinstance(exc_value, BaseException):
+                    exc_value.add_note(f"Owned workspace cleanup failed: {error}")
+                else:
+                    raise WorkspaceError(f"Owned workspace cleanup failed: {error}") from error
 
 
 def materialize_workspace(
@@ -166,9 +201,9 @@ def materialize_workspace(
             if destination_path.exists() or destination_path.is_symlink():
                 raise WorkspaceError(f"workspace destination collision: {repo_file.path}")
             _copy_regular_file(source_path, destination_path, stat.S_IMODE(source_status.st_mode))
-    except BaseException:
+    except BaseException as error:
         if owned:
-            shutil.rmtree(workspace_path, ignore_errors=True)
+            MaterializedWorkspace(workspace_path, root).__exit__(type(error), error, None)
         raise
 
     return MaterializedWorkspace(path=workspace_path, source=root, _owned=owned)

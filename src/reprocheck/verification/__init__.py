@@ -43,7 +43,9 @@ from .planner import (
     ProfileError,
     VerificationPlan,
     available_profiles,
+    default_artifacts,
     plan_verification,
+    select_artifacts,
 )
 from .workspace import MaterializedWorkspace, WorkspaceError, materialize_workspace
 
@@ -78,6 +80,8 @@ __all__ = [
     "NODE_DOCKER_IMAGE",
     "PYTHON_DOCKER_IMAGE",
     "available_profiles",
+    "default_artifacts",
+    "select_artifacts",
     "artifacts_match",
     "collect_artifacts",
     "normalize_artifact_paths",

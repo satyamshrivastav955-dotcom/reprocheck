@@ -33,7 +33,7 @@ def _write_fake_uv(bin_directory: Path, *, mode: str) -> None:
         "args = sys.argv[1:]\n"
         "if args[:2] == ['sync', '--locked']:\n"
         "    raise SystemExit(0)\n"
-        "if args[:3] == ['run', 'python', '-m']:\n"
+        "if args[:4] == ['run', '--no-sync', 'python', '-m']:\n"
         "    counter = Path(__file__).with_name('counter')\n"
         "    count = int(counter.read_text()) if counter.exists() else 0\n"
         "    counter.write_text(str(count + 1))\n"
@@ -102,7 +102,7 @@ class ExperimentTests(unittest.TestCase):
     def test_without_approval_no_run_is_started(self) -> None:
         result = self._run(mode="stable", approved=False)
 
-        self.assertEqual(result.classification, ExperimentStatus.INCOMPLETE)
+        self.assertEqual(result.classification, ExperimentStatus.PLAN_ONLY)
         self.assertEqual(result.results, ())
 
     def test_docker_unavailability_is_infrastructure_failure_for_both_runs(self) -> None:

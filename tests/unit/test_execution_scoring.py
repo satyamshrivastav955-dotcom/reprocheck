@@ -65,7 +65,10 @@ def _report(root, *, failed=False, phase="verification", linked=True):
         _finding("RC-RUN-001", "runtime"),
         _finding("RC-CON-001", "container", ResultState.NOT_VERIFIED, Assessment.UNSUPPORTED),
     )
-    receipt = build_receipt(root, verification_runs=(run,), evidence=(evidence,), findings=findings)
+    receipt_run = replace(run, verification_class=VerificationClass.TEST)
+    receipt = build_receipt(
+        root, verification_runs=(receipt_run,), evidence=(evidence,), findings=findings
+    )
     return Report(
         repository=RepositoryIdentity(root="."),
         findings=findings,
@@ -168,7 +171,7 @@ class ExecutionScoreTests(unittest.TestCase):
             path.write_text(report.evidence_receipt.to_json(), encoding="utf-8")
             receipt = load_receipt(path)
             self.assertTrue(validate_receipt(receipt).valid)
-            self.assertEqual(receipt.schema_version, "receipt-v1")
+            self.assertEqual(receipt.schema_version, "receipt-v2")
             self.assertEqual(
                 score_report(replace(report, evidence_receipt=receipt)).verified_score, 15
             )
