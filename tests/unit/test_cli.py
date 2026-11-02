@@ -19,12 +19,12 @@ class CliTests(unittest.TestCase):
             exit_code = main([])
 
         self.assertEqual(exit_code, 0)
-        self.assertIn("R E P R O C H E C K", output.getvalue())
-        self.assertIn("START HERE", output.getvalue())
-        self.assertIn("Passing tests does not prove reproducibility.", output.getvalue())
+        self.assertIn("reprocheck 0.1.0", output.getvalue())
+        self.assertIn("Python build reproducibility", output.getvalue())
+        self.assertIn("GET STARTED", output.getvalue())
         self.assertIn("reprocheck scan .", output.getvalue())
-        self.assertIn("reprocheck verify . --profile python-uv --backend docker", output.getvalue())
-        self.assertIn("reprocheck receipt validate FILE", output.getvalue())
+        self.assertIn("reprocheck plan .", output.getvalue())
+        self.assertIn("reprocheck doctor", output.getvalue())
         self.assertIn("reprocheck --help", output.getvalue())
         self.assertEqual(errors.getvalue(), "")
         self.assertNotIn("usage:", output.getvalue().lower())
@@ -35,21 +35,21 @@ class CliTests(unittest.TestCase):
         wide_lines = wide.splitlines()
         self.assertTrue(all(ord(character) < 128 for character in wide))
         wide_start_index = next(
-            index for index, line in enumerate(wide_lines) if "START HERE" in line
+            index for index, line in enumerate(wide_lines) if "GET STARTED" in line
         )
-        self.assertIn("> reprocheck scan .", wide_lines[wide_start_index + 1])
+        self.assertIn("reprocheck scan .", wide_lines[wide_start_index + 1])
         self.assertLessEqual(max(map(len, wide_lines)), 140)
 
         narrow = render_welcome("0.1.0", color=False, width=80)
         narrow_lines = narrow.splitlines()
-        self.assertTrue(any("START HERE" in line for line in narrow_lines))
-        self.assertTrue(any("Repro" in line or "####" in line for line in narrow_lines))
+        self.assertTrue(any("GET STARTED" in line for line in narrow_lines))
+        self.assertTrue(any("reprocheck 0.1.0" in line for line in narrow_lines))
         narrow_start_index = next(
-            index for index, line in enumerate(narrow_lines) if "START HERE" in line
+            index for index, line in enumerate(narrow_lines) if "GET STARTED" in line
         )
         self.assertLess(narrow_start_index, 16)
         self.assertLess(wide_start_index, 16)
-        self.assertGreater(len(narrow_lines), len(wide_lines))
+        self.assertLessEqual(len(narrow_lines), 18)
         self.assertLessEqual(max(map(len, narrow_lines)), 80)
 
     def test_help_and_version_do_not_include_welcome(self) -> None:
@@ -168,14 +168,14 @@ class CliTests(unittest.TestCase):
         self.assertEqual(version_exit, 0)
         self.assertEqual(version.getvalue(), "reprocheck 0.1.0\n")
 
-    def test_verify_requires_approval_and_emits_a_receipt(self) -> None:
+    def test_verify_preview_requires_approval_without_execution_receipt(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:
             root = Path(temporary_directory)
             (root / "pyproject.toml").write_text(
                 "[project]\nname='fixture'\nversion='0.1.0'\n", encoding="utf-8"
             )
             (root / "uv.lock").write_text("version = 1\n", encoding="utf-8")
-            receipt_path = root / "receipt.json"
+            receipt_path = root / ".reprocheck/receipt.json"
             output = io.StringIO()
             plan_output = io.StringIO()
             with redirect_stdout(output), redirect_stderr(plan_output):
@@ -195,15 +195,14 @@ class CliTests(unittest.TestCase):
                 )
             self.assertEqual(exit_code, 1)
             payload = json.loads(output.getvalue())
-            self.assertEqual(payload["summary"]["verification_status"], "denied")
-            self.assertEqual(payload["verification_runs"][0]["state"], "not_verified")
-            self.assertEqual(payload["summary"]["score_summary"]["verified_score"], 0.0)
-            self.assertEqual(
-                payload["summary"]["score_summary"]["verified_denominator"],
-                payload["summary"]["score_summary"]["denominator"],
-            )
-            self.assertTrue(receipt_path.exists())
-            self.assertIn("approval: required", plan_output.getvalue())
+            self.assertEqual(payload["summary"]["verification_status"], "not_verified")
+            self.assertEqual(payload["summary"]["workflow_state"], "plan_only")
+            self.assertEqual(payload["verification_runs"], [])
+            self.assertIsNone(payload["summary"]["score_summary"]["verified_score"])
+            self.assertIsNone(payload["summary"]["score_summary"]["verified_denominator"])
+            self.assertFalse(receipt_path.exists())
+            self.assertIn("PREVIEW", plan_output.getvalue())
+            self.assertIn("approval    required", plan_output.getvalue())
             self.assertIn("uv sync --locked", plan_output.getvalue())
             self.assertNotIn("GET STARTED", output.getvalue())
 
@@ -236,7 +235,7 @@ class CliTests(unittest.TestCase):
 
             payload = json.loads(output.getvalue())
             self.assertEqual(exit_code, 1)
-            self.assertEqual(payload["summary"]["experiment_status"], "incomplete")
+            self.assertEqual(payload["summary"]["experiment_status"], "plan_only")
             self.assertEqual(payload["summary"]["verification_status"], "not_verified")
             self.assertEqual(payload["summary"]["experiment_runs_passed"], 0)
             self.assertEqual(payload["summary"]["experiment_runs_failed"], 0)
@@ -244,8 +243,8 @@ class CliTests(unittest.TestCase):
             self.assertEqual(payload["summary"]["experiment_exit_code"], 1)
             self.assertEqual(payload["verification_runs"], [])
             self.assertNotIn("GET STARTED", output.getvalue())
-            self.assertIn("runs: 2 independent workspaces", errors.getvalue())
-            self.assertIn("next: review this plan", errors.getvalue())
+            self.assertIn("PREVIEW  2 independent runs", errors.getvalue())
+            self.assertIn("approval    required", errors.getvalue())
 
     def test_experiment_rejects_invalid_artifact_before_execution(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:

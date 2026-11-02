@@ -42,11 +42,12 @@ def report_limitations(
 
     # Preserve limitations supplied by an upstream report producer when they
     # are represented in the existing summary mapping.
-    supplied = report.summary.get("limitations")
-    if isinstance(supplied, str):
-        limitations.add(supplied)
-    elif isinstance(supplied, list):
-        limitations.update(item for item in supplied if isinstance(item, str))
+    for key in ("limitations", "verification_limitations", "experiment_limitations"):
+        supplied = report.summary.get(key)
+        if isinstance(supplied, str):
+            limitations.add(supplied)
+        elif isinstance(supplied, list):
+            limitations.update(item for item in supplied if isinstance(item, str))
     return tuple(sorted(limitations))
 
 

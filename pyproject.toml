@@ -12,6 +12,9 @@ license = { file = "LICENSE" }
 authors = [{ name = "Satyam Shrivastav", email = "satyamshrivastav955@gmail.com" }]
 dependencies = []
 
+[project.optional-dependencies]
+terminal = ["rich>=14,<15", "prompt-toolkit>=3.0.52,<4"]
+
 [project.scripts]
 reprocheck = "reprocheck.cli:main"
 
@@ -21,10 +24,15 @@ dev = [
   "mypy>=1.13,<2",
   "pytest>=8.3,<9",
   "ruff>=0.8,<1",
+  "rich>=14,<15",
+  "prompt-toolkit>=3.0.52,<4",
 ]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/reprocheck"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"schemas" = "reprocheck/schemas"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

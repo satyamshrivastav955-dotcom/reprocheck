@@ -1,0 +1,23 @@
+  ###  #### ###  ###   ##   ### #  # ####  ### #  #
+  #  # #    #  # #  # #  # #    #  # #    #    # #
+  ###  ###  ###  ###  #  # #    #### ###  #    ##
+  # #  #    #    # #  #  # #    #  # #    #    # #
+  #  # #### #    #  #  ##   ### #  # ####  ### #  #
+
+  Python build reproducibility. Build twice. Compare. Explain.
+
+  Do two independent builds make the same artifacts?
+  If not, see what changed.
+  ------------------------------------------------------------
+  GET STARTED
+    reprocheck scan .   inspect the project; runs none of its code
+    reprocheck plan .   review an experiment before anything runs
+    reprocheck doctor   check which tools are installed
+    reprocheck --help   all commands and options
+  ------------------------------------------------------------
+  HOW IT WORKS
+    1  Inspect  scan reads files only
+    2  Approve  plan shows exact commands; runs only after approval
+    3  Compare  compares artifacts; --receipt FILE saves the evidence
+  ------------------------------------------------------------
+  Tip: start with reprocheck scan .

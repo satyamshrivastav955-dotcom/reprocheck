@@ -1,5 +1,9 @@
 """Typed domain contracts for ReproCheck."""
 
+from importlib.metadata import version
+
+__version__ = version("reprocheck")
+
 from .models import (
     Assessment,
     CheckCategory,

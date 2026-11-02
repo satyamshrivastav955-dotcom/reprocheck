@@ -81,6 +81,10 @@ def render_terminal(
         f"findings: {len(report.findings)}",
     ]
     verification_status = report.summary.get("verification_status")
+    if report.summary.get("workflow_state") == "plan_only":
+        lines.extend(
+            ["workflow: plan_only", "approval: awaiting_approval", "execution: not started"]
+        )
     receipt_id = report.summary.get("receipt_id")
     experiment_status = report.summary.get("experiment_status")
     experiment_comparison = report.summary.get("experiment_comparison")

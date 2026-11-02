@@ -86,6 +86,14 @@ def render_markdown(
         f"- **Assessment:** `{_md(report.assessment.value)}`",
     ]
     verification_status = report.summary.get("verification_status")
+    if report.summary.get("workflow_state") == "plan_only":
+        lines.extend(
+            [
+                "- **Workflow:** `plan_only`",
+                "- **Approval:** `awaiting_approval`",
+                "- **Execution:** not started; no execution receipt created",
+            ]
+        )
     receipt_id = report.summary.get("receipt_id")
     experiment_status = report.summary.get("experiment_status")
     experiment_comparison = report.summary.get("experiment_comparison")
@@ -136,6 +144,22 @@ def render_markdown(
     else:
         lines.extend(["No findings.", ""])
     lines.extend(["## Limitations", ""])
+    if isinstance(experiment_comparison, dict) and experiment_comparison.get("differences"):
+        from ..investigation import render_investigation
+
+        lines.extend(
+            [
+                render_investigation(
+                    {
+                        "classification": experiment_status,
+                        "comparison": experiment_comparison,
+                        "limitations": "Bounded redacted artifact explanations.",
+                    },
+                    "markdown",
+                ),
+                "",
+            ]
+        )
     limitations = report_limitations(report, score)
     if limitations:
         lines.extend(f"- {_md(limitation)}" for limitation in limitations)

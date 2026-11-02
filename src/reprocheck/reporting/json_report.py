@@ -26,6 +26,9 @@ def report_to_dict(
     summary = dict(summary_value) if isinstance(summary_value, dict) else {}
     summary["score_summary"] = score.to_dict()
     summary["limitations"] = list(report_limitations(report, score))
+    from ..application.outcomes import outcome_summary
+
+    summary.update(outcome_summary(report))
     payload["summary"] = summary
     return payload
 
