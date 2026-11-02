@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from ..fingerprint import compute_content_fingerprint
+from ..fingerprint import fingerprint_repository
 from ..models import ContentFingerprint, EvidenceReceipt, IntegrityMetadata
 from .canonical import CANONICAL_HASH_KEY, canonical_hash
 
@@ -98,11 +98,15 @@ def validate_receipt(
             errors.append("integrity.method must be a string or null")
         if not isinstance(integrity.details, dict):
             errors.append("integrity.details must be an object")
+        else:
+            from .invariants import semantic_errors
+
+            errors.extend(semantic_errors(receipt))
 
     content_matches: bool | None = None
     if repository is not None:
         try:
-            actual_content = compute_content_fingerprint(repository)
+            actual_content = fingerprint_repository(repository, algorithm=receipt.content.algorithm)
         except (OSError, RuntimeError, ValueError) as error:
             errors.append(f"repository content fingerprint could not be recomputed: {error}")
         else:

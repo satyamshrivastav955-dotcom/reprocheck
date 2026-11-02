@@ -8,10 +8,15 @@ from hashlib import sha256
 from pathlib import Path, PurePosixPath
 from typing import Protocol
 
-from .discovery import _open_regular_file, discover_repository, resolve_repository_root
+from .discovery import (
+    _open_regular_file,
+    adopt_descriptor,
+    discover_repository,
+    resolve_repository_root,
+)
 from .models import ContentFingerprint, RepoFile
 
-FILESYSTEM_FINGERPRINT_ALGORITHM = "filesystem-v1"
+FILESYSTEM_FINGERPRINT_ALGORITHM = "filesystem-v2"
 
 
 class _Digest(Protocol):
@@ -46,34 +51,30 @@ def _update_file_record(digest: _Digest, repo_file: RepoFile, path: Path) -> Non
 
     path_bytes = repo_file.path.encode("utf-8")
     file_descriptor = _open_regular_file(path)
-    try:
-        with os.fdopen(file_descriptor, "rb") as stream:
-            file_status = os.fstat(stream.fileno())
-            if not stat.S_ISREG(file_status.st_mode):
-                raise OSError(f"repository entry is not a regular file: {path}")
+    with adopt_descriptor(file_descriptor, "rb") as stream:
+        file_status = os.fstat(stream.fileno())
+        if not stat.S_ISREG(file_status.st_mode):
+            raise OSError(f"repository entry is not a regular file: {path}")
 
-            digest.update(len(path_bytes).to_bytes(8, "big"))
-            digest.update(path_bytes)
-            digest.update(file_status.st_size.to_bytes(8, "big"))
+        digest.update(len(path_bytes).to_bytes(8, "big"))
+        digest.update(path_bytes)
+        digest.update(file_status.st_size.to_bytes(8, "big"))
 
-            bytes_read = 0
-            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-                bytes_read += len(chunk)
-                digest.update(chunk)
-            if bytes_read != file_status.st_size:
-                raise OSError(f"repository file changed while reading: {path}")
-    except BaseException:
-        try:
-            os.close(file_descriptor)
-        except OSError:
-            pass
-        raise
+        bytes_read = 0
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            bytes_read += len(chunk)
+            digest.update(chunk)
+        if bytes_read != file_status.st_size:
+            raise OSError(f"repository file changed while reading: {path}")
 
 
-def fingerprint_repository(repository: Path) -> ContentFingerprint:
+def fingerprint_repository(
+    repository: Path, *, algorithm: str = FILESYSTEM_FINGERPRINT_ALGORITHM
+) -> ContentFingerprint:
     """Return a deterministic SHA-256 fingerprint of repository file content.
 
-    ``filesystem-v1`` sorts canonical relative POSIX paths, then hashes each
+    ``filesystem-v2`` excludes root ``.reprocheck`` evidence and tool state.
+    ``filesystem-v1`` retains the historical discovery selection. Both sort paths and hash each
     regular file as a length-prefixed path, a length-prefixed byte count, and
     the file bytes.  Skipped directories, symlinks, and symlink targets are
     absent from the manifest.  The implementation validates every generated
@@ -81,8 +82,10 @@ def fingerprint_repository(repository: Path) -> ContentFingerprint:
     resolved repository root.
     """
 
+    if algorithm not in {"filesystem-v1", "filesystem-v2"}:
+        raise ValueError(f"unsupported source fingerprint algorithm: {algorithm}")
     root = resolve_repository_root(repository)
-    summary = discover_repository(root)
+    summary = discover_repository(root, include_tool_state=algorithm == "filesystem-v1")
     digest = sha256()
     regular_files = (repo_file for repo_file in summary.files if not repo_file.is_symlink)
     file_count = 0
@@ -91,7 +94,7 @@ def fingerprint_repository(repository: Path) -> ContentFingerprint:
         _update_file_record(digest, repo_file, path)
         file_count += 1
     return ContentFingerprint(
-        algorithm=FILESYSTEM_FINGERPRINT_ALGORITHM,
+        algorithm=algorithm,
         digest=digest.hexdigest(),
         file_count=file_count,
     )

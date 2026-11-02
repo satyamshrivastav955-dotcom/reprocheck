@@ -49,14 +49,26 @@ def _without_temporal_or_integrity_hash(
 def canonical_payload(receipt: EvidenceReceipt) -> dict[str, JSONValue]:
     """Return the receipt payload used for integrity and comparison hashing."""
 
-    value = _without_temporal_or_integrity_hash(to_json_dict(receipt))
+    value = to_json_dict(receipt)
+    if receipt.schema_version == "receipt-v1":
+        value = _without_temporal_or_integrity_hash(value)
+    elif receipt.schema_version == "receipt-v2" and isinstance(value, dict):
+        # Exclude only the self-referential hash. Timestamps and every evidence
+        # field are integrity protected; comparison has its own normalization.
+        integrity = value.get("integrity")
+        if isinstance(integrity, dict) and isinstance(integrity.get("details"), dict):
+            details = integrity["details"]
+            assert isinstance(details, dict)
+            details.pop(CANONICAL_HASH_KEY, None)
+    else:
+        raise ValueError("unsupported receipt schema version")
     if not isinstance(value, dict):  # pragma: no cover - model contract guard
         raise TypeError("an evidence receipt must serialize to an object")
     return value
 
 
 def canonical_json(receipt: EvidenceReceipt) -> str:
-    """Serialize a receipt with sorted keys and timestamps removed."""
+    """Serialize sorted keys under the version-specific integrity policy."""
 
     return dumps_json(canonical_payload(receipt))
 

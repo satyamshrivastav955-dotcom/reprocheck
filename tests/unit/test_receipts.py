@@ -74,7 +74,7 @@ class ReceiptTests(unittest.TestCase):
 
             loaded = receipt_from_dict(payload)
 
-            self.assertEqual(loaded.schema_version, "receipt-v1")
+            self.assertEqual(loaded.schema_version, "receipt-v2")
             self.assertTrue(validate_receipt(loaded).valid)
 
     def test_loader_rejects_malformed_boolean_integer_and_fingerprint_types(self) -> None:
@@ -181,7 +181,7 @@ class ReceiptTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             payload = build_receipt(Path(directory), profile="manual").to_dict()
 
-            for schema_version in ("receipt-v2", True, None):
+            for schema_version in ("receipt-v99", True, None):
                 with self.subTest(schema_version=schema_version):
                     unsupported = copy.deepcopy(payload)
                     unsupported["schema_version"] = schema_version
@@ -237,6 +237,17 @@ class ReceiptTests(unittest.TestCase):
                 receipt,
                 generated_at="2030-01-01T00:00:00Z",
                 verification_runs=(changed_time_run,),
+            )
+            self.assertFalse(validate_receipt(timestamp_only).valid)
+            timestamp_only = replace(
+                timestamp_only,
+                integrity=replace(
+                    timestamp_only.integrity,
+                    details={
+                        **timestamp_only.integrity.details,
+                        "canonical_sha256": canonical_hash(timestamp_only),
+                    },
+                ),
             )
             self.assertTrue(compare_receipts(receipt, timestamp_only).equal)
 
@@ -324,6 +335,17 @@ class ReceiptTests(unittest.TestCase):
                     "run_count": 2,
                     "comparison": {"artifact_equal": False},
                 },
+            )
+            receipt = replace(receipt, schema_version="receipt-v1")
+            receipt = replace(
+                receipt,
+                integrity=replace(
+                    receipt.integrity,
+                    details={
+                        **receipt.integrity.details,
+                        "canonical_sha256": canonical_hash(receipt),
+                    },
+                ),
             )
             receipt_path = root / "experiment-receipt.json"
             receipt_path.write_text(receipt.to_json(indent=2), encoding="utf-8")

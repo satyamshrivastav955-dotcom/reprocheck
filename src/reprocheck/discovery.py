@@ -13,7 +13,7 @@ import stat
 from collections.abc import Iterable
 from hashlib import sha256
 from pathlib import Path, PurePosixPath
-from typing import Final
+from typing import IO, Final
 
 from .models import DiscoverySummary, Ecosystem, RepoFile, RepositoryIdentity
 
@@ -36,6 +36,10 @@ IGNORED_DIRECTORY_NAMES: Final[frozenset[str]] = frozenset(
         "htmlcov",
     }
 )
+
+# Generated-output directories are skipped only at the repository root.  A package
+# directory such as ``src/pkg/build/`` is source and must not be dropped silently.
+ROOT_ONLY_IGNORED_NAMES: Final[frozenset[str]] = frozenset({"dist", "build", "coverage", "htmlcov"})
 
 _ECOSYSTEM_ORDER: Final[tuple[Ecosystem, ...]] = (
     Ecosystem.PYTHON,
@@ -149,29 +153,37 @@ def _open_regular_file(path: Path) -> int:
     return os.open(path, flags)
 
 
+def adopt_descriptor(descriptor: int, mode: str) -> IO[bytes]:
+    """Wrap an open descriptor in a stream that owns (and closes) it exactly once.
+
+    If wrapping fails the descriptor is closed here; once it succeeds the returned
+    stream is the only owner, so callers must not close the descriptor again.
+    """
+
+    try:
+        return os.fdopen(descriptor, mode)
+    except BaseException:
+        try:
+            os.close(descriptor)
+        except OSError:
+            pass
+        raise
+
+
 def _file_digest(path: Path) -> tuple[int, str]:
     """Read a regular file without permitting a symlink substitution."""
 
     file_descriptor = _open_regular_file(path)
-    try:
-        with os.fdopen(file_descriptor, "rb") as stream:
-            file_status = os.fstat(stream.fileno())
-            if not stat.S_ISREG(file_status.st_mode):
-                raise OSError(f"repository entry is not a regular file: {path}")
-            digest = sha256()
-            size = 0
-            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-                size += len(chunk)
-                digest.update(chunk)
-            return size, digest.hexdigest()
-    except BaseException:
-        # ``fdopen`` takes ownership after it succeeds.  If it fails before
-        # entering the context manager, close the descriptor here.
-        try:
-            os.close(file_descriptor)
-        except OSError:
-            pass
-        raise
+    with adopt_descriptor(file_descriptor, "rb") as stream:
+        file_status = os.fstat(stream.fileno())
+        if not stat.S_ISREG(file_status.st_mode):
+            raise OSError(f"repository entry is not a regular file: {path}")
+        digest = sha256()
+        size = 0
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            size += len(chunk)
+            digest.update(chunk)
+        return size, digest.hexdigest()
 
 
 def _language_for_path(path: str) -> str | None:
@@ -191,7 +203,9 @@ def _is_compose_name(name: str) -> bool:
     )
 
 
-def _scan_directory(root: Path, directory: Path) -> tuple[list[RepoFile], int]:
+def _scan_directory(
+    root: Path, directory: Path, *, include_tool_state: bool = False
+) -> tuple[list[RepoFile], int]:
     files: list[RepoFile] = []
     ignored_files = 0
     with os.scandir(directory) as entries:
@@ -213,9 +227,15 @@ def _scan_directory(root: Path, directory: Path) -> tuple[list[RepoFile], int]:
                 continue
 
             if entry.is_dir(follow_symlinks=False):
-                if entry.name in IGNORED_DIRECTORY_NAMES:
+                if directory == root and entry.name == ".reprocheck" and not include_tool_state:
                     continue
-                nested_files, nested_ignored = _scan_directory(root, path)
+                if entry.name in IGNORED_DIRECTORY_NAMES and (
+                    directory == root or entry.name not in ROOT_ONLY_IGNORED_NAMES
+                ):
+                    continue
+                nested_files, nested_ignored = _scan_directory(
+                    root, path, include_tool_state=include_tool_state
+                )
                 files.extend(nested_files)
                 ignored_files += nested_ignored
                 continue
@@ -269,18 +289,19 @@ def _detect_ecosystems(files: Iterable[RepoFile]) -> tuple[Ecosystem, ...]:
     return tuple(ecosystem for ecosystem in _ECOSYSTEM_ORDER if ecosystem in detected)
 
 
-def discover_repository(repository: Path) -> DiscoverySummary:
+def discover_repository(repository: Path, *, include_tool_state: bool = False) -> DiscoverySummary:
     """Discover regular files, safe symlink metadata, and marker ecosystems.
 
     The returned file paths are sorted repository-relative POSIX paths.  Files
-    beneath :data:`IGNORED_DIRECTORY_NAMES` are not visited.  Symlinks are
+    beneath :data:`IGNORED_DIRECTORY_NAMES` are not visited (the generated-output
+    names in :data:`ROOT_ONLY_IGNORED_NAMES` only at the repository root).  Symlinks are
     included with ``is_symlink=True`` and a ``None`` size/digest; their targets
     are never part of the result.  ``ignored_files`` counts symlinks and
     non-regular filesystem entries encountered during the walk.
     """
 
     root = resolve_repository_root(repository)
-    files, ignored_files = _scan_directory(root, root)
+    files, ignored_files = _scan_directory(root, root, include_tool_state=include_tool_state)
     files.sort(key=lambda repo_file: repo_file.path)
     return DiscoverySummary(
         files=tuple(files),
@@ -311,6 +332,7 @@ def repository_identity(repository: Path) -> RepositoryIdentity:
 
 __all__ = [
     "IGNORED_DIRECTORY_NAMES",
+    "ROOT_ONLY_IGNORED_NAMES",
     "build_repository_identity",
     "discover_repository",
     "repository_identity",

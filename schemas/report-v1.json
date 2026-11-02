@@ -405,7 +405,7 @@
         "integrity": { "$ref": "#/$defs/integrityMetadata" },
         "evidence": { "type": "array", "items": { "$ref": "#/$defs/evidence" } },
         "verification_runs": { "type": "array", "items": { "$ref": "#/$defs/verificationRun" } },
-        "schema_version": { "const": "receipt-v1" },
+        "schema_version": { "enum": ["receipt-v1", "receipt-v2"] },
         "generated_at": { "type": ["string", "null"] }
       }
     }

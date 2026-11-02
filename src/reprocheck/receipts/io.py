@@ -19,6 +19,7 @@ from ..models import (
     ResultState,
     VerificationClass,
     VerificationRun,
+    to_json_dict,
 )
 
 
@@ -218,7 +219,8 @@ def receipt_from_dict(value: object) -> EvidenceReceipt:
     """Parse a JSON object into the supported receipt model."""
 
     data = _mapping(value, "receipt")
-    if _string(_required(data, "schema_version"), "schema_version") != "receipt-v1":
+    schema = _string(_required(data, "schema_version"), "schema_version")
+    if schema not in {"receipt-v1", "receipt-v2"}:
         raise ReceiptFormatError("unsupported or missing receipt schema_version")
     repository_data = _mapping(_required(data, "repository"), "repository")
     content_data = _mapping(_required(data, "content"), "content")
@@ -249,7 +251,7 @@ def receipt_from_dict(value: object) -> EvidenceReceipt:
     runs = _required(data, "verification_runs")
     if not isinstance(evidence, list) or not isinstance(runs, list):
         raise ReceiptFormatError("receipt evidence and verification_runs must be arrays")
-    return EvidenceReceipt(
+    receipt = EvidenceReceipt(
         receipt_id=_string(_required(data, "receipt_id"), "receipt_id"),
         repository=RepositoryIdentity(
             root=_string(_required(repository_data, "root"), "repository.root"),
@@ -272,20 +274,38 @@ def receipt_from_dict(value: object) -> EvidenceReceipt:
         evidence=tuple(_evidence(item) for item in evidence),
         verification_runs=tuple(_run(item) for item in runs),
         generated_at=_optional_string(_required(data, "generated_at"), "generated_at"),
+        schema_version=schema,
     )
+    if schema == "receipt-v2" and data != to_json_dict(receipt):
+        raise ReceiptFormatError("version 2 contains unknown or unsupported model fields")
+    return receipt
 
 
 def load_receipt(path: Path) -> EvidenceReceipt:
     """Load and parse one receipt JSON file without executing repository code."""
 
     try:
+        with path.open("rb") as stream:
+            data = stream.read(16 * 1024 * 1024 + 1)
+        if len(data) > 16 * 1024 * 1024:
+            raise ReceiptFormatError("receipt exceeds the 16 MiB limit")
         value = json.loads(
-            path.read_text(encoding="utf-8"),
+            data.decode("utf-8"),
             parse_constant=_reject_json_constant,
+            object_pairs_hook=_unique_object,
         )
-    except (OSError, UnicodeError, json.JSONDecodeError, ValueError) as error:
+    except (OSError, UnicodeError, json.JSONDecodeError, ValueError, RecursionError) as error:
         raise ReceiptFormatError(f"could not read receipt {path}: {error}") from error
     return receipt_from_dict(value)
+
+
+def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ReceiptFormatError(f"duplicate JSON key: {key}")
+        result[key] = value
+    return result
 
 
 __all__ = ["ReceiptFormatError", "load_receipt", "receipt_from_dict"]

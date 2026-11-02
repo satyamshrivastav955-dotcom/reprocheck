@@ -19,7 +19,7 @@ from reprocheck.receipts import build_receipt, compare_receipts, load_receipt, v
 def _write_receipt(root: Path, filename: str, failed: bool = False) -> Path:
     run = VerificationRun(
         run_id="python-uv-run",
-        verification_class=VerificationClass.COMMAND,
+        verification_class=VerificationClass.TEST,
         state=ResultState.VERIFIED_FAIL if failed else ResultState.VERIFIED_PASS,
         commands=(
             CommandExecution(
@@ -49,7 +49,11 @@ class ReceiptCliRegressionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             path = _write_receipt(root, "failed.json", failed=True)
-            self.assertEqual(_cli("receipt", "validate", str(path)), (0, "valid\n", ""))
+            code, stdout, stderr = _cli("receipt", "validate", str(path))
+            self.assertEqual((code, stderr), (0, ""))
+            self.assertIn("VALID  Receipt is self-consistent.", stdout)
+            self.assertIn("Authenticity is not established", stdout)
+            self.assertIn("not signed", stdout)
             receipt = load_receipt(path)
             self.assertTrue(validate_receipt(receipt).valid)
             self.assertEqual(receipt.verification_runs[0].state, ResultState.VERIFIED_FAIL)
@@ -67,8 +71,13 @@ class ReceiptCliRegressionTests(unittest.TestCase):
             comparison = compare_receipts(passed_receipt, failed_receipt)
             self.assertEqual(comparison.changed, ("outcome",))
             result = _cli("receipt", "compare", str(passing), str(failing))
-            self.assertEqual(result, (1, "changed\n- outcome\n", ""))
-            self.assertEqual(result, _cli("receipt", "compare", str(failing), str(passing)))
+            self.assertEqual(result[0], 1)
+            self.assertEqual(result[2], "")
+            self.assertIn("CHANGED", result[1])
+            self.assertIn("outcome", result[1])
+            reverse = _cli("receipt", "compare", str(failing), str(passing))
+            self.assertEqual((reverse[0], reverse[2]), (1, ""))
+            self.assertIn("CHANGED", reverse[1])
 
     def test_missing_malformed_and_unsupported_schema_are_input_errors(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -98,8 +107,9 @@ class ReceiptCliRegressionTests(unittest.TestCase):
                     path.write_text(json.dumps(payload), encoding="utf-8")
                     code, stdout, stderr = _cli("receipt", "validate", str(path))
                     self.assertEqual(code, 1)
-                    self.assertEqual(stdout, "invalid\n")
-                    self.assertIn("does not match", stderr)
+                    self.assertIn("INVALID  Receipt failed validation.", stdout)
+                    self.assertIn("does not match", stdout)
+                    self.assertEqual(stderr, "")
                     self.assertNotIn("private payload", stdout + stderr)
 
     def test_compare_rejects_bad_integrity_instead_of_reporting_equal(self) -> None:

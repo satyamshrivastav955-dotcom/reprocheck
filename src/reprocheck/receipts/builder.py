@@ -24,7 +24,12 @@ from ..models import (
     VerificationRun,
     to_json_dict,
 )
-from ..verification.executor import ExecutionResult, sanitize_environment
+from ..verification.executor import (
+    ExecutionResult,
+    VerificationStatus,
+    sanitize_environment,
+    verification_completed,
+)
 from ..verification.planner import VerificationPlan
 from ..verification.redaction import bounded_redact
 from .canonical import CANONICAL_HASH_KEY, canonical_hash
@@ -50,11 +55,15 @@ def _finding_evidence(finding: Finding) -> Evidence:
 
 
 def _redacted_command(command: CommandSpec) -> CommandSpec:
+    environment = sanitize_environment(source={}, overrides=command.env)
+    for name in {"HOME", "USER", "USERNAME", "SYSTEMROOT", "TEMP", "TMP", "TMPDIR", "PATH"}:
+        if name in environment:
+            environment[name] = "<REDACTED_HOST_VALUE>"
     return CommandSpec(
         executable=command.executable,
         args=command.args,
         cwd=command.cwd,
-        env=sanitize_environment(source={}, overrides=command.env),
+        env=environment,
         timeout_seconds=command.timeout_seconds,
         description=command.description,
     )
@@ -115,6 +124,7 @@ def build_receipt(
     limitations: Iterable[str] = (),
     content_fingerprint: ContentFingerprint | None = None,
     experiment: dict[str, JSONValue] | None = None,
+    reviewed_contract: dict[str, JSONValue] | None = None,
     receipt_id: str | None = None,
     generated_at: str | None = None,
 ) -> EvidenceReceipt:
@@ -143,6 +153,18 @@ def build_receipt(
     if plan is not None:
         limitation_values.extend(plan.limitations)
     if result is not None:
+        if result.status is VerificationStatus.PASS and (
+            plan is None or not verification_completed(plan, result.commands)
+        ):
+            result = replace(
+                result,
+                status=VerificationStatus.INFRA_ERROR,
+                run=replace(
+                    result.run,
+                    state=ResultState.NOT_VERIFIED,
+                    error="Required verification plan evidence is missing.",
+                ),
+            )
         run_items.append(_redacted_run(result.run))
         evidence_items.extend(_redacted_evidence(item) for item in result.evidence)
         limitation_values.extend(result.limitations)
@@ -154,15 +176,13 @@ def build_receipt(
             VerificationRun(
                 run_id=f"{selected_profile}-run",
                 verification_class=VerificationClass.COMMAND,
-                state=(
-                    ResultState.VERIFIED_PASS
-                    if all(command.succeeded for command in command_items)
-                    else ResultState.VERIFIED_FAIL
-                ),
+                # Bare observations carry no authoritative phase/required-command contract.
+                state=ResultState.NOT_VERIFIED,
                 commands=command_items,
                 environment=environment,
             )
         )
+        limitation_values.append("Bare command observations do not establish profile verification.")
     if environment is not None and not run_items:
         run_items.append(
             VerificationRun(
@@ -182,7 +202,13 @@ def build_receipt(
         "profile": selected_profile,
         "limitations": list(normalized_limitations),
     }
+    from .. import __version__
+
+    details["tool_version"] = __version__
     if plan is not None:
+        from ..application.contracts import plan_payload
+
+        details["required_plan"] = plan_payload(plan)
         details["acquisition"] = {
             "phase": plan.acquisition.phase.value,
             "network_required": plan.acquisition_network_required,
@@ -195,6 +221,8 @@ def build_receipt(
         details["environment"] = to_json_dict(environment)
     if experiment is not None:
         details["experiment"] = experiment
+    if reviewed_contract is not None:
+        details["reviewed_contract"] = reviewed_contract
 
     integrity = IntegrityMetadata(
         verified=True,
@@ -213,6 +241,7 @@ def build_receipt(
         evidence=receipt_evidence,
         verification_runs=receipt_runs,
         generated_at=generated_at or _now(),
+        schema_version="receipt-v2",
     )
     final_details = dict(details)
     final_details[CANONICAL_HASH_KEY] = canonical_hash(unsigned)
