@@ -49,8 +49,8 @@ repository: static discovery before execution, recognizable profile planning,
 an argv-level approval boundary, explicit separation of run status from pair
 classification, selected artifact manifests, and a versioned receipt that can
 be validated locally. ReproCheck does not provide `reprotest`'s environment
-variation matrix, Debian/RPM presets, virtual-server choices, or built-in
-diffoscope analysis.
+variation matrix, Debian/RPM presets, virtual-server choices, or automatic deep analysis of retained artifacts. It offers an optional bounded
+diffoscope adapter for explicitly provided local files.
 
 ## Investigating drift: `diffoscope`
 
@@ -59,18 +59,18 @@ files, directories, and archives. It recursively unpacks many formats and
 transforms binary formats into more readable representations so a developer can
 investigate *why* two outputs differ.
 
-ReproCheck currently records selected artifact bytes, file hashes, sizes, and an
-aggregate manifest digest. It answers “did this selected evidence differ?”; it
-does not explain the internal binary or archive difference. A practical combined
-workflow is:
+ReproCheck compares selected artifact paths, sizes, content hashes and directory
+membership. It now retains bounded redacted text/JSON differences and first-party
+ZIP/TAR entry explanations without extraction. Full artifact copies are discarded.
+`reprocheck diff RECEIPT` reopens this evidence; `diff FILE_A FILE_B --deep` invokes
+host-installed diffoscope with bounded inputs/output and a timeout. Deep analysis
+requires independently retained or reconstructed files. The core has no dependency
+on diffoscope, and does not replicate its format/helper coverage.
 
-1. Run ReproCheck and inspect the per-run outcomes and artifact manifests.
-2. If the classification is `drift_detected`, preserve the two artifact copies
-   or reconstruct them from the same workflow.
-3. Use diffoscope to investigate the differing files or archives.
-
-The tools are complementary: ReproCheck supplies the experiment context and
-classification; diffoscope supplies deep difference analysis.
+The tools are complementary: ReproCheck supplies the experiment context,
+classification and bounded common explanations; diffoscope supplies broader deep
+inspection. Real diffoscope 332 text execution was checked in Linux; comprehensive
+binary-helper coverage remains outside this validation.
 
 ## CI and pipeline tools
 

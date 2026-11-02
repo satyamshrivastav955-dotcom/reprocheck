@@ -35,7 +35,7 @@ def main() -> None:
     environment = {**os.environ, "TERM": "xterm-256color", "COLUMNS": "86"}
     environment.pop("NO_COLOR", None)
     process = subprocess.Popen(
-        ["uv", "run", "--locked", "--offline", "reprocheck"],
+        ["uv", "run", "--locked", "--offline", "reprocheck", "--no-interactive"],
         cwd=ROOT,
         env=environment,
         stdout=slave,
@@ -58,8 +58,6 @@ def main() -> None:
     output = b"".join(chunks).decode("utf-8").replace("\r\n", "\n")
     # A contiguous opening crop: identity, purpose and first-command panel.
     rows = output.splitlines()
-    end = next(i for i, row in enumerate(rows) if "WORKFLOW REFERENCE" in row)
-    rows = rows[:end]
     while rows and not ANSI.sub("", rows[-1]).strip():
         rows.pop()
     width, line_height, margin, cell = 856, 23, 24, 9.6333

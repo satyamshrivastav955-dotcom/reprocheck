@@ -11,10 +11,32 @@ compares selected artifacts, and records inspectable evidence—not just an exit
 [Quick start](#quick-start) · [Drift demo](#live-demo-detect-artifact-drift) ·
 [Architecture](#architecture) · [Security](#security-and-trust-boundaries)
 
-![Actual ReproCheck CLI welcome: white-and-red wordmark, reproducibility message, and the read-only first command, reprocheck scan .](docs/assets/reprocheck-cli-welcome.png)
+```text
+reprocheck 0.1.0  Python build reproducibility
+Build twice. Compare. Explain.
 
-*Actual CLI output, faithfully rendered from an 86-column terminal capture.
-[Capture details and SVG source](docs/assets/README.md#1-real-cli-welcome).*
+  Do two independent builds make the same artifacts?
+  If not, see what changed.
+  ------------------------------------------------------------
+  GET STARTED
+    reprocheck scan .   inspect the project; runs none of its code
+    reprocheck plan .   review an experiment before anything runs
+    reprocheck doctor   check which tools are installed
+    reprocheck --help   all commands and options
+  ------------------------------------------------------------
+  HOW IT WORKS
+    1  Inspect  scan reads files only
+    2  Approve  plan shows exact commands; runs only after approval
+    3  Compare  compares artifacts; --receipt FILE saves the evidence
+  ------------------------------------------------------------
+  Tip: start with reprocheck scan .
+```
+
+Bare `reprocheck` prints this welcome and exits. `reprocheck shell` opens an
+optional workspace with completion, history, expandable findings, plan review,
+progress, and saved evidence. [Terminal guide](docs/terminal-guide.md).
+
+![Actual terminal renderer output: compact inspection and two passing runs with artifact drift. Static SVG preview, not an interactive screenshot.](docs/assets/reprocheck-terminal-preview.svg)
 
 ## Why two passing runs can still drift
 
@@ -39,7 +61,7 @@ a sandbox. [Recorded conditions and full hashes](docs/assets/README.md#3-the-rep
 ## Quick start
 
 **You need:** Python **3.12**, [uv](https://docs.astral.sh/uv/getting-started/installation/)
-(CI uses `0.13.0`), and Git. Docker Engine or Docker Desktop is needed for the
+(CI uses `0.12.17`), and Git. Docker Engine or Docker Desktop is needed for the
 isolated demo—not for static scans. GNU Make is only needed for the quality-gate wrapper.
 
 ### Install and inspect
@@ -50,7 +72,7 @@ These commands work in **POSIX shells and Windows PowerShell**:
 git clone https://github.com/satyamshrivastav955-dotcom/reprocheck.git
 cd reprocheck
 uv python install 3.12
-uv sync --locked --dev
+uv sync --locked --dev --extra terminal
 uv run --locked reprocheck
 uv run --locked reprocheck scan .
 ```
@@ -61,15 +83,33 @@ runtime/dependency acquisition needs network access or a populated cache.
 
 No cloud account or required environment variables are needed. `NO_COLOR` and
 `TERM` affect terminal presentation only. For scripting, use
-`uv run --locked reprocheck --help`; the welcome never contaminates JSON or receipt output.
+`uv run --locked reprocheck --help`; JSON stdout contains only JSON. Plan review
+and execution progress go to stderr. The interactive interface is optional:
+`pip install ".[terminal]"` from this checkout includes it; base installation supports all
+headless commands without third-party runtime dependencies.
 
 **Where evidence goes:** reports print to stdout unless `--output FILE` is given;
 `--receipt FILE` saves verification/experiment evidence at the path you choose.
-Paths such as `experiment-receipt.json` are relative to your shell's current directory.
+The guided `run` command saves a receipt and report beneath
+`TARGET/.reprocheck/runs/` by default. This reserved directory is excluded from
+new source fingerprints and snapshots. Interactive input history stays under root `.reprocheck` too.
+Paths such as `.reprocheck/experiment-receipt.json` are relative to your shell's current directory.
 Temporary run workspaces are cleaned up; selected artifacts are represented in
 the receipt by manifests and hashes, not an exported copy of their contents.
 
 ## Live demo: detect artifact drift
+
+Install the image explicitly before reviewing a Docker plan:
+
+```powershell
+docker pull ghcr.io/astral-sh/uv:python3.12-bookworm-slim
+```
+
+The engine executes the installed immutable ID with `--pull=never`. A changed
+image or source invalidates `--approve-plan DIGEST`. A fresh `--approve` grants
+approval for that invocation. The optional `--detailed-exit-codes` distinguishes
+drift (5), failed verification (4), incomplete evidence (6), blocked (7), timeout (8), and a plan awaiting approval (9).
+
 
 The [bundled fixture](examples/reproducibility-drift-python/tests/test_artifact.py)
 writes a fresh random value to `reprocheck-demo-artifact.txt`, then passes its
@@ -90,34 +130,37 @@ After reviewing the argv plan and its network phases, explicitly approve both ru
 uv run --locked reprocheck experiment examples/reproducibility-drift-python \
   --profile python-uv --backend docker \
   --artifact reprocheck-demo-artifact.txt \
-  --receipt experiment-receipt.json --format terminal --approve
+  --receipt .reprocheck/experiment-receipt.json --format terminal --approve
 ```
 
-The [recorded terminal excerpt](docs/assets/reprocheck-drift-output.txt) is:
+The current [captured Docker result](docs/assets/product-drift-receipt.json) shows:
 
 ```text
-verification: pass
-experiment: drift_detected
-verification_runs: 2 (passed: 2, failed: 0)
-  run 1 (python-uv-run-1): pass / verified_pass
-  run 2 (python-uv-run-2): pass / verified_pass
-comparison_valid: true
-reproducibility: not established
-experiment_exit_code: 1
-artifacts_match: false
+  ARTIFACT DRIFT
+  Verification runs: 2/2 passed.
+  python-uv-run-1: verified_pass
+  python-uv-run-2: verified_pass
+  Both runs passed; selected artifact bytes differed.
+
+  changed: reprocheck-demo-artifact.txt
+  --- Run A
+  +++ Run B
+  @@ -1 +1 @@
+  -a788ed289de7067202df25a009e40afa
+  +27fcca875fc0e4cb95c9aa7beff3b826
 ```
 
 **Exit `1` is the intended result:** verification succeeded twice, but the
-selected artifact differed. This excerpt was captured on the host backend;
-the Docker commands above are the isolated workflow, not a claim that the
-capture used Docker. Exact hashes change on rerun.
+selected artifact differed. This is an excerpt of real final command output;
+[full investigation output](docs/assets/product-drift-output.txt) includes hashes.
+Exact content and hashes change on rerun.
 
 Validate your generated receipt separately—do not put this behind `&&`, because
 the drift experiment intentionally exits nonzero:
 
 ```bash
 uv run --locked --offline reprocheck receipt validate \
-  experiment-receipt.json --repository examples/reproducibility-drift-python
+  .reprocheck/experiment-receipt.json --repository examples/reproducibility-drift-python
 ```
 
 Expect `valid` with exit `0`. That confirms receipt integrity and source
@@ -138,11 +181,11 @@ uv run --locked reprocheck experiment `
   examples/reproducibility-drift-python `
   --profile python-uv --backend docker `
   --artifact reprocheck-demo-artifact.txt `
-  --receipt experiment-receipt.json `
+  --receipt .reprocheck/experiment-receipt.json `
   --format terminal --approve
 
 uv run --locked --offline reprocheck receipt validate `
-  experiment-receipt.json `
+  .reprocheck/experiment-receipt.json `
   --repository examples/reproducibility-drift-python
 ```
 
@@ -155,7 +198,7 @@ Artifact paths are relative to **each materialized workspace**, not the shell's
 working directory. Repeat `--artifact` to select more files or directories.
 Missing or unselected artifacts cannot establish reproducibility.
 
-Need the full walkthrough or a trusted-fixture host fallback? See the
+Need the full walkthrough or a trusted-fixture host execution? See the
 [guided Docker demo](docs/reproducibility-drift-demo.md) and
 [recorded host recipe](docs/assets/README.md#reproduce-the-captured-host-workflow).
 Host execution always requires `--backend host --allow-host-exec` and is not a sandbox.
@@ -169,7 +212,7 @@ Host execution always requires `--backend host --allow-host-exec` and is not a s
   inspect them without executing target code.
 - **One snapshot, two independent workspaces.** The experiment freezes the
   source and plan, then compares manifests for the artifacts you selected.
-  Docker is the default backend; host mode is an explicit non-sandboxed fallback.
+  Docker is the default backend; host mode is explicitly selected non-isolated execution.
 - **Evidence survives the workspace.** The receipt records source fingerprints,
   command outcomes, environments, artifact hashes and limitations for local validation.
 
@@ -181,7 +224,7 @@ not imply a positive result in another:
 | Layer | Question answered | Example values |
 |---|---|---|
 | Static assessment | What does the repository expose or omit? | `looks_correct`, `static_fail`; unsupported checks stay explicit |
-| Verification run | Did the approved commands succeed? | `pass`, `fail`, `blocked`, `denied`, `timeout` |
+| Verification run | Did a verification phase complete successfully? | `pass`, `fail`, `prepared`, `blocked`, `denied`, `timeout`, `canceled` |
 | Experiment | Did both runs pass and all selected artifacts match? | Classification below; artifact equality is recorded separately |
 | Receipt integrity | Does the supported receipt match its canonical hash? | `valid` or `invalid`—not a signature |
 
@@ -195,10 +238,11 @@ not imply a positive result in another:
 | `both_failed` | Both runs reached verification and failed. |
 | `infrastructure_failure` | Startup, acquisition, backend or timeout failure prevented a meaningful comparison. |
 | `comparison_invalid` | The source or frozen comparison contract was inconsistent. |
-| `incomplete` | Approval, runs, selected artifacts or other required evidence was missing. |
+| `incomplete` | Runs, selected artifacts or other required evidence was missing. |
+| `plan_only` | Preview awaiting approval; no experiment executed. |
 
 `comparison_valid: true` means the pair can be meaningfully compared, not that
-it is reproducible. `artifacts_match` in the terminal report corresponds to
+it is reproducible. `artifacts_match` in the detailed terminal report corresponds to
 `artifact_equal` in the experiment comparison data.
 
 ### Scores are not reproducibility percentages
@@ -217,20 +261,36 @@ The verified denominator retains all statically applicable groups; unverified
 groups remain zero and appear in limitations. Passing tests do not verify CI,
 lockfiles, portability, environment documentation or repository hygiene, and do
 not erase static findings. Command-execution credit can coexist with
-`drift_detected`. All report formats retain the separate scores and group breakdowns.
+`drift_detected`. JSON, Markdown, and `--verbose` retain separate scores and
+group breakdowns; the default terminal report focuses on outcomes and next actions.
 
 ## Commands
+
+Inspect drift later with `reprocheck diff RECEIPT`. Text/JSON and bounded ZIP/TAR
+entry explanations are first-party features; `diff --deep` invokes optional
+host-installed diffoscope on two explicit files. Compare an earlier receipt with
+a new one using `receipt compare FIRST SECOND --format json`; compatibility and
+changed source inputs are reported before any recheck conclusion.
+
+[Complete command reference](docs/command-reference.md) ?
+[Artifact policy](docs/artifact-investigation.md) ? [Receipt v2](docs/receipt-format.md)
+
 
 | Command | Use it to | Executes target code? |
 |---|---|---|
 | `scan PATH` | Inspect static reproducibility signals | No |
+| `plan [PATH]` | Review a captured source and execution contract; exit 0 | No |
+| `run [PATH]` | Review, execute, and save evidence in one flow | After terminal confirmation or `--approve` |
+| `shell [PATH]` | Open the persistent terminal workspace | Only through an approved run |
 | `verify PATH` | Preview or execute one recognized verification plan | Only with `--approve` |
 | `experiment PATH --artifact PATH` | Run twice and compare selected output | Only with `--approve` |
 | `receipt validate FILE` / `receipt compare FIRST SECOND` | Check or compare saved evidence | No |
 
 ### Scan and export
 
-Terminal is the human-readable default. JSON is the machine-readable interface;
+Terminal summaries are the human-readable default. `--verbose` expands the full
+report; `--plain` disables color and animations. `--color auto|always|never`,
+`NO_COLOR`, and `TERM=dumb` control presentation. JSON is the machine-readable interface;
 Markdown produces a review artifact:
 
 ```bash
@@ -300,9 +360,10 @@ See the [versioned receipt contract](docs/receipt-format.md) for details.
 
 | Profile | Requirements | Commands planned |
 |---|---|---|
-| `python-uv` | `pyproject.toml` and `uv.lock` | `uv sync --locked`, then `uv run python -m pytest` when tests are present |
+| `python-uv` | `pyproject.toml` and `uv.lock` | `uv sync --locked`, then `uv run --no-sync python -m pytest` when tests are present |
 | `python-pip-editable` | Python metadata, discoverable test environment; explicit opt-in | Editable install with recognized test/dev requirements/extras, then pytest or unittest |
 | `node-npm` | `package.json` and `package-lock.json` | `npm ci`, then declared `npm test`/`npm run build` scripts |
+| `python-build` | `pyproject.toml` with `[build-system]`; explicit opt-in | `uv build --out-dir dist` (network on for build requirements); `experiment` compares `dist` by default and explains wheel/sdist differences |
 
 Aliases are `python`, `python-pip` and `node`. pnpm, Yarn, unfamiliar lockfiles and
 other ecosystems are not silently translated into npm or Python verification.
@@ -314,11 +375,11 @@ not establish dependency determinism. [Supported layouts and limits →](docs/su
 - **Docker** is the default and the required backend for the documented isolated
   experiment. Missing Docker blocks execution; there is no silent host fallback.
 - **Host** requires `--backend host --allow-host-exec`. It is a local-only,
-  non-sandboxed fallback with no enforced network isolation.
+  explicit local execution with no enforced network isolation.
 
 ## Architecture
 
-A local-first Python CLI, with no third-party runtime dependencies. The
+A local-first Python engine with optional terminal dependencies. The
 [workflow above](#how-it-works) is implemented as separate inspection,
 planning/execution, comparison and evidence layers:
 
@@ -469,3 +530,5 @@ and machine-specific paths out of commits.
 ## License
 
 ReproCheck is distributed under the [MIT License](LICENSE).
+
+Validated implementation and limitations: [engineering report](docs/engineering-report.md).

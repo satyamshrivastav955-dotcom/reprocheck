@@ -10,29 +10,50 @@ permissions:
 
 jobs:
   test-and-self-scan:
-    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
       - name: Install uv
         uses: astral-sh/setup-uv@v6
         with:
-          version: "0.13.0"
+          version: "0.12.17"
       - name: Install pinned Python
         run: uv python install 3.12
       - name: Sync locked development environment
         run: uv sync --locked --dev
       - name: Run canonical tests
-        run: make test
+        run: |
+          uv run --locked ruff check src tests
+          uv run --locked ruff format --check src tests
+          uv run --locked mypy src
+          uv run --locked python -m pytest
       - name: Run ReproCheck self-scan
-        run: uv run --locked reprocheck scan . --format json --fail-on high --output self-scan.json
+        run: uv run --locked reprocheck scan . --format json --fail-on high --output .reprocheck/self-scan.json
       - name: Build runtime Docker image
+        if: runner.os == 'Linux'
         run: docker build --tag reprocheck:ci .
       - name: Smoke test runtime Docker entry point
+        if: runner.os == 'Linux'
         run: docker run --rm --read-only reprocheck:ci --version
+      - name: Install verification image explicitly
+        if: runner.os == 'Linux'
+        run: |
+          docker pull ghcr.io/astral-sh/uv:python3.12-bookworm-slim
+          docker pull node:22-slim
+      - name: Run actual Docker integration
+        if: runner.os == 'Linux'
+        env:
+          REPROCHECK_DOCKER_TESTS: "1"
+        run: uv run --locked python -m pytest tests/integration/test_workbench.py
+      - name: Build package
+        run: uv build
       - name: Upload self-scan evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: reprocheck-self-scan
-          path: self-scan.json
+          path: .reprocheck/self-scan.json

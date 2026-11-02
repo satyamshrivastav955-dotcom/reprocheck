@@ -2,6 +2,11 @@
 
 ReproCheck has two intentionally different trust boundaries.
 
+The [terminal workspace](terminal-guide.md) uses the same boundaries. Guided
+`run` shows a captured plan before confirmation; changed source or reviewed
+execution settings require a new review. Scripted execution requires `--approve`.
+Host confirmation additionally acknowledges execution on the local machine.
+
 ## Static scan
 
 `reprocheck scan` is read-only. It does not execute README commands, package
@@ -28,6 +33,7 @@ The executor applies:
 - a fresh, allow-listed environment with likely credentials omitted;
 - bounded stdout/stderr and redaction before receipt persistence;
 - process-group termination on timeout;
+- cancellation signals and bounded cleanup of owned Docker containers via cidfiles;
 - temporary regular-file-only workspaces with symlink rejection;
 - best-effort CPU/address-space limits on Unix;
 - Docker `--network none` for non-acquisition commands when Docker is available;
@@ -64,3 +70,38 @@ pair-level classification. Therefore `drift_detected` can legitimately contain
 two `verified_pass` runs: the verification commands passed, but the selected
 artifact evidence did not match. The process exits nonzero for that negative
 reproducibility conclusion without relabeling either run as a test failure.
+
+Text artifact previews and JSON changed-field explanations are bounded and
+redacted before receipt persistence. Redaction is heuristic, not complete secret
+detection. Selected output should be appropriate to retain locally or share.
+Collection rejects redirected paths and limits entries, read bytes, and elapsed
+time checked between filesystem operations; it cannot interrupt a stalled read.
+Terminal display strips control sequences while structured JSON preserves evidence.
+
+Root `.reprocheck` stores local run evidence and prompt history. Its safe-path
+checks reject symlinks/junctions in tool-owned paths, but hostile concurrent
+filesystem mutation is not a complete isolation boundary. Host execution remains
+able to modify host state. Evidence history is local and unsigned.
+
+## Archive and evidence boundaries
+
+ZIP/wheel/JAR and TAR/gzip/bzip2/xz inspection never extracts or recursively opens
+nested archives. Links, traversal, duplicate members, encryption, oversized inputs
+and decompression budgets produce an explicit incomplete explanation. LZMA has a
+memory limit. Outer file bytes still determine equality; archive metadata merely
+explains drift. Bounds are checked between operations and do not preempt stalled
+filesystem calls. Optional diffoscope processes explicit <=8 MiB regular inputs on
+the host for <=30 seconds; its helpers remain trusted external programs.
+
+Docker executes an already installed immutable image ID when measured and never
+implicitly pulls. Image identity covers bytes/OS/architecture, not authenticated
+provenance or runtime behavior. Docker still uses the image user and writable
+container root filesystem. Stronger hostile-code isolation requires a separately
+managed VM or comparable boundary. Host mode has no disk/network isolation.
+
+Receipt v2 protects timestamps; legacy v1 retains its historical weaker policy.
+Redaction handles common credential patterns, bearer tokens and partial private
+keys, but cannot identify arbitrary unlabeled secrets. Prompt history omits recognized
+credentials and limits reads/writes to 1 MiB; existing history is not rewritten. Input
+history and selected artifact paths may contain sensitive input; do not enter credentials or select
+sensitive outputs. Raw artifacts are discarded, bounded redacted diffs are retained.

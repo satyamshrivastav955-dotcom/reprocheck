@@ -30,7 +30,8 @@ Docker is running:
 ```bash
 uv python install 3.12
 uv sync --locked --dev
-docker --version
+docker info
+docker pull ghcr.io/astral-sh/uv:python3.12-bookworm-slim
 ```
 
 POSIX shell:
@@ -42,7 +43,7 @@ uv run --locked reprocheck experiment \
   --profile python-uv \
   --backend docker \
   --artifact reprocheck-demo-artifact.txt \
-  --receipt experiment-receipt.json \
+  --receipt .reprocheck/experiment-receipt.json \
   --format terminal \
   --approve
 status=$?
@@ -58,7 +59,7 @@ uv run --locked reprocheck experiment `
   --profile python-uv `
   --backend docker `
   --artifact reprocheck-demo-artifact.txt `
-  --receipt experiment-receipt.json `
+  --receipt .reprocheck/experiment-receipt.json `
   --format terminal `
   --approve
 $status = $LASTEXITCODE
@@ -70,34 +71,32 @@ phase. Its verification commands are requested with Docker networking disabled.
 
 ## Read the result
 
-The important terminal lines look like this:
+The current terminal begins with these actual captured lines:
 
 ```text
-verification: pass
-experiment: drift_detected
-verification_runs: 2 (passed: 2, failed: 0)
-comparison_valid: true
-reproducibility: not established
-artifacts_match: false
-experiment_exit_code: 1
+  ARTIFACT DRIFT
+  Verification runs: 2/2 passed.
+  python-uv-run-1: verified_pass
+  python-uv-run-2: verified_pass
+  Both runs passed; selected artifact bytes differed.
 ```
 
-`verification: pass` summarizes the two command executions. `drift_detected`
-and `artifacts_match: false` summarize the pair-level comparison. The exit code
-is nonzero because reproducibility was not established, not because both test
-runs failed.
+The report then shows the changed file and unified diff. JSON retains
+`verification_status=pass`, `experiment_status=drift_detected`, and
+`artifact_equal=false` separately. The pair exits nonzero without relabeling either
+verification run as failed.
 
 ## Validate the receipt
 
 ```bash
 uv run --locked --offline reprocheck receipt validate \
-  experiment-receipt.json \
+  .reprocheck/experiment-receipt.json \
   --repository examples/reproducibility-drift-python
 ```
 
 ```powershell
 uv run --locked --offline reprocheck receipt validate `
-  experiment-receipt.json `
+  .reprocheck/experiment-receipt.json `
   --repository examples/reproducibility-drift-python
 ```
 
@@ -110,3 +109,6 @@ If validation reports `invalid`, preserve the original file and inspect the
 specific error. Common causes are an edited or truncated receipt, an unsupported
 schema, a changed integrity field, or a repository checkout that no longer
 matches the recorded source fingerprint.
+
+Current real Docker receipt: [recorded evidence](assets/product-drift-receipt.json).
+Its bounded explanation is in [actual command output](assets/product-drift-output.txt).

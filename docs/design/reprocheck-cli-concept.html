@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ReproCheck CLI concept (SIMULATED)</title>
+<style>
+  :root { --bg:#0e1116; --panel:#151a22; --fg:#d7dde6; --dim:#7d8896; --ok:#5ac07a; --warn:#e0b04a; --bad:#e5645a; --acc:#5cc3dc; --line:#262e3a; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { padding:14px 20px; border-bottom:1px solid var(--line); }
+  .banner { background:#3a2f12; color:#ffdf8a; border:1px solid #6b5a20; padding:8px 12px; border-radius:6px; font-weight:600; margin-bottom:10px; }
+  h1 { font-size:16px; margin:0 0 4px; }
+  p.sub { margin:0; color:var(--dim); }
+  main { display:grid; grid-template-columns: 230px 1fr; gap:0; min-height:70vh; }
+  nav { border-right:1px solid var(--line); padding:12px; }
+  nav button { display:block; width:100%; text-align:left; background:none; border:0; color:var(--fg); padding:8px 10px; border-radius:6px; cursor:pointer; font:inherit; }
+  nav button[aria-selected="true"] { background:var(--panel); outline:1px solid var(--acc); }
+  nav button:hover { background:var(--panel); }
+  nav h2 { font-size:11px; letter-spacing:.08em; text-transform:uppercase; color:var(--dim); margin:14px 10px 6px; }
+  section.stage { padding:16px 20px; }
+  .controls { display:flex; flex-wrap:wrap; gap:14px; align-items:center; margin-bottom:12px; color:var(--dim); }
+  .controls label { display:flex; gap:6px; align-items:center; cursor:pointer; }
+  .meta { color:var(--dim); margin:0 0 8px; }
+  .term-wrap { overflow:auto; }
+  pre.term { background:#0a0d12; border:1px solid var(--line); border-radius:8px; padding:14px 16px; margin:0; font:13px/1.45 ui-monospace, "Cascadia Mono", Consolas, monospace; white-space:pre; display:inline-block; min-width:100%; }
+  pre.term.narrow { max-width:42ch; min-width:0; white-space:pre-wrap; }
+  .ok{color:var(--ok)} .warn{color:var(--warn)} .bad{color:var(--bad)} .dim{color:var(--dim)} .acc{color:var(--acc)} b{font-weight:700}
+  .mono .ok,.mono .warn,.mono .bad,.mono .dim,.mono .acc { color:inherit; }
+  .exit { margin-top:8px; color:var(--dim); font-family:ui-monospace,Consolas,monospace; }
+  .notes { margin-top:12px; padding:10px 12px; background:var(--panel); border-left:3px solid var(--acc); border-radius:4px; color:var(--dim); }
+  .actions { margin-top:12px; display:flex; gap:8px; flex-wrap:wrap; }
+  .actions button { background:var(--panel); color:var(--fg); border:1px solid var(--line); padding:6px 12px; border-radius:6px; cursor:pointer; font:inherit; }
+  .actions button:hover { border-color:var(--acc); }
+  footer { padding:10px 20px; color:var(--dim); border-top:1px solid var(--line); }
+  @media (max-width:760px){ main{grid-template-columns:1fr} nav{border-right:0;border-bottom:1px solid var(--line)} }
+  @media (prefers-reduced-motion: no-preference){ pre.term{transition:max-width .15s} }
+</style>
+</head>
+<body>
+<header>
+  <div class="banner" role="note">SIMULATED — design reference only. No repository is scanned, no command runs, and nothing on this page is output from the real ReproCheck. Behaviour shown is PROPOSED in docs/reprocheck-product-blueprint.md.</div>
+  <h1>ReproCheck CLI concept</h1>
+  <p class="sub">Pick a scenario, then switch between rich, plain, narrow (40 col) and monochrome renderings. Status is always carried by words and symbols, never colour alone.</p>
+</header>
+<main>
+  <nav aria-label="Scenarios" id="nav"></nav>
+  <section class="stage">
+    <div class="controls" role="group" aria-label="Rendering options">
+      <label><input type="radio" name="mode" value="rich" checked> Rich</label>
+      <label><input type="radio" name="mode" value="plain"> Plain (non-TTY / ASCII)</label>
+      <label><input type="checkbox" id="narrow"> Narrow 40 col</label>
+      <label><input type="checkbox" id="mono"> Monochrome</label>
+    </div>
+    <p class="meta" id="meta"></p>
+    <div class="term-wrap"><pre class="term" id="term" tabindex="0" aria-live="polite"></pre></div>
+    <div class="exit" id="exit"></div>
+    <div class="actions" id="actions"></div>
+    <div class="notes" id="notes"></div>
+  </section>
+</main>
+<footer>Simulated content · proposed exit codes use <code>--exit-code-mode stable</code> (blueprint §14).</footer>
+
+<script>
+// Each scenario: rich (HTML with spans), plain (text). Narrow rendering reuses the plain text re-wrapped.
+const S = [
+ { id:"first", group:"Start", title:"1 · First run", meta:"Command: reprocheck   (TTY)", exit:"exit 0",
+   notes:"Welcome is ≤12 lines, states the one purpose, and offers two next actions. Without a TTY the plain form prints usage and exits 0 — it never waits for input.",
+   rich:`<span class="acc"><b>◈ reprocheck 0.2</b></span>                                  <span class="dim">~/projects/acme-lib</span>
+  <span class="dim">Python · uv · hatchling                         Docker available</span>
+
+  Build twice. Compare. Explain any difference.
+
+  <span class="acc">›</span> <b>scan</b>                  <span class="dim">read-only check, runs no project code</span>
+    <b>plan --mode build</b>     <span class="dim">review the exact experiment</span>
+
+  <span class="dim">Tab complete   ? help   Ctrl+C cancel</span>`,
+   plain:`reprocheck 0.2 - build twice, compare, explain differences
+Usage: reprocheck <scan|plan|experiment|diff|receipt|verify|doctor> [PATH]
+Try:   reprocheck scan .` },
+
+ { id:"scan", group:"Start", title:"2 · Read-only scan", meta:"Command: reprocheck scan .   (executes no project code)", exit:"exit 0 (no finding at or above policy threshold)",
+   notes:"Findings are ordered by impact. Positive checks collapse into one line. “Not verified” is shown explicitly rather than implied as passing.",
+   rich:`<b>Scan</b>  acme-lib  ·  14 checks  ·  1.3 s  ·  <span class="dim">no project code executed</span>
+
+ <span class="ok">✓ Can build</span>   python-uv · hatchling · uv.lock present
+ <span class="warn">! 1 warning</span>   RC-PATH-001  docs/dev.md:42  machine-specific path
+ <span class="dim">· 2 not verified until executed: lock consistency, test pass</span>
+
+ Next: <b>reprocheck plan . --mode build</b>          <span class="dim">Details: --verbose</span>`,
+   plain:`Scan acme-lib  14 checks  1.3s  (no project code executed)
+[ok]   Can build: python-uv, hatchling, uv.lock present
+[warn] RC-PATH-001 docs/dev.md:42 machine-specific path
+[-]    2 not verified until executed: lock consistency, test pass
+Next: reprocheck plan . --mode build` },
+
+ { id:"plan", group:"Run", title:"3 · Plan and approve", meta:"Command: reprocheck plan . --mode build   then approve", exit:"plan: exit 0 · experiment without approval: exit 9",
+   notes:"Nothing executes until this exact digest is approved. Changing source, backend, limits or artifacts changes the digest and invalidates the approval.",
+   rich:`<b>Plan</b>  build experiment · 2 independent runs               <span class="dim">digest 7f3a9c…e1</span>
+<span class="dim">Nothing has been executed.</span>
+
+ Source     frozen snapshot  214 files  <span class="dim">(excluded: .reprocheck/ ; .git/ — see note)</span>
+ Backend    docker  image sha256:4be1…  <span class="dim">(installed, --pull=never)</span>
+ Prepare    uv sync --locked                       <span class="warn">network ON</span>
+ Build      uv build --out-dir dist                network off
+ Compare    dist/*.whl  dist/*.tar.gz              exact bytes
+ Limits     1 CPU · 512 MiB · 600 s per command
+
+ <span class="warn">Note</span>  .git excluded: a VCS-derived version cannot be built from this snapshot.
+ Approve:  reprocheck experiment . --mode build --approve-plan 7f3a9c…e1
+ or approve this exact plan now <b>[y/N]</b>`,
+   plain:`Plan: build experiment, 2 independent runs   digest 7f3a9c..e1
+Nothing has been executed.
+Source   frozen snapshot, 214 files (excluded: .reprocheck/, .git/)
+Backend  docker image sha256:4be1.. (installed, --pull=never)
+Prepare  uv sync --locked              network ON
+Build    uv build --out-dir dist       network off
+Compare  dist/*.whl dist/*.tar.gz      exact bytes
+Limits   1 CPU, 512 MiB, 600 s per command
+Note: .git excluded; VCS-derived version cannot be built.
+Approve: reprocheck experiment . --mode build --approve-plan 7f3a9c..e1` },
+
+ { id:"match", group:"Results", title:"4 · Match", meta:"Both runs passed, selected artifacts identical", exit:"exit 0",
+   notes:"The claim is scoped: same snapshot, same image, selected artifacts. It does not say “reproducible everywhere”.",
+   rich:`<span class="ok"><b>✓ MATCH</b></span>   Selected artifacts were identical in 2 independent runs
+
+ Run A  <span class="ok">✓</span> prepared  <span class="ok">✓</span> built  <span class="ok">✓</span> tests passed   2 artifacts
+ Run B  <span class="ok">✓</span> prepared  <span class="ok">✓</span> built  <span class="ok">✓</span> tests passed   2 artifacts
+
+ dist/acme_lib-1.4.0-py3-none-any.whl   sha256 91c2…  = 91c2…
+ dist/acme_lib-1.4.0.tar.gz             sha256 5d0a…  = 5d0a…
+
+ Scope  same snapshot, same image (sha256:4be1…), tool versions recorded.
+        <span class="dim">This does not prove reproducibility in other environments.</span>
+ Receipt  .reprocheck/receipts/2026-10-26T14-02.json`,
+   plain:`MATCH: selected artifacts identical in 2 independent runs
+Run A: prepared ok, built ok, tests passed, 2 artifacts
+Run B: prepared ok, built ok, tests passed, 2 artifacts
+dist/acme_lib-1.4.0-py3-none-any.whl  91c2.. = 91c2..
+dist/acme_lib-1.4.0.tar.gz            5d0a.. = 5d0a..
+Scope: same snapshot and image; does not prove reproducibility elsewhere.
+Receipt: .reprocheck/receipts/2026-10-26T14-02.json` },
+
+ { id:"drift", group:"Results", title:"5 · Drift (both passed)", meta:"Tests green, artifact differs — the signature screen", exit:"exit 5 (legacy mode: 1)",
+   notes:"Observed facts and the probable cause are separated. The next action is specific and does not modify user files.",
+   rich:`<span class="warn"><b>≠ DRIFT</b></span>   Both runs passed. 1 of 2 selected artifacts differs.
+
+ Run A  <span class="ok">✓</span> built  <span class="ok">✓</span> tests passed          Run B  <span class="ok">✓</span> built  <span class="ok">✓</span> tests passed
+
+ dist/acme_lib-1.4.0-py3-none-any.whl      <span class="warn">DIFFERENT</span>
+   entry acme_lib-1.4.0.dist-info/RECORD   same size, different mtime
+   zip timestamp  A 2026-10-26 14:02:11   B 2026-10-26 14:02:29
+   0 of 14 entries differ in content; 14 of 14 differ in timestamp
+ dist/acme_lib-1.4.0.tar.gz                <span class="ok">identical</span>
+
+ <span class="dim">Observed:</span> entry timestamps differ between runs.
+ <span class="warn">Probable cause</span> (not proven): timestamps follow the build clock.
+ Try:   declare SOURCE_DATE_EPOCH in the plan (reviewed variation), rerun
+ Then:  reprocheck receipt compare before.json after.json`,
+   plain:`DRIFT: both runs passed; 1 of 2 selected artifacts differs
+dist/acme_lib-1.4.0-py3-none-any.whl  DIFFERENT
+  entry acme_lib-1.4.0.dist-info/RECORD  same size, different mtime
+  14 of 14 entries differ in timestamp, 0 in content
+dist/acme_lib-1.4.0.tar.gz  identical
+Observed: entry timestamps differ between runs.
+Probable cause (not proven): timestamps follow the build clock.
+Try: declare SOURCE_DATE_EPOCH in the plan, then rerun.
+Then: reprocheck receipt compare before.json after.json` },
+
+ { id:"fail", group:"Results", title:"6 · Failed / blocked", meta:"Test failure versus dependency problem", exit:"failed: exit 4 · blocked: exit 7",
+   notes:"A project test failure is never reported as a ReproCheck error, and a dependency-install failure is never reported as a reproducibility result.",
+   rich:`<span class="bad"><b>✗ FAILED</b></span>  Run A: tests failed (exit 1)   Run B: tests failed (exit 1)
+  <span class="dim">Artifacts not compared: verification did not pass.</span>
+
+ tests/test_io.py::test_roundtrip  AssertionError …
+ 2 failed, 118 passed
+
+ Next: fix the failing tests, then rerun   <b>reprocheck experiment . --mode build</b>
+
+ <span class="dim">────────────────────────────────────────</span>
+ <span class="warn"><b>⊘ BLOCKED</b></span>  Dependency preparation failed — nothing was verified
+ Run A  <span class="bad">✗</span> prepare: uv sync --locked  exit 2  "lockfile out of date"
+ Run B  <span class="dim">not started</span>
+ This is a project problem, not a reproducibility result.
+ Next: uv lock && git diff uv.lock, then rerun.`,
+   plain:`FAILED: Run A and Run B tests failed (exit 1). Artifacts not compared.
+tests/test_io.py::test_roundtrip AssertionError
+2 failed, 118 passed
+Next: fix the failing tests, then rerun.
+---
+BLOCKED: dependency preparation failed; nothing was verified.
+Run A: prepare uv sync --locked exit 2 "lockfile out of date"
+Run B: not started
+Next: uv lock && git diff uv.lock, then rerun.` },
+
+ { id:"diff", group:"Investigate", title:"7 · Explain a difference", meta:"Command: reprocheck diff .reprocheck/receipts/…json", exit:"exit 1 while artifacts differ",
+   notes:"Layers: manifest → entries → text/JSON → wheel/sdist semantics → optional diffoscope. “Not established” is stated rather than guessed.",
+   rich:`<b>diff</b>  wheel A ↔ B      entries 14 · identical 13 · changed 1 · added 0 · removed 0
+   acme_lib/_version.py        content differs <span class="dim">(sha256 3be1… vs c07a…)</span>
+   <span class="bad">- __version__ = "1.4.0+g3fa91c2.d20261026"</span>
+   <span class="ok">+ __version__ = "1.4.0+g3fa91c2.d20261027"</span>
+   metadata: file mode A 0644  B 0664
+ <span class="dim">Observed:</span> 1 entry content differs, 1 metadata field differs.
+ <span class="dim">Not established:</span> why the generated file differs.
+ Deeper binary view: <b>diff --deep</b> <span class="dim">(needs diffoscope)</span>`,
+   plain:`diff: wheel A vs B  entries 14, identical 13, changed 1, added 0, removed 0
+  acme_lib/_version.py content differs (3be1.. vs c07a..)
+  - __version__ = "1.4.0+g3fa91c2.d20261026"
+  + __version__ = "1.4.0+g3fa91c2.d20261027"
+  metadata: file mode A 0644, B 0664
+Observed: 1 entry content differs, 1 metadata field differs.
+Not established: why the generated file differs.
+Deeper view: diff --deep (needs diffoscope)` },
+
+ { id:"receipt", group:"Investigate", title:"8 · Receipts", meta:"Commands: receipt validate / receipt compare", exit:"exit 0 (valid) · 1 (invalid or differs) · 2 (unreadable)",
+   notes:"Integrity means self-consistent, not authentic: the receipt is unsigned. Comparison reports changed inputs and refuses to claim causation.",
+   rich:`<b>Receipt</b>  before.json                       schema v2
+ <span class="ok">✓ integrity</span>     self-consistent (SHA-256)   <span class="dim">not signed · authorship not established</span>
+ <span class="ok">✓ invariants</span>    26 checks
+ <span class="ok">✓ source</span>        matches ./ (214 files)
+
+<b>Compare</b>  before.json → after.json
+   input changed      plan  (SOURCE_DATE_EPOCH added)
+   outcome            drift_detected → reproducible
+   Comparable: yes. <span class="dim">Causation is not established by this comparison.</span>`,
+   plain:`Receipt before.json (schema v2)
+[ok] integrity: self-consistent (SHA-256); not signed, authorship not established
+[ok] invariants: 26 checks
+[ok] source: matches ./ (214 files)
+Compare before.json -> after.json
+  input changed: plan (SOURCE_DATE_EPOCH added)
+  outcome: drift_detected -> reproducible
+  Comparable: yes. Causation is not established.` }
+];
+
+const nav = document.getElementById('nav'), term = document.getElementById('term');
+let current = S[0], mode = 'rich';
+
+function wrap(text, width){
+  return text.split('\n').map(line=>{
+    if(line.length<=width) return line;
+    const out=[]; let l=line;
+    while(l.length>width){ let i=l.lastIndexOf(' ',width); if(i<=0) i=width; out.push(l.slice(0,i)); l=l.slice(i).replace(/^ +/,'    '); }
+    out.push(l); return out.join('\n');
+  }).join('\n');
+}
+function esc(s){ return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+function render(){
+  const narrow = document.getElementById('narrow').checked;
+  const mono = document.getElementById('mono').checked;
+  document.querySelector('.stage').classList.toggle('mono', mono);
+  document.getElementById('meta').textContent = current.meta;
+  document.getElementById('exit').textContent = '→ ' + current.exit + '  (simulated)';
+  document.getElementById('notes').textContent = current.notes;
+  term.classList.toggle('narrow', narrow);
+  if(mode==='plain' || narrow){
+    term.textContent = narrow ? wrap(current.plain, 40) : current.plain;
+  } else {
+    term.innerHTML = current.rich;
+  }
+  nav.querySelectorAll('button').forEach(b=>b.setAttribute('aria-selected', b.dataset.id===current.id));
+}
+let lastGroup='';
+S.forEach(s=>{
+  if(s.group!==lastGroup){ const h=document.createElement('h2'); h.textContent=s.group; nav.appendChild(h); lastGroup=s.group; }
+  const b=document.createElement('button'); b.textContent=s.title; b.dataset.id=s.id;
+  b.addEventListener('click',()=>{ current=s; render(); });
+  nav.appendChild(b);
+});
+document.querySelectorAll('input[name=mode]').forEach(r=>r.addEventListener('change',e=>{ mode=e.target.value; render(); }));
+document.getElementById('narrow').addEventListener('change',render);
+document.getElementById('mono').addEventListener('change',render);
+const actions=document.getElementById('actions');
+[['Previous',-1],['Next',1]].forEach(([t,d])=>{
+  const b=document.createElement('button'); b.textContent=t;
+  b.addEventListener('click',()=>{ const i=S.indexOf(current); current=S[(i+d+S.length)%S.length]; render(); });
+  actions.appendChild(b);
+});
+render();
+</script>
+</body>
+</html>

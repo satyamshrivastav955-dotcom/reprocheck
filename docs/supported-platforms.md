@@ -8,7 +8,7 @@
 | Node.js/TypeScript | `package.json`, npm lockfile, TypeScript markers | pnpm and Yarn are detected but are not silently treated as npm verification |
 | Operating system | Linux and Windows are supported and tested platforms | Windows/macOS execution behavior uses native path handling and cross-platform process adapters |
 | Container | Docker CLI backend when available; Python uses the uv image and Node uses Node 22 slim | Docker daemon, kernel, image availability, resource flags, and image user are external prerequisites |
-| Experiment | Python `python-uv` two-run workflow with explicit artifact comparison | Docker is required for the isolated experiment; host mode is an explicitly acknowledged local-only fallback. Drift keeps passing per-run results separate from the pair-level result |
+| Experiment | Supported Python and npm profiles with a two-run workflow with explicit artifact comparison | Docker is required for the isolated experiment; host mode is explicitly acknowledged local execution. Drift keeps passing per-run results separate from the pair-level result |
 | Other ecosystems | Reported as unsupported/partial markers | ReproCheck does not guess commands or package-manager behavior |
 
 ### Cross-platform compatibility
@@ -26,6 +26,14 @@ the locked `uv sync --locked` acquisition step and the existing pytest-based
 verification when a `tests/` tree is discovered. It does not generate a lockfile
 or silently use editable pip when the lockfile is absent. A project using another
 dependency manager should review the explicit `python-pip-editable` profile.
+
+`python-build` (explicit opt-in, never auto-selected) requires a regular root
+`pyproject.toml` with a `[build-system]` table and plans a single
+`uv build --out-dir dist` command with network enabled, because build requirements
+are fetched at build time and `uv.lock` does not pin them. Wheel and sdist
+comparison is covered by unit tests with a stand-in `uv`; it has **not** been
+validated against a real Docker daemon or real build backends, and `setup.py`-only
+projects are detected but not executable.
 
 The editable-pip profile constructs its acquisition command from bounded static
 metadata, without importing `setup.py` or executing any repository code:
@@ -57,6 +65,15 @@ metadata, without importing `setup.py` or executing any repository code:
   input error, exit `2`) before any execution, even if `--approve` was supplied.
   A target without a discovered test directory has no test command planned,
   which is recorded as a limitation rather than proof of test success.
+
+Successful acquisition without a verification command returns `prepared` and
+`not_verified`. Root npm execution requires a regular root `package-lock.json`;
+a nested lockfile cannot authorize root `npm ci`.
+
+The optional terminal extra uses Rich and prompt_toolkit on Python 3.12. Shell
+dispatch and real prompt input are exercised by virtual terminal tests. Interactive screen appearance still requires practical platform validation.
+Real Docker Python/uv and editable-pip checks ran in this session; see the
+[engineering report](engineering-report.md) for precise scope. macOS is untested.
 
 For example, a supported target containing `requirements-dev.txt` with pytest
 has this plan:

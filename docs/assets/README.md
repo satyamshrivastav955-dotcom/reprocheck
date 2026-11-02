@@ -4,44 +4,41 @@ Repository-local visuals embedded in the [root README](../../README.md).
 These notes preserve capture provenance, verified conditions and reproduction
 instructions. The snippets below are references for future presentation updates.
 
-## 1. Real CLI welcome
+## Current validation checkpoint (2026-10-21)
 
-![Actual ReproCheck welcome: white-and-red terminal wordmark, reproducibility message, and read-only scan command.](reprocheck-cli-welcome.png)
+The older capture notes below preserve historical results. Current implementation
+validation supersedes their session-specific statements about unavailable Windows
+or Docker checks: native Windows Python 3.12.14 and Linux-container Python 3.12.12
+both passed 312 tests (five opt-in Docker cases skipped in each ordinary suite).
+The opt-in integration suite separately passed seven tests with the real Docker
+29.8.2 Linux daemon, including uv, editable pip, npm, timeout and cancellation.
 
-- [PNG, 2× resolution](reprocheck-cli-welcome.png) — stable font rendering.
-- [Self-contained SVG](reprocheck-cli-welcome.svg) — scalable alternative.
-- [Capture/export script](render-welcome.py) — Python standard library only.
+[Current real Docker receipt](product-drift-receipt.json) records two passing runs
+with selected output drift. [Actual investigation output](product-drift-output.txt)
+shows the changing line. Receipt validation and source correspondence returned 0.
+These are portable bounded evidence, not authenticated provenance.
+The terminal preview uses current genuine renderers and this real receipt.
+See [engineering report](../engineering-report.md) for commands and limitations.
 
-**Provenance.** This is a faithful SVG rendering of **actual CLI output**, then
-rasterized to PNG; it is not a desktop screenshot or an imagined UI. The capture
-script invokes the installed `reprocheck` entry point with no arguments in an
-86-column POSIX pseudo-terminal. That reaches `cli.main()` →
-[`render_welcome()`](../../src/reprocheck/welcome.py). It preserves emitted text,
-ANSI styling, character positions and line breaks. ANSI bright colors use a
-conventional terminal palette; exact shades vary by terminal theme. The PNG uses
-DejaVu Sans Mono on a near-black background. The contiguous crop ends before
-`WORKFLOW REFERENCE`; no terminal rows were rewritten or rearranged.
+## Historical captures
 
-Regenerate the SVG after installing the project's locked environment:
+## 1. Terminal redesign preview
 
-```bash
-uv run --locked --offline python docs/assets/render-welcome.py
-```
+[Current preview](reprocheck-terminal-preview.svg) renders actual welcome, static
+scan, and drift summary strings using the real renderers at 90 columns. The drift
+summary comes from a real Docker experiment launched on native Windows
+Python 3.12.14, with installed uv/Python image identity bound before execution. It contains two passing runs and different selected artifact hashes.
+It is a static SVG rendering, not a screenshot of the interactive composer.
 
-The capture helper requires POSIX PTY support; it is not a PowerShell capture
-script. The resulting images are platform-independent. PNG export used
-CairoSVG 2.9.1, Cairo 1.16.0 and DejaVu fonts, with a scale factor of 2 for the
-welcome image. These are optional asset-authoring tools, not CLI dependencies;
-none were added to `pyproject.toml` or `uv.lock`.
+`reprocheck-cli-welcome.png` and `.svg` preserve the previous white/red welcome
+as historical assets. They no longer represent the current opening interface.
+The POSIX `render-welcome.py` helper now invokes `--no-interactive` and exports the
+short welcome so it cannot enter a prompt during capture. It requires POSIX PTY
+support and is not a PowerShell capture script.
 
-**Root README placement:** immediately after the product introduction and short
-navigation links. Describe it honestly as a rendering of the actual terminal.
-
-```markdown
-![Actual ReproCheck CLI welcome showing its white-and-red wordmark and read-only first command, reprocheck scan .](docs/assets/reprocheck-cli-welcome.png)
-
-*Actual CLI output, faithfully rendered from an 86-column terminal capture.*
-```
+`reprocheck-terminal-concept.html` is an interactive simulated design reference,
+not evidence from the engine. The [terminal guide](../terminal-guide.md) documents
+the actual supported workflow and current limits.
 
 ## 2. Approval-gated experiment workflow
 

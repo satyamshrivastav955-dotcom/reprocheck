@@ -1,65 +1,63 @@
-# Evidence receipt format
+# Evidence receipts
 
-Receipts use the versioned `receipt-v1` JSON shape in
-[`schemas/receipt-v1.json`](../schemas/receipt-v1.json).
+New receipts use `receipt-v2` ([schema](../schemas/receipt-v2.json)). Legacy
+`receipt-v1` files remain readable under their historical interpretation. Unknown
+versions fail explicitly. The tool never rewrites historical outcomes.
 
-The receipt records:
+A receipt records tool version, UTC creation time, portable source fingerprint,
+required argv plan, reviewed execution contract, backend/image identity when measured,
+run and command outcomes, bounded redacted logs, selected artifact manifests,
+pair classification, differences, limitations, and integrity metadata.
 
-- portable repository identity (`root` is recorded as `.` rather than the
-  producer's absolute checkout path) and `filesystem-v1` content fingerprint;
-- selected verification profile;
-- non-secret environment fingerprint and tool/backend information;
-- planned and executed argv commands, phases, network requirement, timestamps,
-  exit codes, timeout status, and bounded redacted output;
-- static findings, executed verification runs, and explicit limitations;
-- integrity metadata with a canonical SHA-256 hash.
+## Integrity and validation
 
-`integrity.details.canonical_sha256` is required for `receipt-v1` and must be a
-lowercase 64-character hexadecimal SHA-256 value. The loader rejects unsupported
-schema versions, malformed field types, non-finite numeric values, missing
-required fields, and invalid integrity metadata before validation proceeds.
+Version 2 hashes deterministic sorted JSON encoded as UTF-8. Only the adjacent
+`integrity.details.canonical_sha256` field is excluded. Timestamps, nested artifact
+metadata, and explanations are covered. Version 1 retains its timestamp-insensitive
+hash policy; timestamp changes in legacy receipts are outside integrity coverage.
+Receipt comparison ignores observation timestamps independently of integrity checking.
 
-An experiment receipt keeps the existing `receipt-v1` top-level shape for
-compatibility. Its `integrity.details.experiment` object uses the nested
-`experiment-v1` contract and records the common source fingerprint, frozen plan
-fingerprint, backend/image information, two run IDs, selected artifact manifests,
-the pair-level classification, comparison details, and limitations. The two full
-run records remain in `verification_runs`.
+`receipt validate` checks structure, supported versions, canonical hash, source
+correspondence when requested, duplicate identities, successful command evidence,
+required argv/cwd sequence, reviewed contract/source identity, artifact aggregate
+hashes and selections, run counts, and experiment outcome consistency. JSON Schema
+alone cannot check these cross-field invariants; use the CLI validator.
 
-Canonicalization sorts JSON object keys and removes timestamps from the hashed
-payload. The integrity hash field itself is excluded from the payload before
-hashing. `reprocheck receipt validate` recomputes the hash and can also compare
-the repository content fingerprint.
+Loaders reject nonfinite numbers, duplicate JSON keys, malformed types and files
+over 16 MiB. Version 2 rejects unknown model fields rather than silently discarding them; extensible evidence/details objects remain integrity-covered. A valid receipt may describe failed verification or artifact drift.
+Integrity does not establish producer identity: receipts are unsigned and a party
+able to rewrite the data and hash can create another valid receipt. No signing,
+SLSA attestation, transparency log, or authenticated provenance is claimed.
 
-Validation reports structural or integrity errors separately from a repository
-content mismatch where possible. A valid receipt can still fail the optional
-repository comparison if the checkout has changed since the receipt was made.
+## Source and artifacts
 
-This integrity model detects accidental corruption and changes relative to a
-trusted receipt. It is not a signature or external attestation: an actor who can
-rewrite both the receipt and its adjacent hash can forge a new receipt. Signed
-receipts, transparency logs, and external attestations are future work.
+`filesystem-v2` excludes root `.reprocheck` tool state plus the documented discovery
+exclusions. Do not put source there. Historical `filesystem-v1` retains its original
+policy. The inherited discovery exclusions apply by directory name at any depth:
+`.git`, `.venv`, `node_modules`, `__pycache__`, `.pytest_cache`, `.ruff_cache`,
+`.mypy_cache`, `.hypothesis`, `.tox`, `.nox`, and `.pytype`. The generated-output
+names `dist`, `build`, `coverage`, and `htmlcov` are excluded only at the repository
+root, so a package directory such as `src/pkg/build/` is part of the captured
+identity. Source files in excluded directories are outside the captured identity;
+empty source directories and special entries are not materialized. Selected
+artifacts use their own explicit manifest and can include build outputs.
+Receipts/report outputs inside a target must be beneath `.reprocheck`;
+external destinations are allowed. Outputs cannot overlap selected artifacts or
+one another, and cannot traverse symlinks/junctions. Writes are atomic.
 
-`reprocheck receipt compare` ignores timestamps and reports changes in repository
-content, commands, findings, outcomes, and environment. It does not claim that
-two different environments are equivalent.
+`artifacts-v2` hashes sorted relative paths, file sizes/content SHA-256, and
+selected directory membership (including empty subdirectories). Timestamps and
+permissions are not comparison criteria. Entirely empty, missing, unselected,
+unsafe, unreadable or budget-exhausted selections remain incomplete. See
+[artifact investigation](artifact-investigation.md) for bounded explanations.
 
-The CLI validates both receipts' canonical integrity before comparison; an
-invalid input returns exit `2` instead of a potentially misleading `equal`.
-Validation returning `valid` (exit `0`) describes **receipt integrity**, not the
-verification outcome: a receipt can be valid while its run state is
-`verified_fail`. Inspect `verification_runs`, command exit codes, and recorded
-outcome/classification separately. Comparing passing and failing receipts reports
-an `outcome` change even when their source and argv match. Comparison prints
-category names, not raw command logs or environment values.
+## Recheck compatibility
 
-New recognized test/build execution evidence uses the existing optional
-`evidence[].check_id` field (`RC-CMD-001`) and phase metadata to support verified
-command-score attribution. The top-level `receipt-v1` schema is unchanged; old
-receipts with no such attribution remain readable and integrity-valid. No scores
-or outcomes are rewritten when loading historical evidence.
-
-Experiment artifact manifests use `artifacts-v1`. They hash explicitly selected
-workspace-relative files or directories using sorted relative paths, byte sizes,
-and raw file bytes. Missing, empty, or unselected artifact evidence is incomplete;
-it is not treated as an equal empty result.
+`receipt compare FIRST SECOND --format json` first validates both receipts,
+then reports content, command, outcome, findings, environment, experiment and
+contract changes. `comparable` and `compatibility_reasons` state whether a recheck
+conclusion is supported. Changed source is disclosed as a deliberate input change;
+different selections, policies, plans, environments, backends or inconclusive runs
+prevent a positive recheck conclusion. A drift-to-match result means the previously
+observed drift was absent in the new pair, not that the edit caused universal
+reproducibility. Schemas cannot be silently treated as interchangeable.

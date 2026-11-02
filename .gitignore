@@ -226,3 +226,6 @@ examples/reproducibility-drift-python/reprocheck-demo-artifact.txt
 
 # Generated scan outputs
 self-scan.json
+
+# Local evidence, interactive history, and isolated development environments.
+.reprocheck/

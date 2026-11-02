@@ -1,0 +1,13 @@
+Artifact investigation / drift_detected
+
+changed: reprocheck-demo-artifact.txt
+  before_sha256: ac0944013ad122f40e89937cf9fd25ccf381ebb5a1c351078a305185d82a3aa0
+  after_sha256: 0197e311627f4840dc8d0eba4a144346cfa8ff796ba352ba23c548b90c18b94a
+  preview_policy: bounded redacted UTF-8; raw hashes determine equality
+--- Run A
++++ Run B
+@@ -1 +1 @@
+-a788ed289de7067202df25a009e40afa
++27fcca875fc0e4cb95c9aa7beff3b826
+
+Only bounded redacted explanations were retained; full artifacts are not stored.
