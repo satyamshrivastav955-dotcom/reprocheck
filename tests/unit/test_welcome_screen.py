@@ -14,9 +14,9 @@ from unittest.mock import patch
 
 import pytest
 
-from reprocheck.cli import _argument_parser, _ParserExit, main
-from reprocheck.terminal.style import known_terminal_size
-from reprocheck.welcome import layout_for, render_welcome
+from worksthere.cli import _argument_parser, _ParserExit, main
+from worksthere.terminal.style import known_terminal_size
+from worksthere.welcome import layout_for, render_welcome
 
 GOLDEN = Path(__file__).parent / "golden"
 SEQUENCE = re.compile("\x1b\\[[0-9;]*m")
@@ -166,9 +166,9 @@ def _cyan_spans(text: str) -> list[str]:
 
 
 def test_cyan_roles_standard_and_wordmark():
-    commands = ["reprocheck scan .", "reprocheck plan .", "reprocheck doctor", "reprocheck --help"]
+    commands = ["worksthere scan .", "worksthere plan .", "worksthere doctor", "worksthere --help"]
     standard = _cyan_spans(render(color=True))
-    assert standard == ["GET STARTED", *commands, "HOW IT WORKS", "reprocheck scan ."]
+    assert standard == ["GET STARTED", *commands, "HOW IT WORKS", "worksthere scan ."]
     wordmark = _cyan_spans(render(color=True, size=KNOWN, tty=True))
     assert len(wordmark) == 5 + len(standard)
     assert all(set(span) <= {"#", " "} for span in wordmark[:5])
@@ -178,7 +178,7 @@ def test_cyan_roles_standard_and_wordmark():
 def test_cyan_roles_narrow():
     spans = _cyan_spans(render(40, color=True))
     assert spans[0] == "GET STARTED" and "HOW IT WORKS" in spans
-    assert spans.count("reprocheck scan .") == 2
+    assert spans.count("worksthere scan .") == 2
 
 
 @pytest.mark.parametrize(
@@ -240,7 +240,7 @@ def test_bare_command_on_a_tty_prints_the_welcome_and_never_opens_the_shell():
         patch("sys.stdout", out),
         patch("sys.stderr", err),
         patch.dict(os.environ, {"TERM": "xterm"}),
-        patch("reprocheck.terminal.session.launch_session") as session,
+        patch("worksthere.terminal.session.launch_session") as session,
     ):
         assert main([]) == 0
     session.assert_not_called()
@@ -261,7 +261,7 @@ def test_shell_still_opens_the_shell_on_a_tty_and_fails_without_one():
         patch("sys.stdin", _TTY()),
         patch("sys.stdout", _TTY()),
         patch.dict(os.environ, {"TERM": "xterm"}),
-        patch("reprocheck.terminal.session.launch_session", return_value=0) as session,
+        patch("worksthere.terminal.session.launch_session", return_value=0) as session,
     ):
         assert main(["shell"]) == 0
     session.assert_called_once()

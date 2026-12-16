@@ -1,8 +1,8 @@
-# ReproCheck
+# WorksThere
 
 **Passing tests doesn't prove reproducibility.**
 
-ReproCheck runs approved verification plans twice in independent workspaces,
+WorksThere runs approved verification plans twice in independent workspaces,
 compares selected artifacts, and records inspectable evidence—not just an exit code.
 
 [![Python 3.12](https://img.shields.io/badge/Python-3.12-333333)](pyproject.toml)
@@ -12,27 +12,27 @@ compares selected artifacts, and records inspectable evidence—not just an exit
 [Architecture](#architecture) · [Security](#security-and-trust-boundaries)
 
 ```text
-reprocheck 0.1.0  Python build reproducibility
+worksthere 0.1.0  Python build reproducibility
 Build twice. Compare. Explain.
 
   Do two independent builds make the same artifacts?
   If not, see what changed.
   ------------------------------------------------------------
   GET STARTED
-    reprocheck scan .   inspect the project; runs none of its code
-    reprocheck plan .   review an experiment before anything runs
-    reprocheck doctor   check which tools are installed
-    reprocheck --help   all commands and options
+    worksthere scan .   inspect the project; runs none of its code
+    worksthere plan .   review an experiment before anything runs
+    worksthere doctor   check which tools are installed
+    worksthere --help   all commands and options
   ------------------------------------------------------------
   HOW IT WORKS
     1  Inspect  scan reads files only
     2  Approve  plan shows exact commands; runs only after approval
     3  Compare  compares artifacts; --receipt FILE saves the evidence
   ------------------------------------------------------------
-  Tip: start with reprocheck scan .
+  Tip: start with worksthere scan .
 ```
 
-Bare `reprocheck` prints this welcome and exits. `reprocheck shell` opens an
+Bare `worksthere` prints this welcome and exits. `worksthere shell` opens an
 optional workspace with completion, history, expandable findings, plan review,
 progress, and saved evidence. [Terminal guide](docs/terminal-guide.md).
 
@@ -73,17 +73,17 @@ git clone https://github.com/satyamshrivastav955-dotcom/reprocheck.git
 cd reprocheck
 uv python install 3.12
 uv sync --locked --dev --extra terminal
-uv run --locked reprocheck
-uv run --locked reprocheck scan .
+uv run --locked worksthere
+uv run --locked worksthere scan .
 ```
 
 Already in a checkout? Start at `uv python install 3.12`. Dependencies stay in the
-project environment; no global `reprocheck` installation is required. Initial
+project environment; no global `worksthere` installation is required. Initial
 runtime/dependency acquisition needs network access or a populated cache.
 
 No cloud account or required environment variables are needed. `NO_COLOR` and
 `TERM` affect terminal presentation only. For scripting, use
-`uv run --locked reprocheck --help`; JSON stdout contains only JSON. Plan review
+`uv run --locked worksthere --help`; JSON stdout contains only JSON. Plan review
 and execution progress go to stderr. The interactive interface is optional:
 `pip install ".[terminal]"` from this checkout includes it; base installation supports all
 headless commands without third-party runtime dependencies.
@@ -91,9 +91,9 @@ headless commands without third-party runtime dependencies.
 **Where evidence goes:** reports print to stdout unless `--output FILE` is given;
 `--receipt FILE` saves verification/experiment evidence at the path you choose.
 The guided `run` command saves a receipt and report beneath
-`TARGET/.reprocheck/runs/` by default. This reserved directory is excluded from
-new source fingerprints and snapshots. Interactive input history stays under root `.reprocheck` too.
-Paths such as `.reprocheck/experiment-receipt.json` are relative to your shell's current directory.
+`TARGET/.worksthere/runs/` by default. This reserved directory is excluded from
+new source fingerprints and snapshots. Interactive input history stays under root `.worksthere` too.
+Paths such as `.worksthere/experiment-receipt.json` are relative to your shell's current directory.
 Temporary run workspaces are cleaned up; selected artifacts are represented in
 the receipt by manifests and hashes, not an exported copy of their contents.
 
@@ -119,7 +119,7 @@ test. Repeating that success does not make its output deterministic.
 POSIX shell. This returns `1`, with no target commands executed:
 
 ```bash
-uv run --locked reprocheck experiment examples/reproducibility-drift-python \
+uv run --locked worksthere experiment examples/reproducibility-drift-python \
   --profile python-uv --backend docker \
   --artifact reprocheck-demo-artifact.txt
 ```
@@ -127,10 +127,10 @@ uv run --locked reprocheck experiment examples/reproducibility-drift-python \
 After reviewing the argv plan and its network phases, explicitly approve both runs:
 
 ```bash
-uv run --locked reprocheck experiment examples/reproducibility-drift-python \
+uv run --locked worksthere experiment examples/reproducibility-drift-python \
   --profile python-uv --backend docker \
   --artifact reprocheck-demo-artifact.txt \
-  --receipt .reprocheck/experiment-receipt.json --format terminal --approve
+  --receipt .worksthere/experiment-receipt.json --format terminal --approve
 ```
 
 The current [captured Docker result](docs/assets/product-drift-receipt.json) shows:
@@ -159,8 +159,8 @@ Validate your generated receipt separately—do not put this behind `&&`, becaus
 the drift experiment intentionally exits nonzero:
 
 ```bash
-uv run --locked --offline reprocheck receipt validate \
-  .reprocheck/experiment-receipt.json --repository examples/reproducibility-drift-python
+uv run --locked --offline worksthere receipt validate \
+  .worksthere/experiment-receipt.json --repository examples/reproducibility-drift-python
 ```
 
 Expect `valid` with exit `0`. That confirms receipt integrity and source
@@ -172,20 +172,20 @@ correspondence, **not** reproducibility or producer identity.
 Preview first. Then repeat with the explicit approval and receipt options:
 
 ```powershell
-uv run --locked reprocheck experiment `
+uv run --locked worksthere experiment `
   examples/reproducibility-drift-python `
   --profile python-uv --backend docker `
   --artifact reprocheck-demo-artifact.txt
 
-uv run --locked reprocheck experiment `
+uv run --locked worksthere experiment `
   examples/reproducibility-drift-python `
   --profile python-uv --backend docker `
   --artifact reprocheck-demo-artifact.txt `
-  --receipt .reprocheck/experiment-receipt.json `
+  --receipt .worksthere/experiment-receipt.json `
   --format terminal --approve
 
-uv run --locked --offline reprocheck receipt validate `
-  .reprocheck/experiment-receipt.json `
+uv run --locked --offline worksthere receipt validate `
+  .worksthere/experiment-receipt.json `
   --repository examples/reproducibility-drift-python
 ```
 
@@ -205,7 +205,7 @@ Host execution always requires `--backend host --allow-host-exec` and is not a s
 
 ## How it works
 
-![ReproCheck experiment workflow: repository inspection, plan review, a distinct --approve gate, isolated execution, two-run artifact comparison, and a JSON evidence receipt.](docs/assets/reprocheck-experiment-workflow.png)
+![WorksThere experiment workflow: repository inspection, plan review, a distinct --approve gate, isolated execution, two-run artifact comparison, and a JSON evidence receipt.](docs/assets/reprocheck-experiment-workflow.png)
 
 - **Approval is a boundary, not a prompt to click through.** `verify` and
   `experiment` show the planned argv and network intent. Omit `--approve` to
@@ -266,7 +266,7 @@ group breakdowns; the default terminal report focuses on outcomes and next actio
 
 ## Commands
 
-Inspect drift later with `reprocheck diff RECEIPT`. Text/JSON and bounded ZIP/TAR
+Inspect drift later with `worksthere diff RECEIPT`. Text/JSON and bounded ZIP/TAR
 entry explanations are first-party features; `diff --deep` invokes optional
 host-installed diffoscope on two explicit files. Compare an earlier receipt with
 a new one using `receipt compare FIRST SECOND --format json`; compatibility and
@@ -294,8 +294,8 @@ report; `--plain` disables color and animations. `--color auto|always|never`,
 Markdown produces a review artifact:
 
 ```bash
-uv run --locked reprocheck scan . --format json --output report.json --fail-on high
-uv run --locked reprocheck scan . --format markdown --output report.md
+uv run --locked worksthere scan . --format json --output report.json --fail-on high
+uv run --locked worksthere scan . --format markdown --output report.md
 ```
 
 ### Preview, then approve one verification
@@ -303,27 +303,27 @@ uv run --locked reprocheck scan . --format markdown --output report.md
 Use a profile that matches the target; this checkout supports `python-uv`:
 
 ```bash
-uv run --locked reprocheck verify . --profile python-uv --backend docker
+uv run --locked worksthere verify . --profile python-uv --backend docker
 
 # Only after reviewing the plan:
-uv run --locked reprocheck verify . --profile python-uv --backend docker \
+uv run --locked worksthere verify . --profile python-uv --backend docker \
   --approve --receipt verification-receipt.json
 ```
 
 The unapproved preview returns `1`: no verification has been completed.
 `--format terminal|json|markdown`, `--output FILE`, `--receipt FILE` and
 `--fail-on SEVERITY` are available on both execution commands. Run
-`reprocheck verify --help` or `reprocheck experiment --help` through uv for the
+`worksthere verify --help` or `worksthere experiment --help` through uv for the
 full option reference; the [two-run recipe](#live-demo-detect-artifact-drift) is above.
 
 To invoke this checkout from elsewhere, separate uv's project path from the target:
 
 ```bash
-uv run --project /path/to/reprocheck --locked reprocheck scan /path/to/target
+uv run --project /path/to/worksthere --locked worksthere scan /path/to/target
 ```
 
 ```powershell
-uv run --project C:\src\reprocheck --locked reprocheck scan C:\src\target
+uv run --project C:\src\worksthere --locked worksthere scan C:\src\target
 ```
 
 **Exit policy:** `0` means an acceptable result under the command's policy;
@@ -340,8 +340,8 @@ commands, environments, outcomes, artifact manifests and limitations. Validation
 and comparison are local operations; neither runs repository code:
 
 ```bash
-uv run --locked --offline reprocheck receipt validate verification-receipt.json
-uv run --locked --offline reprocheck receipt compare before.json after.json
+uv run --locked --offline worksthere receipt validate verification-receipt.json
+uv run --locked --offline worksthere receipt compare before.json after.json
 ```
 
 `validate` checks the supported structure and canonical SHA-256 metadata. Add
@@ -383,15 +383,15 @@ A local-first Python engine with optional terminal dependencies. The
 [workflow above](#how-it-works) is implemented as separate inspection,
 planning/execution, comparison and evidence layers:
 
-- [`discovery.py`](src/reprocheck/discovery.py),
-  [`fingerprint.py`](src/reprocheck/fingerprint.py) and [`checks/`](src/reprocheck/checks/)
+- [`discovery.py`](src/worksthere/discovery.py),
+  [`fingerprint.py`](src/worksthere/fingerprint.py) and [`checks/`](src/worksthere/checks/)
   perform bounded static inspection without invoking target code.
-- [`verification/`](src/reprocheck/verification/) owns profile planning,
+- [`verification/`](src/worksthere/verification/) owns profile planning,
   approval-gated execution, clean workspaces, two-run classification and artifact manifests.
-- [`receipts/`](src/reprocheck/receipts/) builds canonical JSON evidence,
+- [`receipts/`](src/worksthere/receipts/) builds canonical JSON evidence,
   validates integrity and compares saved receipts.
-- [`cli.py`](src/reprocheck/cli.py) connects these layers;
-  [`reporting/`](src/reprocheck/reporting/) renders terminal, JSON and Markdown output.
+- [`cli.py`](src/worksthere/cli.py) connects these layers;
+  [`reporting/`](src/worksthere/reporting/) renders terminal, JSON and Markdown output.
 
 [Architecture and evidence flow →](docs/architecture.md)
 
@@ -421,7 +421,7 @@ integrity—not the honesty of the producer or safety of the code.
 
 [Read the security model →](docs/security-model.md)
 
-## Where ReproCheck fits
+## Where WorksThere fits
 
 For maintainers inspecting an unfamiliar checkout, developers investigating
 changing outputs, and reviewers who need evidence beyond a green test command.
@@ -429,19 +429,19 @@ The focus is a **reviewable plan → approved experiment → portable receipt**.
 
 [`reprotest`](https://manpages.debian.org/testing/reprotest/reprotest.1.en.html)
 already repeats builds under environment variations and compares artifacts;
-ReproCheck does not replace its variation matrix or diffoscope integration.
+WorksThere does not replace its variation matrix or diffoscope integration.
 [`diffoscope`](https://diffoscope.org/) remains useful for deeply investigating
 *why* outputs differ once drift has been detected.
 
 Keep your CI, Dagger pipelines, repo2docker environments, Bazel builds, uv/Ruff
-tooling, and security/provenance tools where they fit. ReproCheck is not a hosted
+tooling, and security/provenance tools where they fit. WorksThere is not a hosted
 runner, package manager, vulnerability scanner or signed provenance system.
 The [competitive landscape](docs/competitive-landscape.md) preserves the detailed
 comparisons, evidence and non-goals.
 
 ## Limitations and project maturity
 
-ReproCheck **0.1.0 is a prototype**, with a Python-first two-run experiment and
+WorksThere **0.1.0 is a prototype**, with a Python-first two-run experiment and
 explicit verification profiles for Python and npm. Linux/Windows support and
 layout constraints are documented in [supported platforms](docs/supported-platforms.md).
 The presentation's recorded demo used Linux host execution; it is not evidence
@@ -463,7 +463,7 @@ of a Docker or native PowerShell run.
 | Missing uv or wrong Python | Install uv, then `uv python install 3.12` and `uv sync --locked --dev`. Python must be `>=3.12,<3.13`. |
 | Docker unavailable | Static scans still work. Docker execution stays blocked; it never silently uses the host. |
 | Preview is denied/incomplete | Expected without approval. Review the plan before adding `--approve`. |
-| Profile rejected | Check `uv run --locked reprocheck verify --help` and the target's required manifests, lockfile and test dependencies. |
+| Profile rejected | Check `uv run --locked worksthere verify --help` and the target's required manifests, lockfile and test dependencies. |
 | Artifact missing | Select a workspace-relative path actually written by the verification commands; the fixture writes its file during pytest. |
 | Receipt is `invalid` | Preserve the original. Inspect the error for malformed/unsupported content, changed integrity metadata or a source mismatch. |
 
@@ -498,8 +498,8 @@ The following commands also work unchanged in PowerShell:
 
 ```bash
 uv build
-docker build --tag reprocheck:local .
-docker run --rm --read-only reprocheck:local --version
+docker build --tag worksthere:local .
+docker run --rm --read-only worksthere:local --version
 ```
 
 The runtime image packages the CLI; verification uses its own backend profile
@@ -529,6 +529,6 @@ and machine-specific paths out of commits.
 
 ## License
 
-ReproCheck is distributed under the [MIT License](LICENSE).
+WorksThere is distributed under the [MIT License](LICENSE).
 
 Validated implementation and limitations: [engineering report](docs/engineering-report.md).

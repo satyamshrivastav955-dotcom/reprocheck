@@ -3,7 +3,7 @@
 import io
 import zipfile
 
-from reprocheck.archives import compare_archives, inspect_archive
+from worksthere.archives import compare_archives, inspect_archive
 
 
 def _zip(entries, stamp=(2026, 1, 1, 0, 0, 0)):

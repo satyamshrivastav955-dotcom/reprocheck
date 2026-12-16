@@ -24,7 +24,7 @@ snapshot. It is not a universal claim about Python or Docker.
 
 ## Run it
 
-From the ReproCheck checkout, first install the locked environment and make sure
+From the WorksThere checkout, first install the locked environment and make sure
 Docker is running:
 
 ```bash
@@ -38,12 +38,12 @@ POSIX shell:
 
 ```bash
 set +e
-uv run --locked reprocheck experiment \
+uv run --locked worksthere experiment \
   examples/reproducibility-drift-python \
   --profile python-uv \
   --backend docker \
   --artifact reprocheck-demo-artifact.txt \
-  --receipt .reprocheck/experiment-receipt.json \
+  --receipt .worksthere/experiment-receipt.json \
   --format terminal \
   --approve
 status=$?
@@ -54,12 +54,12 @@ printf 'experiment exit code: %s\n' "$status"
 PowerShell:
 
 ```powershell
-uv run --locked reprocheck experiment `
+uv run --locked worksthere experiment `
   examples/reproducibility-drift-python `
   --profile python-uv `
   --backend docker `
   --artifact reprocheck-demo-artifact.txt `
-  --receipt .reprocheck/experiment-receipt.json `
+  --receipt .worksthere/experiment-receipt.json `
   --format terminal `
   --approve
 $status = $LASTEXITCODE
@@ -89,14 +89,14 @@ verification run as failed.
 ## Validate the receipt
 
 ```bash
-uv run --locked --offline reprocheck receipt validate \
-  .reprocheck/experiment-receipt.json \
+uv run --locked --offline worksthere receipt validate \
+  .worksthere/experiment-receipt.json \
   --repository examples/reproducibility-drift-python
 ```
 
 ```powershell
-uv run --locked --offline reprocheck receipt validate `
-  .reprocheck/experiment-receipt.json `
+uv run --locked --offline worksthere receipt validate `
+  .worksthere/experiment-receipt.json `
   --repository examples/reproducibility-drift-python
 ```
 

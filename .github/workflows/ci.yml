@@ -31,14 +31,14 @@ jobs:
           uv run --locked ruff format --check src tests
           uv run --locked mypy src
           uv run --locked python -m pytest
-      - name: Run ReproCheck self-scan
-        run: uv run --locked reprocheck scan . --format json --fail-on high --output .reprocheck/self-scan.json
+      - name: Run WorksThere self-scan
+        run: uv run --locked worksthere scan . --format json --fail-on high --output .worksthere/self-scan.json
       - name: Build runtime Docker image
         if: runner.os == 'Linux'
-        run: docker build --tag reprocheck:ci .
+        run: docker build --tag worksthere:ci .
       - name: Smoke test runtime Docker entry point
         if: runner.os == 'Linux'
-        run: docker run --rm --read-only reprocheck:ci --version
+        run: docker run --rm --read-only worksthere:ci --version
       - name: Install verification image explicitly
         if: runner.os == 'Linux'
         run: |
@@ -47,7 +47,7 @@ jobs:
       - name: Run actual Docker integration
         if: runner.os == 'Linux'
         env:
-          REPROCHECK_DOCKER_TESTS: "1"
+          WORKSTHERE_DOCKER_TESTS: "1"
         run: uv run --locked python -m pytest tests/integration/test_workbench.py
       - name: Build package
         run: uv build
@@ -55,5 +55,5 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: reprocheck-self-scan
-          path: .reprocheck/self-scan.json
+          name: worksthere-self-scan
+          path: .worksthere/self-scan.json

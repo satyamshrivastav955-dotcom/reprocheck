@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/satyamshrivastav955-dotcom/reprocheck/schemas/result-v1.json",
-  "title": "ReproCheck result v1",
+  "title": "WorksThere result v1",
   "description": "A compact, versioned verdict for CI systems and coding agents, projected from a validated experiment receipt. The receipt remains the authoritative record.",
   "type": "object",
   "additionalProperties": false,
@@ -24,7 +24,7 @@
     "safe_to_claim_reproducible"
   ],
   "properties": {
-    "schema_version": { "const": "reprocheck-result-v1" },
+    "schema_version": { "const": "worksthere-result-v1" },
     "tool": {
       "type": "object",
       "required": ["name", "version", "uri"],

@@ -3,14 +3,14 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from reprocheck.checks import CheckContext
-from reprocheck.checks.base import BaseCheck, read_known_text
-from reprocheck.checks.modules.dependencies import LockfilePresenceCheck
-from reprocheck.checks.modules.environment import EnvironmentDocumentationCheck
-from reprocheck.checks.modules.git import GitignoreHygieneCheck
-from reprocheck.discovery import discover_repository
-from reprocheck.models import Assessment, Finding, ResultState
-from reprocheck.scoring import score_findings
+from worksthere.checks import CheckContext
+from worksthere.checks.base import BaseCheck, read_known_text
+from worksthere.checks.modules.dependencies import LockfilePresenceCheck
+from worksthere.checks.modules.environment import EnvironmentDocumentationCheck
+from worksthere.checks.modules.git import GitignoreHygieneCheck
+from worksthere.discovery import discover_repository
+from worksthere.models import Assessment, Finding, ResultState
+from worksthere.scoring import score_findings
 
 _LIBRARY = (
     "[project]\nname = 'fixture-library'\nversion = '1.0'\n"
@@ -294,7 +294,7 @@ class HygieneApplicabilityTests(unittest.TestCase):
 
     def test_environment_check_reads_only_allowlisted_configuration_and_docs(self) -> None:
         with patch(
-            "reprocheck.checks.modules.environment.read_known_text", wraps=read_known_text
+            "worksthere.checks.modules.environment.read_known_text", wraps=read_known_text
         ) as reader:
             finding = self.evaluate(
                 EnvironmentDocumentationCheck(),

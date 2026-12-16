@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from reprocheck.verification.artifacts import (
+from worksthere.verification.artifacts import (
     ArtifactError,
     artifacts_match,
     collect_artifacts,
@@ -53,7 +53,7 @@ class ArtifactManifestTests(unittest.TestCase):
             with self.assertRaises(ArtifactError):
                 collect_artifacts(root, ("../safe.txt",))
 
-            outside = root.parent / "reprocheck-artifact-outside.txt"
+            outside = root.parent / "worksthere-artifact-outside.txt"
             outside.write_text("outside", encoding="utf-8")
             self.addCleanup(outside.unlink, missing_ok=True)
             try:
@@ -88,8 +88,8 @@ class GlobArtifactTests(unittest.TestCase):
         (root / "target" / "notes.txt").write_bytes(b"n")
         (root / "mod" / "target").mkdir(parents=True)
         (root / "mod" / "target" / "c.jar").write_bytes(b"c")
-        (root / ".reprocheck-cache" / "target").mkdir(parents=True)
-        (root / ".reprocheck-cache" / "target" / "cache.jar").write_bytes(b"x")
+        (root / ".worksthere-cache" / "target").mkdir(parents=True)
+        (root / ".worksthere-cache" / "target" / "cache.jar").write_bytes(b"x")
 
     def test_single_segment_glob_matches_only_that_directory(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

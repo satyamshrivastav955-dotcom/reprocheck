@@ -42,7 +42,7 @@ def run_case(name: str, extra: list[str]) -> tuple[str, float, str]:
     command = [
         sys.executable,
         "-m",
-        "reprocheck",
+        "worksthere",
         "experiment",
         str(FIXTURES / name),
         "--backend",

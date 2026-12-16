@@ -11,7 +11,7 @@ pytest.importorskip("mcp")
 
 from mcp import Client  # noqa: E402
 
-from reprocheck import mcp_server  # noqa: E402
+from worksthere import mcp_server  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURES = ROOT / "examples" / "profiles"
@@ -146,7 +146,7 @@ def test_read_result_rejects_tampered_receipts(tmp_path):
 
 
 def test_verify_requires_the_digest_the_plan_returned(tmp_path, monkeypatch):
-    from reprocheck import cli
+    from worksthere import cli
 
     def refuse(*args, **kwargs):
         raise ValueError(

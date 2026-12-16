@@ -16,17 +16,18 @@ from unittest.mock import patch
 
 import pytest
 
-from reprocheck.application.contracts import execution_contract, freeze_plan, plan_digest
-from reprocheck.application.storage import atomic_write, evidence_path
-from reprocheck.cli import main, scan_repository, verify_repository
-from reprocheck.comparisons import capture_text_artifacts, compare_artifact_details
-from reprocheck.fingerprint import fingerprint_repository
-from reprocheck.models import CommandSpec, Ecosystem, ResultState
-from reprocheck.receipts import build_receipt, compare_receipts, validate_receipt
-from reprocheck.terminal.render import render_findings, render_plan, render_summary
-from reprocheck.terminal.session import _arguments, guided_run, launch_session, split_input
-from reprocheck.terminal.style import color_enabled, safe_text
-from reprocheck.verification import (
+from tests.unit.test_experiment import _write_fake_uv, _write_fixture
+from worksthere.application.contracts import execution_contract, freeze_plan, plan_digest
+from worksthere.application.storage import atomic_write, evidence_path
+from worksthere.cli import main, scan_repository, verify_repository
+from worksthere.comparisons import capture_text_artifacts, compare_artifact_details
+from worksthere.fingerprint import fingerprint_repository
+from worksthere.models import CommandSpec, Ecosystem, ResultState
+from worksthere.receipts import build_receipt, compare_receipts, validate_receipt
+from worksthere.terminal.render import render_findings, render_plan, render_summary
+from worksthere.terminal.session import _arguments, guided_run, launch_session, split_input
+from worksthere.terminal.style import color_enabled, safe_text
+from worksthere.verification import (
     AcquisitionPolicy,
     PlannedCommand,
     PlanPhase,
@@ -35,9 +36,8 @@ from reprocheck.verification import (
     execute_plan,
     plan_verification,
 )
-from reprocheck.verification.artifacts import ArtifactError, collect_artifacts
-from reprocheck.verification.executor import _ProcessOutcome
-from tests.unit.test_experiment import _write_fake_uv, _write_fixture
+from worksthere.verification.artifacts import ArtifactError, collect_artifacts
+from worksthere.verification.executor import _ProcessOutcome
 
 
 @pytest.fixture
@@ -72,7 +72,7 @@ def test_nested_npm_lock_cannot_authorize_root_npm_ci(tmp_path):
 def test_stale_review_prevents_execution(repository):
     with freeze_plan(repository) as frozen:
         (repository / "new-source.txt").write_text("changed")
-        with patch("reprocheck.cli.execute_plan") as execute:
+        with patch("worksthere.cli.execute_plan") as execute:
             with pytest.raises(ValueError, match="Source changed"):
                 verify_repository(
                     repository,
@@ -134,14 +134,14 @@ def test_receipt_comparison_reports_changed_reviewed_settings(repository):
 
 
 def test_guided_run_never_executes_unapproved_input(repository):
-    with patch("reprocheck.cli.execute_plan") as execute, redirect_stderr(io.StringIO()):
+    with patch("worksthere.cli.execute_plan") as execute, redirect_stderr(io.StringIO()):
         assert guided_run(repository, interactive=False) is None
         with patch("builtins.input", return_value="no"):
             assert guided_run(repository, interactive=True) is None
         with patch("builtins.input", return_value="yes"):
             assert guided_run(repository, interactive=True, backend="host") is None
         execute.assert_not_called()
-    assert not (repository / ".reprocheck").exists()
+    assert not (repository / ".worksthere").exists()
 
 
 def test_guided_experiment_saves_actual_drift_and_valid_receipt(repository):
@@ -167,7 +167,7 @@ def test_guided_experiment_saves_actual_drift_and_valid_receipt(repository):
         assert Path(report.summary["receipt_path"]).is_file()
         assert validate_receipt(report.evidence_receipt, repository=repository).valid
         assert fingerprint_repository(repository) == before
-        assert len(list((repository / ".reprocheck/runs").glob("*/report.json"))) == 1
+        assert len(list((repository / ".worksthere/runs").glob("*/report.json"))) == 1
 
 
 def test_json_drift_explanations_do_not_change_exact_equality(tmp_path):
@@ -192,10 +192,10 @@ def test_artifact_budget_stops_traversal_and_reads(tmp_path):
     (tmp_path / "out").mkdir()
     for number in range(4):
         (tmp_path / f"out/{number}.txt").write_bytes(b"12345")
-    with patch("reprocheck.verification.artifacts.MAX_ARTIFACT_ENTRIES", 2):
+    with patch("worksthere.verification.artifacts.MAX_ARTIFACT_ENTRIES", 2):
         with pytest.raises(ArtifactError, match="entry limit"):
             collect_artifacts(tmp_path, ("out",))
-    with patch("reprocheck.verification.artifacts.MAX_ARTIFACT_BYTES", 2):
+    with patch("worksthere.verification.artifacts.MAX_ARTIFACT_BYTES", 2):
         with pytest.raises(ArtifactError, match="read limit"):
             collect_artifacts(tmp_path, ("out",))
 
@@ -307,12 +307,12 @@ def test_cancellation_stops_spawned_children(tmp_path):
 
 
 def test_docker_cleanup_uses_only_a_valid_owned_container_id(tmp_path):
-    from reprocheck.verification.executor import DockerSubprocessExecutor
+    from worksthere.verification.executor import DockerSubprocessExecutor
 
     path = tmp_path / "owned.cid"
     path.write_text("b" * 64)
     executor = DockerSubprocessExecutor()
-    with patch("reprocheck.verification.executor.subprocess.run") as run:
+    with patch("worksthere.verification.executor.subprocess.run") as run:
         run.return_value.returncode = 0
         executor._stop_container(path)
         assert run.call_args.args[0] == ["docker", "rm", "--force", "b" * 64]
@@ -334,9 +334,9 @@ def test_docker_plan_cwd_and_unmeasured_metadata_are_honest(repository):
         ),
     )
     with (
-        patch("reprocheck.verification.executor.shutil.which", return_value="docker"),
+        patch("worksthere.verification.executor.shutil.which", return_value="docker"),
         patch(
-            "reprocheck.verification.executor._run_argv",
+            "worksthere.verification.executor._run_argv",
             return_value=_ProcessOutcome(0, "", "", False),
         ) as run,
     ):
@@ -413,15 +413,15 @@ def test_switching_repository_moves_actual_prompt_history(repository):
         input_pipe.send_text("/open other\n/help\n/exit\n")
         with create_app_session(input=input_pipe, output=DummyOutput()):
             assert launch_session(repository, plain=True) == 0
-    original = (repository / ".reprocheck/input-history").read_text()
-    changed = (repository / "other/.reprocheck/input-history").read_text()
+    original = (repository / ".worksthere/input-history").read_text()
+    changed = (repository / "other/.worksthere/input-history").read_text()
     assert "/open other" in original
     assert "/help" not in original
     assert "/help" in changed
 
 
 def test_terminal_history_skips_credentials_and_bounds_existing_files(tmp_path):
-    from reprocheck.terminal.history import MAX_HISTORY_BYTES, SafeFileHistory
+    from worksthere.terminal.history import MAX_HISTORY_BYTES, SafeFileHistory
 
     path = tmp_path / "input-history"
     history = SafeFileHistory(str(path))
@@ -437,9 +437,9 @@ def test_terminal_history_skips_credentials_and_bounds_existing_files(tmp_path):
 
 
 def test_plan_renderer_uses_bound_image_without_reprobing(repository):
-    from reprocheck.terminal.render import render_plan
+    from worksthere.terminal.render import render_plan
 
-    with patch("reprocheck.verification.docker_identity.inspect_image") as inspect:
+    with patch("worksthere.verification.docker_identity.inspect_image") as inspect:
         text = render_plan(
             plan_verification(repository), contract={"image_evidence": {"id": "sha256:bound"}}
         )
@@ -459,9 +459,9 @@ def test_shell_and_bare_commands_respect_headless_and_tty(repository):
         patch("sys.stdin", TTY()),
         patch("sys.stdout", TTY()),
         patch.dict(os.environ, {"TERM": "xterm"}),
-        patch("reprocheck.terminal.session.launch_session", return_value=0) as session,
+        patch("worksthere.terminal.session.launch_session", return_value=0) as session,
     ):
-        # Bare ``reprocheck`` prints the welcome; only ``shell`` opens the prompt.
+        # Bare ``worksthere`` prints the welcome; only ``shell`` opens the prompt.
         assert main([]) == 0
         session.assert_not_called()
         assert main(["shell"]) == 0
@@ -477,7 +477,7 @@ def test_guided_cancel_saves_receipt_and_returns_130(repository):
 
     output = io.StringIO()
     with (
-        patch("reprocheck.verification.executor._run_argv", side_effect=interrupt),
+        patch("worksthere.verification.executor._run_argv", side_effect=interrupt),
         redirect_stdout(output),
         redirect_stderr(io.StringIO()),
     ):

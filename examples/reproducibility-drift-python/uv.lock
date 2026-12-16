@@ -64,7 +64,7 @@ wheels = [
 ]
 
 [[package]]
-name = "reprocheck-reproducibility-drift"
+name = "worksthere-reproducibility-drift"
 version = "0.1.0"
 source = { virtual = "." }
 

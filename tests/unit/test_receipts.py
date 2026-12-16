@@ -4,7 +4,7 @@ import unittest
 from dataclasses import replace
 from pathlib import Path
 
-from reprocheck.models import (
+from worksthere.models import (
     Assessment,
     CheckCategory,
     CommandExecution,
@@ -16,7 +16,7 @@ from reprocheck.models import (
     VerificationClass,
     VerificationRun,
 )
-from reprocheck.receipts import (
+from worksthere.receipts import (
     ReceiptFormatError,
     build_receipt,
     canonical_hash,

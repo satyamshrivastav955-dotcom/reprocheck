@@ -11,9 +11,9 @@ from unittest.mock import patch
 
 import pytest
 
-from reprocheck.cli import main
-from reprocheck.verification import ProfileError, plan_verification
-from reprocheck.verification.planner import PlanPhase, default_artifacts, select_artifacts
+from worksthere.cli import main
+from worksthere.verification import ProfileError, plan_verification
+from worksthere.verification.planner import PlanPhase, default_artifacts, select_artifacts
 
 PYPROJECT = (
     "[build-system]\n"
@@ -214,6 +214,6 @@ def test_terminal_screen_separates_observed_counts_from_inferred_causes(project)
     ],
 )
 def test_python_test_detection_is_static_and_layout_tolerant(path, expected):
-    from reprocheck.verification.planner import _is_python_test_file
+    from worksthere.verification.planner import _is_python_test_file
 
     assert _is_python_test_file(path) is expected

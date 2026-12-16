@@ -2,7 +2,7 @@ import json
 import unittest
 from dataclasses import replace
 
-from reprocheck.models import (
+from worksthere.models import (
     Assessment,
     CheckCategory,
     Evidence,
@@ -13,7 +13,7 @@ from reprocheck.models import (
     Severity,
     VerificationClass,
 )
-from reprocheck.reporting import render_json, render_markdown, render_terminal
+from worksthere.reporting import render_json, render_markdown, render_terminal
 
 
 def _finding(
@@ -103,7 +103,7 @@ class ReportingTests(unittest.TestCase):
         output = render_json(_report())
         payload = json.loads(output)
 
-        self.assertNotIn("REPROCHECK REPORT", output)
+        self.assertNotIn("WORKSTHERE REPORT", output)
         self.assertEqual(payload["schema_version"], "report-v1")
         self.assertEqual(
             [finding["check_id"] for finding in payload["findings"]],
@@ -117,7 +117,7 @@ class ReportingTests(unittest.TestCase):
     def test_markdown_contains_finding_fields_and_limitations(self) -> None:
         output = render_markdown(_report())
 
-        self.assertIn("# ReproCheck report", output)
+        self.assertIn("# WorksThere report", output)
         self.assertIn("## Score", output)
         self.assertIn("### RC-ZZZ-001", output)
         self.assertIn("**State:** `static_fail`", output)

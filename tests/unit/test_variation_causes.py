@@ -5,13 +5,13 @@ from pathlib import Path
 
 import pytest
 
-from reprocheck.causes import analyze_causes, ml_markers_in
-from reprocheck.comparisons import capture_binary_strings, compare_artifact_details
-from reprocheck.models import Ecosystem
-from reprocheck.verification.artifacts import collect_artifacts
-from reprocheck.verification.executor import SubprocessExecutor, _container_environment
-from reprocheck.verification.planner import PlannedCommand, PlanPhase
-from reprocheck.verification.variation import (
+from worksthere.causes import analyze_causes, ml_markers_in
+from worksthere.comparisons import capture_binary_strings, compare_artifact_details
+from worksthere.models import Ecosystem
+from worksthere.verification.artifacts import collect_artifacts
+from worksthere.verification.executor import SubprocessExecutor, _container_environment
+from worksthere.verification.planner import PlannedCommand, PlanPhase
+from worksthere.verification.variation import (
     FACTORS,
     VariationError,
     baseline_for,
@@ -49,7 +49,7 @@ def test_baseline_pins_only_values_that_would_otherwise_move():
 def test_single_factor_keeps_pinned_baseline_values():
     run = single_factor("tz", ("tz", "hostname", "mtime"))
     assert run.env == {"TZ": "Pacific/Kiritimati"}
-    assert run.hostname == "reprocheck-baseline"
+    assert run.hostname == "worksthere-baseline"
     assert run.mtime == 1_700_000_000
     mtime_run = single_factor("mtime", ("tz", "mtime"))
     assert mtime_run.mtime == 1_000_000_000
@@ -65,13 +65,13 @@ def test_relocate_moves_only_workspace_paths():
 
 def test_profile_cache_env_follows_the_run_mount():
     env = _container_environment({}, profile="rust-cargo", mount="/workspace-varied/build")
-    assert env["CARGO_HOME"] == "/workspace-varied/build/.reprocheck-cache/cargo"
+    assert env["CARGO_HOME"] == "/workspace-varied/build/.worksthere-cache/cargo"
     default = _container_environment({}, profile="rust-cargo")
-    assert default["CARGO_HOME"] == "/workspace/.reprocheck-cache/cargo"
+    assert default["CARGO_HOME"] == "/workspace/.worksthere-cache/cargo"
 
 
 def test_docker_argv_applies_hostname_cpus_and_mount(tmp_path):
-    from reprocheck.models import CommandSpec
+    from worksthere.models import CommandSpec
 
     planned = PlannedCommand(
         command=CommandSpec(executable="true", args=(), cwd="sub"),
@@ -87,7 +87,7 @@ def test_docker_argv_applies_hostname_cpus_and_mount(tmp_path):
     argv = varied._docker_argv(
         planned, workspace=tmp_path, environment={}, image="img", mount=varied.mount
     )
-    assert argv[argv.index("--hostname") + 1] == "reprocheck-varied"
+    assert argv[argv.index("--hostname") + 1] == "worksthere-varied"
     assert argv[argv.index("--cpus") + 1] == "2"
     assert "/workspace-varied/build/sub" in argv
     assert any(part.endswith("dst=/workspace-varied/build") for part in argv)
@@ -235,6 +235,6 @@ def test_ml_marker_detection_is_word_bounded():
 
 @pytest.mark.skipif(os.name == "nt", reason="uses POSIX permission semantics")
 def test_baseline_description_matches_pins():
-    from reprocheck.verification.variation import baseline_description
+    from worksthere.verification.variation import baseline_description
 
     assert baseline_description(("hostname", "mtime"))["mtime"] == "1700000000"

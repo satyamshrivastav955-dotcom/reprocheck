@@ -11,15 +11,15 @@ from unittest.mock import patch
 
 import pytest
 
-from reprocheck.archives import compare_archives, inspect_archive
-from reprocheck.cli import main
-from reprocheck.comparisons import explain_text
-from reprocheck.integrations import deep_diff
-from reprocheck.investigation import live_diff
-from reprocheck.models import ResultState, VerificationClass, VerificationRun
-from reprocheck.receipts import build_receipt, canonical_hash, load_receipt, validate_receipt
-from reprocheck.receipts.invariants import validate_manifest
-from reprocheck.verification.artifacts import ArtifactError, artifacts_match, collect_artifacts
+from worksthere.archives import compare_archives, inspect_archive
+from worksthere.cli import main
+from worksthere.comparisons import explain_text
+from worksthere.integrations import deep_diff
+from worksthere.investigation import live_diff
+from worksthere.models import ResultState, VerificationClass, VerificationRun
+from worksthere.receipts import build_receipt, canonical_hash, load_receipt, validate_receipt
+from worksthere.receipts.invariants import validate_manifest
+from worksthere.verification.artifacts import ArtifactError, artifacts_match, collect_artifacts
 
 
 def zip_bytes(value="old", name="output.json", *, mode=0):
@@ -79,11 +79,11 @@ def test_archive_rejects_links_duplicates_and_malformed_content():
 
 
 def test_archive_byte_and_entry_limits():
-    with patch("reprocheck.archives.MAX_ARCHIVE_BYTES", 3):
+    with patch("worksthere.archives.MAX_ARCHIVE_BYTES", 3):
         assert not inspect_archive(zip_bytes("four"), "a.zip")["complete"]
-    with patch("reprocheck.archives.MAX_ARCHIVE_ENTRIES", 0):
+    with patch("worksthere.archives.MAX_ARCHIVE_ENTRIES", 0):
         assert not inspect_archive(zip_bytes(), "a.zip")["complete"]
-    with patch("reprocheck.archives.MAX_ARCHIVE_SECONDS", -1):
+    with patch("worksthere.archives.MAX_ARCHIVE_SECONDS", -1):
         assert not inspect_archive(zip_bytes(), "a.zip")["complete"]
 
 
@@ -204,16 +204,16 @@ def test_receipt_v2_rejects_unknown_fields_without_discarding_tampering(tmp_path
 
 
 def test_diffoscope_missing_and_unsafe_inputs(tmp_path):
-    with patch("reprocheck.integrations.shutil.which", return_value=None):
+    with patch("worksthere.integrations.shutil.which", return_value=None):
         assert deep_diff(tmp_path / "a", tmp_path / "b")["status"] == "unavailable"
-    with patch("reprocheck.integrations.shutil.which", return_value="diffoscope"):
+    with patch("worksthere.integrations.shutil.which", return_value="diffoscope"):
         with pytest.raises(ValueError, match="regular file"):
             deep_diff(tmp_path, tmp_path)
 
 
 def test_artifact_limits_and_windows_alternate_stream_rejection(tmp_path):
     (tmp_path / "a").write_text("four")
-    with patch("reprocheck.verification.artifacts.MAX_ARTIFACT_BYTES", 3):
+    with patch("worksthere.verification.artifacts.MAX_ARTIFACT_BYTES", 3):
         with pytest.raises(ArtifactError, match="read limit"):
             collect_artifacts(tmp_path, ("a",))
     with pytest.raises(ArtifactError):

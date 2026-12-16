@@ -1,6 +1,6 @@
 # Security model
 
-ReproCheck has two intentionally different trust boundaries.
+WorksThere has two intentionally different trust boundaries.
 
 The [terminal workspace](terminal-guide.md) uses the same boundaries. Guided
 `run` shows a captured plan before confirmation; changed source or reviewed
@@ -9,7 +9,7 @@ Host confirmation additionally acknowledges execution on the local machine.
 
 ## Static scan
 
-`reprocheck scan` is read-only. It does not execute README commands, package
+`worksthere scan` is read-only. It does not execute README commands, package
 scripts, CI workflows, Dockerfiles, build backends, or dependency installers.
 Filesystem traversal does not follow repository symlinks. Files are opened with
 bounded reads and path-containment checks where the platform supports them.
@@ -19,7 +19,7 @@ inputs. It is not a complete malware, secret, or vulnerability scanner.
 
 ## Verification
 
-`reprocheck verify` prints an allow-listed argv plan before any command runs. No
+`worksthere verify` prints an allow-listed argv plan before any command runs. No
 command runs unless `--approve` is supplied. The command planner does not turn
 arbitrary README text into shell code.
 
@@ -47,9 +47,9 @@ in the trust boundary. Host execution is blocked unless both `--backend host` an
 receipt. The backend does not force a universal non-root UID because package
 acquisition and project workspaces have incompatible ownership requirements
 across images; it does not claim non-root isolation. If Docker is unavailable,
-ReproCheck returns `NOT_VERIFIED` rather than claiming an isolated pass.
+WorksThere returns `NOT_VERIFIED` rather than claiming an isolated pass.
 
-Never use ReproCheck to run a repository that has access to credentials or a
+Never use WorksThere to run a repository that has access to credentials or a
 production Docker socket. Review every proposed command and receipt limitation.
 
 ## Independent experiments
@@ -78,7 +78,7 @@ Collection rejects redirected paths and limits entries, read bytes, and elapsed
 time checked between filesystem operations; it cannot interrupt a stalled read.
 Terminal display strips control sequences while structured JSON preserves evidence.
 
-Root `.reprocheck` stores local run evidence and prompt history. Its safe-path
+Root `.worksthere` stores local run evidence and prompt history. Its safe-path
 checks reject symlinks/junctions in tool-owned paths, but hostile concurrent
 filesystem mutation is not a complete isolation boundary. Host execution remains
 able to modify host state. Evidence history is local and unsigned.

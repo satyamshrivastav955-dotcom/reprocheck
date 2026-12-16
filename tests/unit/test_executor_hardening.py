@@ -4,7 +4,7 @@ import io
 
 import pytest
 
-from reprocheck.verification.executor import _is_docker_startup_error, _OutputCollector
+from worksthere.verification.executor import _is_docker_startup_error, _OutputCollector
 
 
 def _capture(data: bytes, maximum: int) -> str:
@@ -62,7 +62,7 @@ def test_docker_startup_error_needs_a_client_prefix_and_client_exit_code(stderr,
 def test_image_inspection_uses_the_same_sanitized_environment_as_execution(monkeypatch):
     import subprocess
 
-    from reprocheck.verification import docker_identity
+    from worksthere.verification import docker_identity
 
     seen = {}
 

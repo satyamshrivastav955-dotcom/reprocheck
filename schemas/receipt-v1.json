@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://reprocheck.dev/schemas/receipt-v1.json",
+  "$id": "https://github.com/satyamshrivastav955-dotcom/reprocheck/schemas/receipt-v1.json",
   "$ref": "#/$defs/evidenceReceipt",
-  "title": "ReproCheck evidence receipt v1",
+  "title": "WorksThere evidence receipt v1",
   "$defs": {
     "jsonObject": {
       "type": "object",

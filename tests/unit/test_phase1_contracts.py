@@ -9,13 +9,13 @@ from unittest.mock import patch
 
 import pytest
 
-from reprocheck.application.contracts import execution_contract, freeze_plan
-from reprocheck.cli import main
-from reprocheck.models import CommandExecution, CommandSpec, ResultState
-from reprocheck.receipts import build_receipt, receipt_from_dict, validate_receipt
-from reprocheck.verification import ProfileError, execute_plan, plan_verification, run_experiment
-from reprocheck.verification.executor import SubprocessExecutor, VerificationStatus, _ProcessOutcome
-from reprocheck.verification.workspace import MaterializedWorkspace
+from worksthere.application.contracts import execution_contract, freeze_plan
+from worksthere.cli import main
+from worksthere.models import CommandExecution, CommandSpec, ResultState
+from worksthere.receipts import build_receipt, receipt_from_dict, validate_receipt
+from worksthere.verification import ProfileError, execute_plan, plan_verification, run_experiment
+from worksthere.verification.executor import SubprocessExecutor, VerificationStatus, _ProcessOutcome
+from worksthere.verification.workspace import MaterializedWorkspace
 
 
 @pytest.fixture
@@ -40,8 +40,8 @@ def cli(*args):
 def test_preview_is_not_execution(repository, command):
     receipt = repository.parent / "receipt.json"
     with (
-        patch("reprocheck.cli.execute_plan") as execute,
-        patch("reprocheck.cli.run_experiment") as experiment,
+        patch("worksthere.cli.execute_plan") as execute,
+        patch("worksthere.cli.run_experiment") as experiment,
     ):
         code, output, _ = cli(
             command, str(repository), "--format", "json", "--receipt", str(receipt)
@@ -65,7 +65,7 @@ def test_cross_invocation_approval_rejects_stale_plan(repository):
     assert code == 0
     digest = json.loads(output)["digest"]
     with patch(
-        "reprocheck.verification.executor._run_argv", return_value=_ProcessOutcome(0, "", "", False)
+        "worksthere.verification.executor._run_argv", return_value=_ProcessOutcome(0, "", "", False)
     ) as run:
         assert (
             cli(
@@ -83,7 +83,7 @@ def test_cross_invocation_approval_rejects_stale_plan(repository):
         )
         assert run.call_count == 2
     (repository / "uv.lock").write_text("version = 2\n")
-    with patch("reprocheck.cli.execute_plan") as run:
+    with patch("worksthere.cli.execute_plan") as run:
         code, _, errors = cli(
             "verify",
             str(repository),
@@ -98,16 +98,16 @@ def test_cross_invocation_approval_rejects_stale_plan(repository):
 
 
 @pytest.mark.parametrize(
-    "destination", ["receipt.json", "tests/test_fixture.py", ".reprocheck/artifact.json"]
+    "destination", ["receipt.json", "tests/test_fixture.py", ".worksthere/artifact.json"]
 )
 def test_source_and_artifact_outputs_rejected_before_execution(repository, destination):
-    with patch("reprocheck.cli.run_experiment") as run:
+    with patch("worksthere.cli.run_experiment") as run:
         code, _, _ = cli(
             "experiment",
             str(repository),
             "--approve",
             "--artifact",
-            ".reprocheck",
+            ".worksthere",
             "--receipt",
             str(repository / destination),
         )
@@ -150,7 +150,7 @@ def test_environment_is_frozen_for_all_commands(repository):
 
     with (
         patch.dict(os.environ, {"CI": "reviewed"}),
-        patch("reprocheck.verification.executor._run_argv", side_effect=run),
+        patch("worksthere.verification.executor._run_argv", side_effect=run),
     ):
         result = execute_plan(plan, approved=True, backend="host", allow_host_exec=True)
     assert result.status is VerificationStatus.PASS
@@ -161,7 +161,7 @@ def test_workspace_cleanup_preserves_original_error(tmp_path):
     workspace = MaterializedWorkspace(tmp_path, tmp_path)
     error = ValueError("original execution error")
     with patch(
-        "reprocheck.verification.workspace.shutil.rmtree", side_effect=OSError("cleanup failure")
+        "worksthere.verification.workspace.shutil.rmtree", side_effect=OSError("cleanup failure")
     ):
         with pytest.raises(ValueError, match="original execution error") as raised:
             with workspace:
@@ -200,7 +200,7 @@ def test_changed_execution_input_rejects_review(repository, change):
         args = ["verify", str(repository), "--approve-plan", digest]
     with (
         patch.dict(os.environ, {"CI": "changed"} if change == "environment" else {}),
-        patch("reprocheck.cli.run_experiment") as execute,
+        patch("worksthere.cli.run_experiment") as execute,
     ):
         assert cli(*args)[0] == 2
         execute.assert_not_called()
@@ -209,10 +209,10 @@ def test_changed_execution_input_rejects_review(repository, change):
 @pytest.mark.parametrize("relative", [False, True])
 def test_safe_receipt_location_preserves_snapshot(repository, relative):
     path = (
-        repository / ".reprocheck/receipt.json" if relative else repository.parent / "receipt.json"
+        repository / ".worksthere/receipt.json" if relative else repository.parent / "receipt.json"
     )
     with patch(
-        "reprocheck.verification.executor._run_argv", return_value=_ProcessOutcome(0, "", "", False)
+        "worksthere.verification.executor._run_argv", return_value=_ProcessOutcome(0, "", "", False)
     ):
         code, output, _ = cli(
             "verify",
@@ -240,7 +240,7 @@ def test_source_mutation_does_not_establish_verification(repository):
         (repository / "mutation.txt").write_text("external modification")
         return _ProcessOutcome(0, "", "", False)
 
-    with patch("reprocheck.verification.executor._run_argv", side_effect=run):
+    with patch("worksthere.verification.executor._run_argv", side_effect=run):
         code, output, _ = cli(
             "verify",
             str(repository),
@@ -268,7 +268,7 @@ def test_source_mutation_does_not_establish_verification(repository):
 )
 def test_cli_execution_exit_contract(repository, outcome, expected, code):
     with patch(
-        "reprocheck.verification.executor._run_argv",
+        "worksthere.verification.executor._run_argv",
         side_effect=[_ProcessOutcome(0, "acquired", "", False), outcome],
     ):
         actual, output, _ = cli(
@@ -289,7 +289,7 @@ def test_cli_execution_exit_contract(repository, outcome, expected, code):
 
 def test_interruption_retains_partial_experiment_evidence(repository):
     with patch(
-        "reprocheck.verification.executor._run_argv",
+        "worksthere.verification.executor._run_argv",
         side_effect=[_ProcessOutcome(0, "acquired", "", False), KeyboardInterrupt],
     ):
         code, output, _ = cli(
@@ -318,8 +318,8 @@ def test_unknown_docker_environment_is_not_equivalence(repository):
         return _ProcessOutcome(0, "", "", False)
 
     with (
-        patch("reprocheck.verification.executor.shutil.which", return_value="docker"),
-        patch("reprocheck.verification.executor._run_argv", side_effect=run),
+        patch("worksthere.verification.executor.shutil.which", return_value="docker"),
+        patch("worksthere.verification.executor._run_argv", side_effect=run),
     ):
         result = run_experiment(
             repository,
@@ -338,9 +338,9 @@ def test_unknown_docker_environment_is_not_equivalence(repository):
 
 def test_container_cleanup_failure_preserves_timeout(repository):
     with (
-        patch("reprocheck.verification.executor.shutil.which", return_value="docker"),
+        patch("worksthere.verification.executor.shutil.which", return_value="docker"),
         patch(
-            "reprocheck.verification.executor._run_argv",
+            "worksthere.verification.executor._run_argv",
             return_value=_ProcessOutcome(None, "partial", "original timeout", True),
         ),
         patch.object(SubprocessExecutor, "_stop_container", return_value="cleanup failed"),
@@ -362,7 +362,7 @@ def test_workspace_cleanup_is_idempotent(tmp_path):
 def test_acquisition_only_never_passes(repository):
     plan = plan_verification(repository, include_tests=False)
     with patch(
-        "reprocheck.verification.executor._run_argv",
+        "worksthere.verification.executor._run_argv",
         return_value=_ProcessOutcome(0, "installed", "", False),
     ):
         result = execute_plan(plan, approved=True, backend="host", allow_host_exec=True)
@@ -391,7 +391,7 @@ def test_python_nested_lock_does_not_satisfy_root(repository):
 
 def test_failed_install_is_not_failed_verification(repository):
     with patch(
-        "reprocheck.verification.executor._run_argv",
+        "worksthere.verification.executor._run_argv",
         return_value=_ProcessOutcome(1, "", "installation failed", False),
     ):
         code, output, _ = cli(
@@ -448,7 +448,7 @@ def test_portable_report_and_receipt_do_not_store_host_values(repository):
     with (
         patch.dict(os.environ, {"HOME": "private-host-home", "USERNAME": "private-host-user"}),
         patch(
-            "reprocheck.verification.executor._run_argv",
+            "worksthere.verification.executor._run_argv",
             return_value=_ProcessOutcome(0, "", "", False),
         ),
     ):
@@ -466,7 +466,7 @@ def test_portable_report_and_receipt_do_not_store_host_values(repository):
 
 
 def test_plan_environment_override_values_are_digest_bound_and_not_exported(repository):
-    from reprocheck.application.contracts import plan_digest, plan_payload
+    from worksthere.application.contracts import plan_digest, plan_payload
 
     plan = plan_verification(repository)
     command = plan.commands[0]

@@ -1,4 +1,4 @@
-"""Small inert application used by the ReproCheck demo fixture."""
+"""Small inert application used by the WorksThere demo fixture."""
 
 
 def main() -> str:

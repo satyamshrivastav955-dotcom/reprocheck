@@ -5,13 +5,13 @@ from pathlib import Path
 
 import pytest
 
-from reprocheck.verification import ProfileError, plan_verification
-from reprocheck.verification.executor import (
+from worksthere.verification import ProfileError, plan_verification
+from worksthere.verification.executor import (
     docker_image_for_plan,
     docker_memory_for_plan,
 )
-from reprocheck.verification.planner import PlanPhase, default_artifacts, select_artifacts
-from reprocheck.verification.profiles import all_profiles, get_profile, resolve_name
+from worksthere.verification.planner import PlanPhase, default_artifacts, select_artifacts
+from worksthere.verification.profiles import all_profiles, get_profile, resolve_name
 
 FIXTURES = Path(__file__).resolve().parents[2] / "examples" / "profiles"
 
@@ -96,9 +96,9 @@ def test_go_plan_downloads_then_builds_offline():
     plan = plan_verification(FIXTURES / "go-clean")
     assert plan.profile == "go"
     assert argv_phases(plan)[0] == (PlanPhase.ACQUISITION, ("go", "mod", "download"), True)
-    assert argv_phases(plan)[1][1] == ("go", "build", "-o", ".reprocheck-out/", "./...")
+    assert argv_phases(plan)[1][1] == ("go", "build", "-o", ".worksthere-out/", "./...")
     assert argv_phases(plan)[1][2] is False
-    assert default_artifacts("go") == (".reprocheck-out",)
+    assert default_artifacts("go") == (".worksthere-out",)
 
 
 def test_maven_artifacts_follow_packaging(tmp_path):
@@ -111,7 +111,7 @@ def test_maven_artifacts_follow_packaging(tmp_path):
     plan = plan_verification(tmp_path)
     assert plan.profile == "maven"
     assert plan.commands[0].network_required is True
-    assert "-Dmaven.repo.local=.reprocheck-cache/m2" in plan.commands[0].argv
+    assert "-Dmaven.repo.local=.worksthere-cache/m2" in plan.commands[0].argv
     assert docker_memory_for_plan(plan, "512m") == "2g"
     assert docker_memory_for_plan(plan, "1g") == "1g"
 
@@ -205,7 +205,7 @@ def test_unknown_profile_is_rejected(tmp_path):
 
 def test_explicit_only_profiles_are_never_selected_implicitly(tmp_path):
     write(tmp_path, "Makefile", "all:\n\ttrue\n")
-    write(tmp_path, "reprocheck.toml", "[generic]\n")
+    write(tmp_path, "worksthere.toml", "[generic]\n")
     with pytest.raises(ProfileError, match="no recognized safe profile"):
         plan_verification(tmp_path)
 
@@ -236,7 +236,7 @@ phase = "acquisition"
 
 
 def test_generic_requires_acquisition_before_verification(tmp_path):
-    write(tmp_path, "reprocheck.toml", GENERIC)
+    write(tmp_path, "worksthere.toml", GENERIC)
     with pytest.raises(ProfileError, match="acquisition commands must precede"):
         plan_verification(tmp_path, profile="generic")
 
@@ -244,7 +244,7 @@ def test_generic_requires_acquisition_before_verification(tmp_path):
 def test_generic_plan_carries_image_memory_env_and_artifacts(tmp_path):
     write(
         tmp_path,
-        "reprocheck.toml",
+        "worksthere.toml",
         GENERIC.replace('phase = "acquisition"', 'phase = "verification"'),
     )
     plan = plan_verification(tmp_path, profile="generic")
@@ -271,11 +271,11 @@ def test_generic_plan_carries_image_memory_env_and_artifacts(tmp_path):
     ],
 )
 def test_generic_rejects_malformed_declarations(tmp_path, body):
-    write(tmp_path, "reprocheck.toml", body)
+    write(tmp_path, "worksthere.toml", body)
     with pytest.raises(ProfileError):
         plan_verification(tmp_path, profile="generic")
 
 
 def test_generic_without_config_explains_the_format(tmp_path):
-    with pytest.raises(ProfileError, match="reprocheck.toml"):
+    with pytest.raises(ProfileError, match="worksthere.toml"):
         plan_verification(tmp_path, profile="generic")

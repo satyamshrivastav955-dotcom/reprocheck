@@ -4,7 +4,7 @@ import unittest
 from dataclasses import replace
 from pathlib import Path
 
-from reprocheck.models import (
+from worksthere.models import (
     Assessment,
     CheckCategory,
     CommandExecution,
@@ -18,10 +18,10 @@ from reprocheck.models import (
     VerificationClass,
     VerificationRun,
 )
-from reprocheck.receipts import build_receipt, load_receipt, validate_receipt
-from reprocheck.reporting import render_json, render_markdown, render_terminal
-from reprocheck.scoring import score_report
-from reprocheck.verification import execute_plan, plan_verification
+from worksthere.receipts import build_receipt, load_receipt, validate_receipt
+from worksthere.reporting import render_json, render_markdown, render_terminal
+from worksthere.scoring import score_report
+from worksthere.verification import execute_plan, plan_verification
 
 
 def _finding(check_id, group, state=ResultState.LOOKS_CORRECT, assessment=Assessment.PASS):
@@ -179,7 +179,7 @@ class ExecutionScoreTests(unittest.TestCase):
     def test_executor_emits_explicit_check_id_only_for_supported_verification_steps(self):
         from unittest.mock import patch
 
-        from reprocheck.verification.executor import _ProcessOutcome
+        from worksthere.verification.executor import _ProcessOutcome
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -189,7 +189,7 @@ class ExecutionScoreTests(unittest.TestCase):
             (root / "tests/test_dummy.py").write_text("def test_dummy(): pass\n")
             plan = plan_verification(root, profile="python-uv")
             with patch(
-                "reprocheck.verification.executor._run_argv",
+                "worksthere.verification.executor._run_argv",
                 return_value=_ProcessOutcome(
                     exit_code=0,
                     stdout="",

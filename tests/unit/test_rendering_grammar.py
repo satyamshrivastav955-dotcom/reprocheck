@@ -11,13 +11,13 @@ from unittest.mock import patch
 
 import pytest
 
-from reprocheck.cli import main
-from reprocheck.models import CommandExecution, CommandSpec, ResultState, VerificationRun
-from reprocheck.terminal.render import render_summary
-from reprocheck.terminal.status import PAIR_WORDS, VERIFICATION_WORDS, result_status
-from reprocheck.terminal.style import ALLOWED_SEQUENCES, safe_text, short_digest, truncate_middle
-from reprocheck.verification.executor import VerificationStatus
-from reprocheck.verification.experiment import ExperimentStatus
+from worksthere.cli import main
+from worksthere.models import CommandExecution, CommandSpec, ResultState, VerificationRun
+from worksthere.terminal.render import render_summary
+from worksthere.terminal.status import PAIR_WORDS, VERIFICATION_WORDS, result_status
+from worksthere.terminal.style import ALLOWED_SEQUENCES, safe_text, short_digest, truncate_middle
+from worksthere.verification.executor import VerificationStatus
+from worksthere.verification.experiment import ExperimentStatus
 
 ESCAPE = re.compile(r"\x1b\[[0-9;]*m")
 WIDTHS = (20, 40, 80, 120)
@@ -39,7 +39,7 @@ def _run(number: int, exit_code: int = 0, **kwargs) -> VerificationRun:
     return VerificationRun(
         run_id=f"run-{number}",
         verification_class=__import__(
-            "reprocheck.models", fromlist=["x"]
+            "worksthere.models", fromlist=["x"]
         ).VerificationClass.COMMAND,
         state=ResultState.VERIFIED_PASS if exit_code == 0 else ResultState.VERIFIED_FAIL,
         commands=(_command(exit_code, **kwargs),),
@@ -51,7 +51,7 @@ def base_report(tmp_path):
     root = tmp_path / "acme-lib"
     root.mkdir()
     (root / "pyproject.toml").write_text("[project]\nname='acme'\nversion='1'\n", encoding="utf-8")
-    from reprocheck.application.scan import scan_repository
+    from worksthere.application.scan import scan_repository
 
     return scan_repository(root)
 
@@ -65,7 +65,7 @@ def _experiment(report, pair, runs, **summary):
         "experiment_run_count": 2,
         "experiment_runs_passed": sum(o["status"] == "pass" for o in outcomes),
         "experiment_run_outcomes": outcomes,
-        "receipt_path": ".reprocheck/runs/r1/receipt.json",
+        "receipt_path": ".worksthere/runs/r1/receipt.json",
     }
     return replace(
         report, verification_runs=tuple(runs), summary={**report.summary, **base, **summary}
@@ -133,7 +133,7 @@ def test_drift_names_the_changed_file_and_claims_no_cause(base_report):
     assert "DRIFT  Both runs passed; 1 of 2 selected files differs." in text
     assert "changed     a.txt  content differs" in text
     assert "-one" in text and "+two" in text
-    assert "Next        reprocheck diff .reprocheck/runs/r1/receipt.json" in text
+    assert "Next        worksthere diff .worksthere/runs/r1/receipt.json" in text
     assert "Likely cause" not in text
     assert text.count("Both runs passed") == 1
 
@@ -182,9 +182,9 @@ def test_only_accent_and_bold_escape_sequences_are_emitted(base_report):
 def test_scan_screen_orders_next_step_last_and_uses_dot(base_report):
     text = render_summary(base_report, width=80)
     lines = text.splitlines()
-    assert lines[0] == "reprocheck scan acme-lib"
+    assert lines[0] == "worksthere scan acme-lib"
     assert lines[2].startswith("SCAN  ") and "No project code was executed." in lines[2]
-    assert lines[-2].strip() == "Next        reprocheck plan ." or "Next" in lines[-2]
+    assert lines[-2].strip() == "Next        worksthere plan ." or "Next" in lines[-2]
     assert "Details" in lines[-1]
 
 

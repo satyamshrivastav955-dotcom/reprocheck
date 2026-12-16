@@ -1,1 +1,1 @@
-"""Unit tests for ReproCheck."""
+"""Unit tests for WorksThere."""

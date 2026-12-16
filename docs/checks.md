@@ -1,4 +1,4 @@
-# ReproCheck check catalog
+# WorksThere check catalog
 
 Checks are static unless a report explicitly contains an executed verification
 run. A static check reads bounded repository files and returns evidence; it does

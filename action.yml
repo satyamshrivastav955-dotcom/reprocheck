@@ -1,4 +1,4 @@
-name: "ReproCheck: reproducible build check"
+name: "WorksThere: reproducible build check"
 description: >-
   Run a project's build twice in clean Docker sandboxes and fail if the artifacts differ.
   Works for Python, Node, Rust, Go, Maven, Gradle, Make and any command you declare.
@@ -13,7 +13,7 @@ inputs:
     description: "Project directory to verify, relative to the workspace."
     default: "."
   profile:
-    description: "Verification profile (see `reprocheck profiles`). Empty = detect from lockfiles."
+    description: "Verification profile (see `worksthere profiles`). Empty = detect from lockfiles."
     default: ""
   artifacts:
     description: "Build outputs to compare, one per line or comma-separated (globs allowed). Empty = the profile default."
@@ -42,7 +42,7 @@ inputs:
   badge-branch:
     description: "If set, commit a shields.io endpoint file to this branch (needs contents: write)."
     default: ""
-  reprocheck-version:
+  worksthere-version:
     description: "PyPI version to install. Empty = the source shipped with this action ref."
     default: ""
   github-token:
@@ -60,7 +60,7 @@ outputs:
     description: "Path of the evidence receipt."
     value: ${{ steps.run.outputs.receipt }}
   result:
-    description: "Path of the reprocheck-result-v1 JSON."
+    description: "Path of the worksthere-result-v1 JSON."
     value: ${{ steps.run.outputs.result }}
   sarif:
     description: "Path of the SARIF file."
@@ -72,18 +72,18 @@ runs:
     - name: Install uv
       uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
 
-    - name: Install ReproCheck
+    - name: Install WorksThere
       shell: bash
       env:
-        REPROCHECK_VERSION: ${{ inputs.reprocheck-version }}
+        WORKSTHERE_VERSION: ${{ inputs.worksthere-version }}
       run: |
         set -euo pipefail
-        if [ -n "$REPROCHECK_VERSION" ]; then
-          uv tool install --python 3.12 "reprocheck==${REPROCHECK_VERSION}"
+        if [ -n "$WORKSTHERE_VERSION" ]; then
+          uv tool install --python 3.12 "worksthere==${WORKSTHERE_VERSION}"
         else
           uv tool install --python 3.12 "${GITHUB_ACTION_PATH}"
         fi
-        reprocheck --version
+        worksthere --version
 
     - name: Pull the verification image
       shell: bash
@@ -94,7 +94,7 @@ runs:
         set -euo pipefail
         args=("$RC_PATH")
         if [ -n "$RC_PROFILE" ]; then args+=(--profile "$RC_PROFILE"); fi
-        reprocheck pull "${args[@]}"
+        worksthere pull "${args[@]}"
 
     - name: Run the two-run experiment
       id: run
@@ -108,7 +108,7 @@ runs:
         RC_SKIP_TESTS: ${{ inputs.skip-tests }}
       run: |
         set -uo pipefail
-        out="${RUNNER_TEMP}/reprocheck"
+        out="${RUNNER_TEMP}/worksthere"
         mkdir -p "$out"
         args=("$RC_PATH" --backend docker --approve --plain --no-interactive --receipt "$out/receipt.json" --vary "$RC_VARY")
         if [ -n "$RC_PROFILE" ]; then args+=(--profile "$RC_PROFILE"); fi
@@ -118,19 +118,19 @@ runs:
           item="$(echo "$item" | xargs)"
           if [ -n "$item" ]; then args+=(--artifact "$item"); fi
         done < <(printf '%s\n' "$RC_ARTIFACTS" | tr ',' '\n')
-        reprocheck experiment "${args[@]}" 2>&1 | tee "$out/run.log"
+        worksthere experiment "${args[@]}" 2>&1 | tee "$out/run.log"
         status=${PIPESTATUS[0]}
         echo "experiment exit status: $status"
         if [ ! -s "$out/receipt.json" ]; then
-          echo "::error::ReproCheck wrote no receipt (exit $status); see the log above."
+          echo "::error::WorksThere wrote no receipt (exit $status); see the log above."
           echo "verdict=inconclusive" >> "$GITHUB_OUTPUT"
           echo "classification=no_receipt" >> "$GITHUB_OUTPUT"
           exit 0
         fi
-        reprocheck export "$out/receipt.json" --format result --output "$out/result.json"
-        reprocheck export "$out/receipt.json" --format sarif --output "$out/reprocheck.sarif"
-        reprocheck export "$out/receipt.json" --format comment --output "$out/comment.md"
-        reprocheck export "$out/receipt.json" --format badge --output "$out/badge.json"
+        worksthere export "$out/receipt.json" --format result --output "$out/result.json"
+        worksthere export "$out/receipt.json" --format sarif --output "$out/worksthere.sarif"
+        worksthere export "$out/receipt.json" --format comment --output "$out/comment.md"
+        worksthere export "$out/receipt.json" --format badge --output "$out/badge.json"
         py="$(command -v python3 || command -v python)"
         verdict="$("$py" -c "import json,sys; print(json.load(open(sys.argv[1]))['verdict'])" "$out/result.json")"
         classification="$("$py" -c "import json,sys; print(json.load(open(sys.argv[1]))['classification'])" "$out/result.json")"
@@ -139,13 +139,13 @@ runs:
           echo "classification=$classification"
           echo "receipt=$out/receipt.json"
           echo "result=$out/result.json"
-          echo "sarif=$out/reprocheck.sarif"
+          echo "sarif=$out/worksthere.sarif"
         } >> "$GITHUB_OUTPUT"
 
     - name: Job summary
       if: always() && inputs.summary == 'true' && steps.run.outputs.result != ''
       shell: bash
-      run: cat "${RUNNER_TEMP}/reprocheck/comment.md" >> "$GITHUB_STEP_SUMMARY"
+      run: cat "${RUNNER_TEMP}/worksthere/comment.md" >> "$GITHUB_STEP_SUMMARY"
 
     - name: Upload SARIF to code scanning
       if: always() && inputs.sarif == 'true' && steps.run.outputs.sarif != ''
@@ -153,7 +153,7 @@ runs:
       uses: github/codeql-action/upload-sarif@9b3254085494b55a0f7c4c2b3d2d52cc712ce370 # v4.39.1
       with:
         sarif_file: ${{ steps.run.outputs.sarif }}
-        category: reprocheck-${{ inputs.profile || 'auto' }}-${{ inputs.path }}
+        category: worksthere-${{ inputs.profile || 'auto' }}-${{ inputs.path }}
 
     - name: Pull-request comment
       if: always() && inputs.comment == 'true' && github.event_name == 'pull_request' && steps.run.outputs.result != ''
@@ -165,7 +165,7 @@ runs:
       run: |
         set -uo pipefail
         python3 "${GITHUB_ACTION_PATH}/action/upsert_comment.py" \
-          "${RUNNER_TEMP}/reprocheck/comment.md" || echo "::warning::could not post the PR comment (fork PR or missing pull-requests: write)"
+          "${RUNNER_TEMP}/worksthere/comment.md" || echo "::warning::could not post the PR comment (fork PR or missing pull-requests: write)"
 
     - name: Publish badge file
       if: always() && inputs.badge-branch != '' && github.event_name != 'pull_request' && steps.run.outputs.result != ''
@@ -175,18 +175,18 @@ runs:
         GH_TOKEN: ${{ inputs.github-token }}
       run: |
         set -euo pipefail
-        bash "${GITHUB_ACTION_PATH}/action/publish_badge.sh" "${RUNNER_TEMP}/reprocheck/badge.json" "$BADGE_BRANCH"
+        bash "${GITHUB_ACTION_PATH}/action/publish_badge.sh" "${RUNNER_TEMP}/worksthere/badge.json" "$BADGE_BRANCH"
 
     - name: Upload evidence
       if: always() && steps.run.outputs.result != ''
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
-        name: reprocheck-evidence-${{ github.job }}
+        name: worksthere-evidence-${{ github.job }}
         path: |
-          ${{ runner.temp }}/reprocheck/receipt.json
-          ${{ runner.temp }}/reprocheck/result.json
-          ${{ runner.temp }}/reprocheck/reprocheck.sarif
-          ${{ runner.temp }}/reprocheck/run.log
+          ${{ runner.temp }}/worksthere/receipt.json
+          ${{ runner.temp }}/worksthere/result.json
+          ${{ runner.temp }}/worksthere/worksthere.sarif
+          ${{ runner.temp }}/worksthere/run.log
         if-no-files-found: ignore
 
     - name: Enforce the policy
@@ -198,6 +198,6 @@ runs:
       run: |
         case "$FAIL_ON" in
           never) exit 0 ;;
-          inconclusive) [ "$VERDICT" = "reproducible" ] || { echo "::error::ReproCheck verdict: ${VERDICT:-none}"; exit 1; } ;;
-          *) if [ "$VERDICT" = "drift" ] || [ "$VERDICT" = "failed" ]; then echo "::error::ReproCheck verdict: $VERDICT"; exit 1; fi ;;
+          inconclusive) [ "$VERDICT" = "reproducible" ] || { echo "::error::WorksThere verdict: ${VERDICT:-none}"; exit 1; } ;;
+          *) if [ "$VERDICT" = "drift" ] || [ "$VERDICT" = "failed" ]; then echo "::error::WorksThere verdict: $VERDICT"; exit 1; fi ;;
         esac

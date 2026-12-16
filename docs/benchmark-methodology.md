@@ -10,7 +10,7 @@ the URL, license, selected commit SHA, and exclusion rules before running the
 tool. Exclude repositories requiring credentials, private registries,
 destructive infrastructure, or prohibited data access.
 
-For each selected commit, record the ReproCheck version, check-catalog version,
+For each selected commit, record the WorksThere version, check-catalog version,
 container image/runtime, resource limits, command plan, network policy, start/end
 timestamps, bounded outcome, and limitations. Repeat a subset of failures to
 measure flakiness. Do not repair a repository before its initial run.

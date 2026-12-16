@@ -9,7 +9,7 @@
 | Operating system | Linux and Windows are supported and tested platforms | Windows/macOS execution behavior uses native path handling and cross-platform process adapters |
 | Container | Docker CLI backend when available; Python uses the uv image and Node uses Node 22 slim | Docker daemon, kernel, image availability, resource flags, and image user are external prerequisites |
 | Experiment | Supported Python and npm profiles with a two-run workflow with explicit artifact comparison | Docker is required for the isolated experiment; host mode is explicitly acknowledged local execution. Drift keeps passing per-run results separate from the pair-level result |
-| Other ecosystems | Reported as unsupported/partial markers | ReproCheck does not guess commands or package-manager behavior |
+| Other ecosystems | Reported as unsupported/partial markers | WorksThere does not guess commands or package-manager behavior |
 
 ### Cross-platform compatibility
 
@@ -86,7 +86,7 @@ phase=verification network=false argv=python -m pytest
 All acquisition remains network-required. Verification networking remains
 disabled by the Docker backend. Each Docker phase starts a fresh container, so
 editable pip uses a trusted workspace-local Python user base: `PIP_USER=1` and
-`PYTHONUSERBASE` points to `.reprocheck-python` beneath the container workspace.
+`PYTHONUSERBASE` points to `.worksthere-python` beneath the container workspace.
 This preserves installed packages and editable metadata. Its `bin` directory is
 first in a profile-controlled Linux `PATH`, so
 installed console scripts are also available in verification. These controls

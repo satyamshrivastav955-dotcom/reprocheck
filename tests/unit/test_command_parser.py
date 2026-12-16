@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from reprocheck.command_parser import (
+from worksthere.command_parser import (
     CommandStatus,
     parse_command_text,
     plan_repository_commands,

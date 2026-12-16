@@ -8,7 +8,7 @@ whose repository tree passes the written rules.  Nothing is built here.  It writ
 
 Rules (all static properties of the tree at selection time):
   R1 the profile's lockfile/manifest exists at the repository root;
-  R2 no symlinks in the tree (ReproCheck refuses symlinked sources, so they cannot be
+  R2 no symlinks in the tree (WorksThere refuses symlinked sources, so they cannot be
      snapshotted; the count of such candidates is reported);
   R3 at most 20000 tracked files and 80 MiB of tracked content;
   R4 a LICENSE/COPYING file exists at the root.
@@ -73,7 +73,9 @@ def probe_tree(url: str, workdir: Path, name: str) -> tuple[str, list[tuple[str,
     return commit, entries
 
 
-def evaluate(group: str, candidate: dict, entries: list[tuple[str, str, int]]) -> tuple[str | None, str]:
+def evaluate(
+    group: str, candidate: dict, entries: list[tuple[str, str, int]]
+) -> tuple[str | None, str]:
     """Return (profile, reason). profile is None when a rule drops the candidate."""
 
     root_files = {path for _mode, path, _size in entries if "/" not in path}
@@ -97,7 +99,10 @@ def evaluate(group: str, candidate: dict, entries: list[tuple[str, str, int]]) -
             if not root_files & set(required):
                 return None, "R1: no Gradle build file at the root"
         elif not all(name in root_files for name in required):
-            return None, f"R1: {', '.join(n for n in required if n not in root_files)} missing at the root"
+            return (
+                None,
+                f"R1: {', '.join(n for n in required if n not in root_files)} missing at the root",
+            )
         profile = PROFILE_BY_GROUP[group]
     symlinks = [path for mode, path, _ in entries if mode == "120000"]
     if symlinks:
@@ -107,7 +112,10 @@ def evaluate(group: str, candidate: dict, entries: list[tuple[str, str, int]]) -
     total = sum(size for _m, _p, size in entries)
     if total > MAX_BYTES:
         return None, f"R3: {total // (1024 * 1024)} MiB tracked"
-    if not any(name.upper().startswith(("LICENSE", "LICENCE", "COPYING", "UNLICENSE")) for name in root_files):
+    if not any(
+        name.upper().startswith(("LICENSE", "LICENCE", "COPYING", "UNLICENSE"))
+        for name in root_files
+    ):
         return None, "R4: no LICENSE/COPYING file at the root"
     return profile, "kept"
 
@@ -116,7 +124,7 @@ def github_metadata(url: str) -> dict[str, object]:
     slug = url.removeprefix("https://github.com/")
     request = urllib.request.Request(
         f"https://api.github.com/repos/{slug}",
-        headers={"Accept": "application/vnd.github+json", "User-Agent": "reprocheck-study"},
+        headers={"Accept": "application/vnd.github+json", "User-Agent": "worksthere-study"},
     )
     try:
         with urllib.request.urlopen(request, timeout=30) as response:  # noqa: S310
@@ -170,7 +178,17 @@ def main() -> int:
     for group, items in selected.items():
         for item in items:
             lines += ["[[repository]]"]
-            for key in ("group", "name", "url", "commit", "profile", "files", "stars", "license", "pushed_at"):
+            for key in (
+                "group",
+                "name",
+                "url",
+                "commit",
+                "profile",
+                "files",
+                "stars",
+                "license",
+                "pushed_at",
+            ):
                 value = item.get(key)
                 if value is None:
                     continue

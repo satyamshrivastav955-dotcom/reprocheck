@@ -12,10 +12,10 @@ from pathlib import Path
 
 import pytest
 
-from reprocheck.cli import experiment_repository
-from reprocheck.receipts import compare_receipts, validate_receipt
-from reprocheck.verification import execute_plan, plan_verification
-from reprocheck.verification.executor import VerificationStatus
+from worksthere.cli import experiment_repository
+from worksthere.receipts import compare_receipts, validate_receipt
+from worksthere.verification import execute_plan, plan_verification
+from worksthere.verification.executor import VerificationStatus
 
 
 def test_guided_preview_always_emits_json(project):
@@ -36,7 +36,7 @@ def test_guided_preview_always_emits_json(project):
 
 def run_cli(*args, environment=None):
     return subprocess.run(
-        [sys.executable, "-m", "reprocheck", *args],
+        [sys.executable, "-m", "worksthere", *args],
         env=environment,
         capture_output=True,
         text=True,
@@ -165,8 +165,8 @@ def test_preview_bound_approval_drift_recheck_receipts(project, local_tool):
 
 
 @pytest.mark.skipif(
-    os.environ.get("REPROCHECK_DOCKER_TESTS") != "1",
-    reason="set REPROCHECK_DOCKER_TESTS=1 for real daemon validation",
+    os.environ.get("WORKSTHERE_DOCKER_TESTS") != "1",
+    reason="set WORKSTHERE_DOCKER_TESTS=1 for real daemon validation",
 )
 def test_real_docker_drift_and_receipt():
     root = Path(__file__).resolve().parents[2] / "examples/reproducibility-drift-python"
@@ -186,8 +186,8 @@ def test_real_docker_drift_and_receipt():
 
 
 @pytest.mark.skipif(
-    os.environ.get("REPROCHECK_DOCKER_TESTS") != "1",
-    reason="set REPROCHECK_DOCKER_TESTS=1 for real daemon validation",
+    os.environ.get("WORKSTHERE_DOCKER_TESTS") != "1",
+    reason="set WORKSTHERE_DOCKER_TESTS=1 for real daemon validation",
 )
 def test_real_docker_pip_acquisition_persists_for_offline_verification(tmp_path):
     (tmp_path / "pyproject.toml").write_text("[project]\nname='fixture'\nversion='0.1'\n")
@@ -206,7 +206,7 @@ def test_real_docker_pip_acquisition_persists_for_offline_verification(tmp_path)
 
 
 @pytest.mark.skipif(
-    os.environ.get("REPROCHECK_DOCKER_TESTS") != "1", reason="requires real daemon and node:22-slim"
+    os.environ.get("WORKSTHERE_DOCKER_TESTS") != "1", reason="requires real daemon and node:22-slim"
 )
 def test_real_docker_npm_matching_outputs(tmp_path):
     package = {"name": "fixture", "version": "1.0.0", "scripts": {"test": "node test.js"}}
@@ -238,20 +238,20 @@ def test_real_docker_npm_matching_outputs(tmp_path):
 
 
 @pytest.mark.skipif(
-    os.environ.get("REPROCHECK_DOCKER_TESTS") != "1", reason="requires real daemon and Python image"
+    os.environ.get("WORKSTHERE_DOCKER_TESTS") != "1", reason="requires real daemon and Python image"
 )
 @pytest.mark.parametrize("cancel", [False, True])
 def test_real_docker_timeout_and_cancellation_cleanup(tmp_path, cancel):
     import threading
 
-    from reprocheck.models import CommandSpec, Ecosystem
-    from reprocheck.verification import (
+    from worksthere.models import CommandSpec, Ecosystem
+    from worksthere.verification import (
         AcquisitionPolicy,
         PlannedCommand,
         PlanPhase,
         VerificationPlan,
     )
-    from reprocheck.verification.executor import DockerSubprocessExecutor
+    from worksthere.verification.executor import DockerSubprocessExecutor
 
     command = PlannedCommand(
         CommandSpec(

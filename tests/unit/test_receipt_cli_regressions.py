@@ -5,15 +5,15 @@ import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
-from reprocheck.cli import main
-from reprocheck.models import (
+from worksthere.cli import main
+from worksthere.models import (
     CommandExecution,
     CommandSpec,
     ResultState,
     VerificationClass,
     VerificationRun,
 )
-from reprocheck.receipts import build_receipt, compare_receipts, load_receipt, validate_receipt
+from worksthere.receipts import build_receipt, compare_receipts, load_receipt, validate_receipt
 
 
 def _write_receipt(root: Path, filename: str, failed: bool = False) -> Path:

@@ -12,5 +12,5 @@ COPY schemas ./schemas
 
 RUN python -m pip install --no-cache-dir .
 
-ENTRYPOINT ["reprocheck"]
+ENTRYPOINT ["worksthere"]
 CMD ["--help"]
