@@ -156,7 +156,7 @@ def _run_rows(screen: _Screen, report: Report) -> None:
             parts.append(duration(total))
         label = f"run {index + 1}" if multi or len(runs) > 1 else "run"
         screen.row(label, "   ".join(parts))
-        if word in {"failed", "blocked", "timed out"}:
+        if word in {"failed", "blocked", "timed out", "not verified"}:
             tail = _tail(run)
             if tail:
                 screen.row("error", tail[0])
@@ -322,11 +322,21 @@ def render_result(
     limitations = report.summary.get("experiment_limitations") or report.summary.get(
         "verification_limitations"
     )
+    local = any(
+        run.environment is not None and run.environment.tool_versions.get("backend") == "host"
+        for run in report.verification_runs
+    )
     if status.word == "MATCH":
         screen.row("scope", "same snapshot and recorded launch inputs; other environments untested")
-    elif isinstance(limitations, list) and status.word not in {"DRIFT"}:
+    if local and status.word in {"MATCH", "PASS"}:
+        from ..verification.engine import LOCAL_LIMITATION
+
+        screen.row("note", LOCAL_LIMITATION)
+    elif isinstance(limitations, list) and status.word not in {"DRIFT", "MATCH"}:
         first = next((item for item in limitations if isinstance(item, str)), None)
-        if first:
+        # When a reason is already on screen, a general remark would only bury it.
+        explained = status.word != "PASS" and any(_tail(run) for run in report.verification_runs)
+        if first and not explained:
             screen.row("note", first)
     if status.word not in {"MATCH", "DRIFT", "PASS"}:
         _left_out_row(screen, report.summary.get("source_left_out"))
@@ -338,6 +348,8 @@ def render_result(
         screen.row("Next", f"worksthere diff {shlex.quote(receipt)}", command=True)
     else:
         nxt = _next_for(status.word, target)
+        if nxt and local:
+            nxt += " --local"
         if nxt:
             screen.row("Next", nxt, command=True)
     if screen.lines and screen.lines[-1] == "":
@@ -412,13 +424,13 @@ def render_findings(report: Report, *, width: int = 80, color: bool = False) -> 
 
 
 def _approve_command(
-    mode: str, target: str, artifacts: tuple[str, ...], backend: str, digest: str | None
+    mode: str, where: str, artifacts: tuple[str, ...], backend: str, digest: str | None
 ) -> str:
-    parts = ["worksthere", "experiment" if mode == "experiment" else "verify", _target(target)]
+    parts = ["worksthere", "experiment" if mode == "experiment" else "verify", where]
     for artifact in artifacts:
         parts += ["--artifact", shlex.quote(artifact)]
     if backend == "host":
-        parts += ["--backend", "host", "--allow-host-exec"]
+        parts.append("--local")
     parts += ["--approve-plan", digest or "<digest>"]
     return " ".join(parts)
 
@@ -435,20 +447,28 @@ def render_plan(
     target: str = ".",
     subject: str = "",
     left_out: tuple[str, ...] = (),
+    chosen_profile: str | None = None,
 ) -> str:
+    # Suggested commands must work when pasted, so they repeat a profile chosen by hand.
+    where = _target(target) + (f" --profile {chosen_profile}" if chosen_profile else "")
     screen = _Screen(width, color)
     screen.heading("plan", subject or plan.profile)
     runs = "2 independent runs" if mode == "experiment" else "1 verification run"
     image_id: str | None = None
     image_ref = ""
+    engine: str | None = None
     if backend == "docker":
+        from ..verification.engine import container_engine, pull_command
         from ..verification.executor import docker_image_for_plan
 
         image_ref = docker_image_for_plan(plan)
         image: object = None
         if contract is not None:
             image = contract.get("image_evidence")
+            recorded = contract.get("container_engine", "docker")
+            engine = str(recorded) if recorded else None
         else:
+            engine = container_engine()
             from ..verification.docker_identity import inspect_image
 
             image = inspect_image(image_ref)
@@ -456,9 +476,8 @@ def render_plan(
             image_id = str(image["id"])
     blocked = backend == "docker" and image_id is None
     if blocked:
-        screen.status(
-            Status("PREVIEW", f"{runs}. Cannot be approved yet: image identity unavailable.")
-        )
+        missing = "image identity unavailable" if engine else "no Docker or Podman here"
+        screen.status(Status("PREVIEW", f"{runs}. Cannot be approved yet: {missing}."))
     else:
         screen.status(Status("PREVIEW", f"{runs}. Nothing has been executed."))
     source = contract.get("source") if contract is not None else None
@@ -471,12 +490,14 @@ def render_plan(
     if backend == "docker":
         if image_id is not None:
             screen.row(
-                "backend", f"docker, image {short_digest(image_id, 19)} (installed, no pull)"
+                "backend", f"{engine}, image {short_digest(image_id, 19)} (installed, no pull)"
             )
+        elif engine is not None:
+            screen.row("backend", f"{engine}, image {image_ref} (not installed)")
         else:
-            screen.row("backend", f"docker, image {image_ref} (not installed)")
+            screen.row("backend", "a container, but Docker and Podman are not installed")
     else:
-        screen.row("backend", "host: runs on this machine, not isolated")
+        screen.row("backend", "this computer: temporary folder, empty home, not isolated")
     if plan.runtime is not None:
         used = "" if backend == "docker" else " (this computer's version is used)"
         screen.row("runtime", plan.runtime + used)
@@ -488,8 +509,8 @@ def render_plan(
             network = "network unrestricted"
         command_text = shlex.join(item.argv)
         cwd = item.command.cwd
-        where = f" in {cwd}" if cwd and cwd != "." else ""
-        screen.row(label, f"{command_text}{where}  [{network}]")
+        inside = f" in {cwd}" if cwd and cwd != "." else ""
+        screen.row(label, f"{command_text}{inside}  [{network}]")
         if item.command.env:
             screen.row("env", "overrides: " + ", ".join(sorted(item.command.env)))
     if mode == "experiment":
@@ -506,14 +527,23 @@ def render_plan(
         )
         screen.row("limits", f"1 CPU, {memory}, 128 processes, {timeout:g}s per command")
     else:
-        screen.row("limits", f"120s CPU where supported, no memory limit, {timeout:g}s per command")
+        screen.row("limits", f"no memory limit, {timeout:g}s per command")
     screen.row("env", "allowlisted variables only; secret-named variables omitted")
     for limitation in plan.limitations:
         screen.row("note", limitation)
     screen.blank()
+    if blocked and engine is None:
+        # Offer only what works right now first; installing an engine takes a while.
+        local = f"worksthere run {where} --local"
+        if mode == "experiment":
+            local += " --mode experiment"
+            local += "".join(f" --artifact {shlex.quote(item)}" for item in artifacts)
+        screen.row("Next", local, command=True)
+        screen.row("or", "install Docker or Podman to check it in a separate, clean system")
+        return screen.render()
     if blocked:
-        screen.row("Next", f"docker pull {image_ref}", command=True)
-        screen.row("then", f"worksthere plan {_target(target)}")
+        screen.row("Next", pull_command(str(engine), image_ref), command=True)
+        screen.row("then", f"worksthere plan {where}")
         return screen.render()
     digest_full = contract.get("digest") if contract is not None else None
     if isinstance(digest_full, str):
@@ -521,7 +551,7 @@ def render_plan(
     if mode == "experiment" and not artifacts:
         screen.row(
             "Next",
-            f"worksthere plan {_target(target)} --mode experiment --artifact PATH",
+            f"worksthere plan {where} --mode experiment --artifact PATH",
             command=True,
         )
     else:
@@ -529,7 +559,7 @@ def render_plan(
             "Approve",
             _approve_command(
                 mode,
-                target,
+                where,
                 artifacts,
                 backend,
                 digest_full if isinstance(digest_full, str) else None,

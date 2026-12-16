@@ -27,6 +27,23 @@ Dependency acquisition is a separate network-enabled phase because package
 managers and build backends can execute lifecycle hooks. Later verification
 commands are requested with networking disabled when the Docker backend is used.
 
+### What enters the workspace
+
+A run sees what another person would receive, not everything in the folder.
+
+- In a git project: the files git tracks, with their current content. Files that git
+  ignores or does not know yet stay out, and the plan names them.
+- Outside git: the folder, minus dependency folders, build output, caches and files that
+  usually hold secrets (`.env` and its variants except templates, `.envrc`, `.netrc`,
+  `.pypirc`, `.git-credentials`, `credentials.json` and SSH private keys).
+- `.env` is never copied, even when it is committed. The first install step has network
+  access, so a copied `.env` could leave the computer.
+- Symlinks that stay inside the project are kept (as copies on Windows). A link that is
+  absolute or leaves the project stops the run.
+
+Git is called with its file-monitor hook turned off and `GIT_*` variables removed, so a
+repository's own settings cannot start a program.
+
 The executor applies:
 
 - `shell=False` and argument arrays;
@@ -34,20 +51,41 @@ The executor applies:
 - bounded stdout/stderr and redaction before receipt persistence;
 - process-group termination on timeout;
 - cancellation signals and bounded cleanup of owned Docker containers via cidfiles;
-- temporary regular-file-only workspaces with symlink rejection;
+- temporary workspaces built from the selection above;
+- on Windows, a setting that stops a program lying in the current folder, such as a
+  planted `docker.exe`, from running instead of the installed one;
 - best-effort CPU/address-space limits on Unix;
-- Docker `--network none` for non-acquisition commands when Docker is available;
+- Docker or Podman `--network none` for non-acquisition commands;
 - Docker capability dropping, `no-new-privileges`, CPU/memory/process limits, and
   a bounded `/tmp` tmpfs when the daemon supports those options.
 
 Docker is not a complete sandbox. The Docker daemon, host kernel, container
 runtime, image, resource configuration, and dependency acquisition phase remain
-in the trust boundary. Host execution is blocked unless both `--backend host` and
-`--allow-host-exec` are explicit, and its residual risk is recorded in the
-receipt. The backend does not force a universal non-root UID because package
+in the trust boundary. Host execution is blocked unless `--local` (or both
+`--backend host` and `--allow-host-exec`) is explicit, and its residual risk is recorded
+in the receipt. The backend does not force a universal non-root UID because package
 acquisition and project workspaces have incompatible ownership requirements
-across images; it does not claim non-root isolation. If Docker is unavailable,
-WorksThere returns `NOT_VERIFIED` rather than claiming an isolated pass.
+across images; it does not claim non-root isolation. If neither Docker nor Podman is
+available, WorksThere returns `NOT_VERIFIED` rather than claiming an isolated pass.
+
+Podman follows Docker's rules, with SELinux labelling turned off for the container so
+that it can read the workspace. Podman support is covered by unit tests only; it has not
+been run against a real Podman yet.
+
+### Local runs
+
+`--local` runs the project's commands on this computer. It is for your own projects:
+the commands can read and change anything you can.
+
+Each run gets an empty temporary home folder, the allow-listed environment, and a `PATH`
+without the project's own tools or an active virtual environment. `pip` installs go into
+a throwaway virtual environment. Installed toolchains (rustup, uv, pyenv, Volta, mise,
+asdf) are still used from their normal place, and a tool such as `uv` or `rustup` may add
+a language version there if the project asks for one you do not have.
+
+A local run catches missing files and undeclared dependencies. It cannot catch
+differences in operating system, installed tools or system libraries, and it says so in
+the result and the receipt.
 
 Never use WorksThere to run a repository that has access to credentials or a
 production Docker socket. Review every proposed command and receipt limitation.
@@ -55,8 +93,8 @@ production Docker socket. Review every proposed command and receipt limitation.
 ## Independent experiments
 
 The experiment workflow captures the source once before either run and materializes
-two separate workspaces from that snapshot. It rejects symlinks and source changes
-that make the captured manifest inconsistent. Each run gets separate disposable
+two separate workspaces from that snapshot. It rejects source changes that make the
+captured manifest inconsistent. Each run gets separate disposable
 containers and writable state; dependency caches are not shared.
 
 Artifact comparison accepts only explicit workspace-relative paths. Absolute paths,

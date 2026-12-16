@@ -12,7 +12,7 @@ discovery + fingerprint + static checks  --->  report renderers
       v
 explicit verification plan
       |
-      +--> approval gate --> clean workspace --> host or Docker executor
+      +--> approval gate --> clean workspace --> Docker, Podman or local
       |                                           |
       |                                           v
       |                                    run outcomes + evidence
@@ -33,12 +33,17 @@ explicit verification plan
   prompt_toolkit sessions, Rich progress, and safe display text.
 - `src/worksthere/comparisons.py` explains selected artifact differences with
   bounded redacted text diffs and JSON field paths. Raw manifests decide equality.
-- `src/worksthere/discovery.py` and `fingerprint.py` inspect repository files
+- `src/worksthere/source.py` is the only place that decides which files belong to the
+  project: what git tracks, or the folder minus junk and secrets. Scanning,
+  fingerprinting and the clean workspace all use its answer.
+- `src/worksthere/discovery.py` and `fingerprint.py` inspect those files
   without executing repository-controlled commands.
 - `src/worksthere/checks/` contains the static check registry and bounded
   ecosystem checks.
 - `src/worksthere/verification/` contains profile planning, approval-gated
   execution, workspace materialization, experiments, and artifact manifests.
+  `runtimes.py` picks the container image from the project's version files;
+  `engine.py` picks Docker or Podman and builds the empty home for local runs.
 - `src/worksthere/receipts/` builds canonical JSON receipts, validates their
   integrity metadata, and compares receipts.
 - `src/worksthere/reporting/` renders terminal, JSON, and Markdown reports.
@@ -59,8 +64,8 @@ Guided execution captures a source snapshot once before review, hashes commands
 and execution settings, and validates source/contract again before execution.
 The same captured snapshot supplies each independent workspace. CLI execution
 also uses this capture boundary without requiring the optional terminal packages.
-Root `.worksthere` tool state is excluded by versioned `filesystem-v2` selection;
-historical v1 receipt validation retains its original selection.
+Root `.worksthere` tool state is excluded by versioned `filesystem-v3` selection;
+historical v1 and v2 receipt validation retains its original selection.
 
 See [the terminal guide](terminal-guide.md) for events, cancellation, storage,
 artifact budgets, and the distinction between implemented workflow and roadmap.

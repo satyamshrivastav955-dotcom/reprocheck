@@ -165,6 +165,7 @@ def compare_receipts(first: EvidenceReceipt, second: EvidenceReceipt) -> Receipt
             "source_metadata_digest",
             "launch_environment_digest",
             "executor_policy",
+            "container_engine",
             "image_reference",
             "image_evidence",
             "artifact_policy",

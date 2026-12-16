@@ -7,8 +7,8 @@
 | Python | Python 3.12 projects with `pyproject.toml`/`setup.py`; uv lockfile static checks | Other Python package managers are detected conservatively; only the explicit profiles are executable |
 | Node.js/TypeScript | `package.json`, npm lockfile, TypeScript markers | pnpm and Yarn are detected but are not silently treated as npm verification |
 | Operating system | Linux and Windows are supported and tested platforms | Windows/macOS execution behavior uses native path handling and cross-platform process adapters |
-| Container | Docker CLI backend when available; Python uses the uv image and Node uses Node 22 slim | Docker daemon, kernel, image availability, resource flags, and image user are external prerequisites |
-| Experiment | Supported Python and npm profiles with a two-run workflow with explicit artifact comparison | Docker is required for the isolated experiment; host mode is explicitly acknowledged local execution. Drift keeps passing per-run results separate from the pair-level result |
+| Container | Docker, else Podman; the image follows the project's own version files (see below) | Podman is unit-tested only. The Docker daemon, kernel, image availability, resource flags, and image user are external prerequisites |
+| Experiment | Supported Python and npm profiles with a two-run workflow with explicit artifact comparison | Docker is required for the isolated experiment; `--local` runs on this computer instead and is labelled as weaker. Drift keeps passing per-run results separate from the pair-level result |
 | Other ecosystems | Reported as unsupported/partial markers | WorksThere does not guess commands or package-manager behavior |
 
 ### Cross-platform compatibility
@@ -18,6 +18,20 @@ The unit and verification test suite supports native Windows execution without r
 The static engine is designed to remain useful without Docker, Node.js, or a
 package registry. Verification is narrower and reports blocked or unsupported
 phases explicitly.
+
+## Which version runs
+
+In a container the version comes from the project. The plan shows it and where it was found.
+
+| Language | Read from | Without any of them |
+|---|---|---|
+| Python | `.python-version`, `.tool-versions`, `runtime.txt`, `requires-python` and similar | 3.12 |
+| Node.js | `.nvmrc`, `.node-version`, `.tool-versions`, `engines` and similar | 22 |
+| Go | `go.mod` | 1.27 |
+| Java | the Maven or Gradle build's own Java setting, `.java-version` and similar | 21 |
+| Rust | `rust-toolchain` files, applied by rustup itself | the image's stable |
+
+With `--local` the installed version is used, and the plan says which one the project asked for.
 
 ## Python verification layouts
 
@@ -95,7 +109,7 @@ paths and arbitrary installer environment overrides are not forwarded. This
 depends on the image supporting Python user-site packages and does not promise
 compatibility with arbitrary custom images.
 
-Host mode neither isolates the process nor enforces network isolation, and the
-Docker-specific user-base controls are not applied to it. Installing unpinned
+Local runs (`--local`) neither isolate the process nor enforce network isolation. Pip
+installs there go into a throwaway virtual environment instead of a user base. Installing unpinned
 requirements can work, but it does not establish locked dependency resolution or
 universal reproducibility.

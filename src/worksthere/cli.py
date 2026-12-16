@@ -31,6 +31,7 @@ from .application.contracts import (
     current_variation,
     execution_contract,
     freeze_plan,
+    launch_environment_for,
 )
 from .application.events import EventSink
 from .application.scan import scan_repository
@@ -51,7 +52,6 @@ from .verification import (
     ExperimentResult,
     ExperimentStatus,
     ProfileError,
-    VerificationPlan,
     execute_plan,
     run_experiment,
     select_artifacts,
@@ -133,6 +133,43 @@ class _ArgumentParser(argparse.ArgumentParser):
         raise _ParserExit(status)
 
 
+class _LocalAction(argparse.Action):
+    """``--local`` is the short, plain name for the host backend and its consent."""
+
+    def __call__(
+        self,
+        parser: argparse.ArgumentParser,
+        namespace: argparse.Namespace,
+        values: object,
+        option_string: str | None = None,
+    ) -> None:
+        namespace.backend = "host"
+        namespace.allow_host_exec = True
+
+
+def _add_backend_options(parser: argparse.ArgumentParser) -> None:
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument(
+        "--local",
+        action=_LocalAction,
+        nargs=0,
+        default=argparse.SUPPRESS,
+        help=(
+            "run on this computer from a temporary folder with an empty home, without a "
+            "container; the project's commands are not isolated"
+        ),
+    )
+    group.add_argument(
+        "--backend",
+        choices=("docker", "host"),
+        default="docker",
+        help=(
+            "docker: a container, using Docker or Podman (default); "
+            "host: this computer, requires --allow-host-exec"
+        ),
+    )
+
+
 def _argument_parser() -> argparse.ArgumentParser:
     parser = _ArgumentParser(
         prog="worksthere",
@@ -169,12 +206,7 @@ def _argument_parser() -> argparse.ArgumentParser:
         metavar="PROFILE",
         help=PROFILE_HELP,
     )
-    verify.add_argument(
-        "--backend",
-        choices=("docker", "host"),
-        default="docker",
-        help="execution backend (default: docker; host requires --allow-host-exec)",
-    )
+    _add_backend_options(verify)
     verify.add_argument(
         "--approve",
         action="store_true",
@@ -214,12 +246,7 @@ def _argument_parser() -> argparse.ArgumentParser:
         metavar="PROFILE",
         help=PROFILE_HELP,
     )
-    experiment.add_argument(
-        "--backend",
-        choices=("docker", "host"),
-        default="docker",
-        help="execution backend (default: docker; host requires --allow-host-exec)",
-    )
+    _add_backend_options(experiment)
     experiment.add_argument(
         "--allow-host-exec",
         action="store_true",
@@ -265,7 +292,7 @@ def _argument_parser() -> argparse.ArgumentParser:
     plan = subparsers.add_parser("plan", help="review a frozen plan without executing target code")
     plan.add_argument("path", nargs="?", default=".")
     plan.add_argument("--profile", choices=PROFILE_CHOICES)
-    plan.add_argument("--backend", choices=("docker", "host"), default="docker")
+    _add_backend_options(plan)
     plan.add_argument("--mode", choices=("verify", "experiment"), default="verify")
     plan.add_argument("--artifact", action="append", default=[])
     plan.add_argument("--format", choices=("terminal", "json"), default="terminal")
@@ -274,7 +301,7 @@ def _argument_parser() -> argparse.ArgumentParser:
     for flag in ("--profile",):
         run.add_argument(flag, choices=PROFILE_CHOICES)
     run.add_argument("path", nargs="?", default=".")
-    run.add_argument("--backend", choices=("docker", "host"), default="docker")
+    _add_backend_options(run)
     run.add_argument("--mode", choices=("verify", "experiment"), default="verify")
     run.add_argument("--artifact", action="append", default=[])
     run.add_argument("--approve", action="store_true")
@@ -410,7 +437,7 @@ def _argument_parser() -> argparse.ArgumentParser:
     )
     export.add_argument("--output", metavar="FILE")
     pull = subparsers.add_parser(
-        "pull", help="docker pull the image the plan for PATH will run in (network access)"
+        "pull", help="download the image the plan for PATH will run in (Docker or Podman)"
     )
     pull.add_argument("path", nargs="?", default=".")
     pull.add_argument("--profile", choices=PROFILE_CHOICES, metavar="PROFILE")
@@ -470,47 +497,30 @@ def _write_or_print(rendered: str, output: str | None) -> None:
 
 
 def _show_plan(
-    plan: VerificationPlan,
+    frozen: FrozenPlan,
+    contract: dict[str, JSONValue],
     *,
     approved: bool,
-    backend: str = "docker",
-    contract: dict[str, JSONValue] | None = None,
-    left_out: tuple[str, ...] = (),
+    backend: str,
+    mode: str,
+    artifacts: tuple[str, ...] = (),
+    target: Path,
+    profile: str | None,
 ) -> None:
     """Display every proposed command before an execution decision."""
 
     sys.stderr.write(
         render_plan(
-            plan,
+            frozen.plan,
             backend=backend,
-            width=terminal_width(sys.stderr),
-            contract=contract,
-            left_out=left_out,
-        )
-    )
-    print("  approval    " + ("granted" if approved else "required"), file=sys.stderr)
-
-
-def _show_experiment_plan(
-    plan: VerificationPlan,
-    artifact_paths: tuple[str, ...],
-    *,
-    approved: bool,
-    backend: str = "docker",
-    contract: dict[str, JSONValue] | None = None,
-    left_out: tuple[str, ...] = (),
-) -> None:
-    """Display the shared plan and two-run experiment policy before approval."""
-
-    sys.stderr.write(
-        render_plan(
-            plan,
-            backend=backend,
-            mode="experiment",
-            artifacts=artifact_paths,
+            mode=mode,
+            artifacts=artifacts,
             contract=contract,
             width=terminal_width(sys.stderr),
-            left_out=left_out,
+            target=str(target),
+            subject=frozen.repository.name,
+            left_out=frozen.left_out,
+            chosen_profile=profile,
         )
     )
     print("  approval    " + ("granted" if approved else "required"), file=sys.stderr)
@@ -643,19 +653,19 @@ def verify_repository(
         raise ValueError("Reviewed repository identity changed; review a fresh plan.")
     plan = frozen.plan
     frozen.validate()
-    from .verification.executor import sanitize_environment
-
-    launch_environment = sanitize_environment()
+    launch_environment = launch_environment_for(frozen.repository, backend)
     contract = execution_contract(
         frozen, backend=backend, mode="verify", launch_environment=launch_environment
     )
     if show_plan:
         _show_plan(
-            plan,
+            frozen,
+            contract,
             approved=approved,
             backend=backend,
-            contract=contract,
-            left_out=frozen.left_out,
+            mode="verify",
+            target=repository,
+            profile=profile,
         )
     validate_output_paths(repository, receipt_path)
     _validate_approval(contract, approval_digest)
@@ -811,9 +821,7 @@ def experiment_repository(
     artifact_paths = normalize_artifact_paths(
         select_artifacts(frozen.plan.profile, artifact_paths, frozen.workspace)
     )
-    from .verification.executor import sanitize_environment
-
-    launch_environment = sanitize_environment()
+    launch_environment = launch_environment_for(frozen.repository, backend)
     contract = execution_contract(
         frozen,
         backend=backend,
@@ -822,13 +830,15 @@ def experiment_repository(
         launch_environment=launch_environment,
     )
     if show_plan:
-        _show_experiment_plan(
-            frozen.plan,
-            artifact_paths,
+        _show_plan(
+            frozen,
+            contract,
             approved=approved,
             backend=backend,
-            contract=contract,
-            left_out=frozen.left_out,
+            mode="experiment",
+            artifacts=artifact_paths,
+            target=repository,
+            profile=profile,
         )
     validate_output_paths(repository, receipt_path, artifacts=artifact_paths)
     _validate_approval(contract, approval_digest)
@@ -1049,6 +1059,9 @@ def _receipt_command(arguments: argparse.Namespace) -> int:
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the CLI and return one of the documented stable exit codes."""
 
+    from .verification.engine import refuse_planted_programs
+
+    refuse_planted_programs()
     parser = _argument_parser()
     try:
         arguments = parser.parse_args(argv)
@@ -1189,19 +1202,21 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
             return 0 if value.get("classification") in {"matched", "reproducible"} else 1
         if arguments.command == "pull":
-            import shutil
-            import subprocess
-
+            from .verification.engine import container_engine, pull_image
             from .verification.executor import docker_image_for_plan
 
+            engine = container_engine()
+            if engine is None:
+                print(
+                    "worksthere: error: neither docker nor podman was found on PATH; install "
+                    "one, or use `worksthere run PATH --local`",
+                    file=sys.stderr,
+                )
+                return 2
             with freeze_plan(Path(arguments.path), arguments.profile) as frozen:
                 image = docker_image_for_plan(frozen.plan)
-            docker = shutil.which("docker")
-            if docker is None:
-                print("worksthere: error: docker was not found on PATH", file=sys.stderr)
-                return 2
             print(f"worksthere: pulling {image} (profile {frozen.plan.profile})", file=sys.stderr)
-            return subprocess.run([docker, "pull", image], check=False).returncode  # noqa: S603
+            return pull_image(engine, image)
         if arguments.command == "export":
             from .exports import ExportError, export_receipt, export_text
 
@@ -1264,6 +1279,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 name: bool(shutil.which(name))
                 for name in (
                     "docker",
+                    "podman",
+                    "git",
                     "uv",
                     "python",
                     "node",
@@ -1283,8 +1300,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                 "platform": platform.system(),
                 "executables_available": {name: present for name, present in capabilities.items()},
                 "note": (
-                    "Executable presence does not establish daemon availability. "
-                    "Docker never falls back to host; reprotest is a complementary external tool."
+                    "Executable presence does not establish daemon availability. Docker is used "
+                    "first, then Podman; neither ever falls back to this computer (--local). "
+                    "reprotest is a complementary external tool."
                 ),
             }
             print(
@@ -1342,6 +1360,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                         target=arguments.path,
                         subject=Path(arguments.path).resolve().name,
                         left_out=frozen.left_out,
+                        chosen_profile=arguments.profile,
                     )
                 )
                 _write_or_print(rendered, arguments.output)

@@ -66,7 +66,7 @@ the current source again; exported plans contain a digest that can be passed to 
 execution rejects changed source or settings. `--approve` authorizes the current
 invocation rather than a previously viewed plan. Within a guided run, changed source, commands, environment, or
 execution settings invalidate review before execution. Host scripting also needs
-`--backend host --allow-host-exec`. There is no automatic Docker-to-host fallback.
+`--local`. There is no automatic container-to-host fallback.
 
 ## Progress and evidence
 

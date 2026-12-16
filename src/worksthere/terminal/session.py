@@ -51,7 +51,8 @@ HELP = """WorksThere Interactive Commands:
 
   Run Options:
     --profile PROFILE   Target profile (python-uv, node-npm, rust-cargo, go, maven, ...)
-    --backend BACKEND   Execution sandbox: docker (default, isolated) or host
+    --local             Run on this computer from an empty home, without a container
+    --backend BACKEND   docker (default: a Docker or Podman container) or host
     --mode MODE         verify (single run) or experiment (dual-run comparison)
     --artifact PATH     Tracked artifact path to capture and compare (repeatable)
     --approve           Pre-approve plan execution without interactive prompt
@@ -74,15 +75,11 @@ def render_workspace_banner(
 ) -> str:
     """Welcome for the optional prompt: the shared welcome plus local context."""
 
-    import shutil
-
+    from ..verification.engine import container_engine
     from ..welcome import render_welcome
 
-    backend = (
-        "docker found"
-        if shutil.which("docker")
-        else "docker not found (host needs --allow-host-exec)"
-    )
+    engine = container_engine()
+    backend = f"{engine} found" if engine else "no Docker or Podman; add --local to /run"
     return render_welcome(
         version,
         color=color and not plain,
@@ -156,7 +153,10 @@ def guided_run(
                 artifacts=selected,
                 width=terminal_width(sys.stderr),
                 color=not plain and color_enabled(sys.stderr, color),
+                target=str(repository),
+                subject=frozen.repository.name,
                 left_out=frozen.left_out,
+                chosen_profile=profile,
             )
         )
         if mode == "experiment" and not selected:
@@ -382,6 +382,7 @@ def launch_session(repository: Path, *, plain: bool = False, color: str = "auto"
             if word.startswith("--"):
                 for flag in (
                     "--profile",
+                    "--local",
                     "--backend",
                     "--mode",
                     "--artifact",
@@ -524,6 +525,7 @@ def launch_session(repository: Path, *, plain: bool = False, color: str = "auto"
                                 width=terminal_width(),
                                 color=enabled,
                                 left_out=frozen.left_out,
+                                chosen_profile=arguments.profile,
                             )
                         )
                         _write_or_print(rendered, arguments.output)
