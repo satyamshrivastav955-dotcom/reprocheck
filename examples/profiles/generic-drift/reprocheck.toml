@@ -1,0 +1,8 @@
+[generic]
+image = "debian:bookworm-slim"
+artifacts = ["out/stamp.txt", "out/fixed.txt"]
+
+[[generic.commands]]
+argv = ["sh", "-c", "mkdir -p out && date +%s%N > out/stamp.txt && echo fixed > out/fixed.txt"]
+phase = "verification"
+purpose = "Write one stable and one clock-dependent file"

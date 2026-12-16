@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import fnmatch
 import os
 import stat
 import time
@@ -208,6 +209,65 @@ def _aggregate_digest(
     return digest.hexdigest()
 
 
+_GLOB_CHARACTERS = frozenset("*?[")
+# Directories that hold tool caches or VCS data, never deliverables.
+_GLOB_PRUNED = frozenset({".reprocheck-cache", ".reprocheck-python", ".git", "node_modules"})
+MAX_GLOB_MATCHES = 2000
+
+
+def is_glob(value: str) -> bool:
+    return any(character in _GLOB_CHARACTERS for character in value)
+
+
+def _expand_glob(root: Path, pattern: str, budget: _ArtifactBudget) -> list[str]:
+    """Expand a workspace-relative glob without following symlinks.
+
+    ``*``/``?``/``[]`` match within one path segment and ``**`` matches any number of
+    directories.  A matched symlink is an error, like any other selected symlink.
+    """
+
+    segments = PurePosixPath(pattern).parts
+    matches: list[str] = []
+
+    def walk(directory: PurePosixPath, remaining: tuple[str, ...]) -> None:
+        if not remaining:
+            return
+        head, rest = remaining[0], remaining[1:]
+        if head == "**":
+            walk(directory, rest)  # zero directories
+            for entry in _scan(directory):
+                if entry.is_dir(follow_symlinks=False) and entry.name not in _GLOB_PRUNED:
+                    walk(directory / entry.name, remaining)
+            return
+        for entry in _scan(directory):
+            if not fnmatch.fnmatchcase(entry.name, head):
+                continue
+            child = directory / entry.name
+            if entry.is_symlink() or Path(entry.path).is_junction():
+                raise ArtifactError(f"artifact selection matches a symlink: {child.as_posix()!r}")
+            if rest:
+                if entry.is_dir(follow_symlinks=False) and entry.name not in _GLOB_PRUNED:
+                    walk(child, rest)
+            else:
+                matches.append(child.as_posix())
+                if len(matches) > MAX_GLOB_MATCHES:
+                    raise ArtifactError(f"artifact glob {pattern!r} matches too many paths")
+
+    def _scan(directory: PurePosixPath) -> list[os.DirEntry[str]]:
+        target = root.joinpath(*directory.parts) if directory.parts else root
+        try:
+            with os.scandir(target) as entries:
+                found = sorted(entries, key=lambda item: item.name)
+        except (FileNotFoundError, NotADirectoryError):
+            return []
+        budget.entries += len(found)
+        budget.check()
+        return found
+
+    walk(PurePosixPath(), segments)
+    return sorted(set(matches))
+
+
 def collect_artifacts(workspace: Path, paths: tuple[str, ...] | list[str]) -> ArtifactManifest:
     """Collect an explicit artifact selection without following symlinks."""
 
@@ -220,7 +280,17 @@ def collect_artifacts(workspace: Path, paths: tuple[str, ...] | list[str]) -> Ar
     missing: list[str] = []
     root = workspace.resolve(strict=True)
     budget = _ArtifactBudget(started=time.monotonic())
+    expanded: list[str] = []
     for value in normalized:
+        if is_glob(value):
+            found = _expand_glob(root, value, budget)
+            if found:
+                expanded.extend(found)
+            else:
+                missing.append(value)
+        else:
+            expanded.append(value)
+    for value in sorted(set(expanded)):
         relative = PurePosixPath(value)
         candidate = _contained_path(root, relative)
         if candidate.is_symlink():
@@ -289,5 +359,6 @@ __all__ = [
     "artifacts_match",
     "collect_artifacts",
     "empty_artifact_manifest",
+    "is_glob",
     "normalize_artifact_paths",
 ]

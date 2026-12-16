@@ -1,0 +1,1401 @@
+{
+  "content": {
+    "algorithm": "filesystem-v2",
+    "digest": "b38ffd6198d966f8e9ddb94a4e3b71235e86e18c70144958277ab7ac5513cbd0",
+    "file_count": 4
+  },
+  "evidence": [
+    {
+      "check_id": "RC-DEP-002",
+      "command": null,
+      "details": {
+        "finding": {
+          "applicability_reason": null,
+          "assessment": "info",
+          "category": "dependencies",
+          "check_id": "RC-DEP-002",
+          "code": null,
+          "ecosystems": [
+            "rust"
+          ],
+          "evidence": [
+            {
+              "check_id": "RC-DEP-002",
+              "command": null,
+              "details": {},
+              "id": "rc-dep-002:Cargo.lock",
+              "observed_at": null,
+              "source": "Cargo.lock",
+              "summary": "Recognized lockfile detected.",
+              "verification_class": "static"
+            }
+          ],
+          "false_positive_policy": "Do not treat an unfamiliar lockfile as satisfying the check.",
+          "line": null,
+          "message": "Each applicable dependency ecosystem has a recognized lockfile or exact requirements pins; dependency graph completeness is not verified.",
+          "path": null,
+          "remediation": null,
+          "scoring_group": "dependencies",
+          "severity": "high",
+          "state": "present",
+          "title": "Dependency lockfile or exact pins detected",
+          "verification_hint": null
+        }
+      },
+      "id": "finding-0aa32afa31f80a3fd75318f08517ee6c53a08ffab2971a1b42e0e3affe419ec6",
+      "observed_at": null,
+      "source": null,
+      "summary": "Dependency lockfile or exact pins detected",
+      "verification_class": "static"
+    },
+    {
+      "check_id": "RC-CMD-001",
+      "command": null,
+      "details": {
+        "finding": {
+          "applicability_reason": null,
+          "assessment": "fail",
+          "category": "tests",
+          "check_id": "RC-CMD-001",
+          "code": null,
+          "ecosystems": [],
+          "evidence": [
+            {
+              "check_id": "RC-CMD-001",
+              "command": null,
+              "details": {},
+              "id": "rc-cmd-001:summary",
+              "observed_at": null,
+              "source": null,
+              "summary": "No recognized test/build command was found.",
+              "verification_class": "static"
+            }
+          ],
+          "false_positive_policy": "A named script or recognized command is evidence of discoverability, not proof it succeeds.",
+          "line": null,
+          "message": "No conservative test or build command was found in supported static sources.",
+          "path": null,
+          "remediation": "Document or expose a test/build command in package scripts, project scripts, CI, or README.",
+          "scoring_group": "commands",
+          "severity": "medium",
+          "state": "static_fail",
+          "title": "Test/build command is not discoverable",
+          "verification_hint": null
+        }
+      },
+      "id": "finding-1079a4da433fa739299c2cd1a9e09b7976a3a70ca118c59764e10631c0f861c3",
+      "observed_at": null,
+      "source": null,
+      "summary": "Test/build command is not discoverable",
+      "verification_class": "static"
+    },
+    {
+      "check_id": "RC-SEC-001",
+      "command": null,
+      "details": {
+        "finding": {
+          "applicability_reason": null,
+          "assessment": "pass",
+          "category": "integrity",
+          "check_id": "RC-SEC-001",
+          "code": null,
+          "ecosystems": [],
+          "evidence": [
+            {
+              "check_id": "RC-SEC-001",
+              "command": null,
+              "details": {
+                "scanned_text_files": 1
+              },
+              "id": "rc-sec-001:summary",
+              "observed_at": null,
+              "source": null,
+              "summary": "Bounded secret-pattern scan completed.",
+              "verification_class": "static"
+            }
+          ],
+          "false_positive_policy": "Require high-confidence token shapes or private-key blocks and redact all matched values.",
+          "line": null,
+          "message": "Bounded text scanning found no high-confidence private-key or secret-assignment pattern.",
+          "path": null,
+          "remediation": null,
+          "scoring_group": "security",
+          "severity": "high",
+          "state": "looks_correct",
+          "title": "No likely secret patterns found",
+          "verification_hint": null
+        }
+      },
+      "id": "finding-1975bbe2cd433adc7d27900f6d0e19f6aadae32af6212ec6a94606b754a945cf",
+      "observed_at": null,
+      "source": null,
+      "summary": "No likely secret patterns found",
+      "verification_class": "static"
+    },
+    {
+      "check_id": "RC-DEP-001",
+      "command": null,
+      "details": {
+        "finding": {
+          "applicability_reason": null,
+          "assessment": "info",
+          "category": "dependencies",
+          "check_id": "RC-DEP-001",
+          "code": null,
+          "ecosystems": [
+            "rust"
+          ],
+          "evidence": [
+            {
+              "check_id": "RC-DEP-001",
+              "command": null,
+              "details": {},
+              "id": "rc-dep-001:Cargo.toml",
+              "observed_at": null,
+              "source": "Cargo.toml",
+              "summary": "Recognized dependency manifest detected.",
+              "verification_class": "static"
+            }
+          ],
+          "false_positive_policy": "Report presence separately from syntax; do not infer installability from a manifest.",
+          "line": null,
+          "message": "At least one recognized dependency manifest is present.",
+          "path": null,
+          "remediation": null,
+          "scoring_group": "dependencies",
+          "severity": "info",
+          "state": "present",
+          "title": "Dependency manifest detected",
+          "verification_hint": null
+        }
+      },
+      "id": "finding-24605228899cc115bbd00ebb541166fbb2278bb4885d2a7ec389843e59197a6c",
+      "observed_at": null,
+      "source": null,
+      "summary": "Dependency manifest detected",
+      "verification_class": "static"
+    },
+    {
+      "check_id": "RC-DISC-001",
+      "command": null,
+      "details": {
+        "finding": {
+          "applicability_reason": "Applicability is derived from the supplied DiscoverySummary.",
+          "assessment": "info",
+          "category": "repository",
+          "check_id": "RC-DISC-001",
+          "code": null,
+          "ecosystems": [
+            "rust"
+          ],
+          "evidence": [
+            {
+              "check_id": "RC-DISC-001",
+              "command": null,
+              "details": {
+                "discovered_files": 4,
+                "ecosystems": [
+                  "rust"
+                ],
+                "ignored_files": 0,
+                "unknown_ecosystems": []
+              },
+              "id": "rc-disc-001:summary",
+              "observed_at": null,
+              "source": null,
+              "summary": "Safe repository discovery summary is available.",
+              "verification_class": "static"
+            }
+          ],
+          "false_positive_policy": "Unknown ecosystems are reported as unknown instead of being assigned a supported check.",
+          "line": null,
+          "message": "Discovered ecosystems: rust",
+          "path": null,
+          "remediation": null,
+          "scoring_group": "discovery",
+          "severity": "info",
+          "state": "looks_correct",
+          "title": "Repository applicability summarized",
+          "verification_hint": null
+        }
+      },
+      "id": "finding-5f96357b4b694ead7dd0f67104727d7ea44e7dceea9b0ffa1008bf06dc94fb7f",
+      "observed_at": null,
+      "source": null,
+      "summary": "Repository applicability summarized",
+      "verification_class": "static"
+    },
+    {
+      "check_id": "RC-CON-001",
+      "command": null,
+      "details": {
+        "finding": {
+          "applicability_reason": "RC-CON-001 applies when Dockerfile or compose markers are discovered.",
+          "assessment": "unsupported",
+          "category": "container",
+          "check_id": "RC-CON-001",
+          "code": null,
+          "ecosystems": [],
+          "evidence": [
+            {
+              "check_id": "RC-CON-001",
+              "command": null,
+              "details": {
+                "reason": "RC-CON-001 applies when Dockerfile or compose markers are discovered."
+              },
+              "id": "rc-con-001:summary",
+              "observed_at": null,
+              "source": null,
+              "summary": "RC-CON-001 applies when Dockerfile or compose markers are discovered.",
+              "verification_class": "static"
+            }
+          ],
+          "false_positive_policy": "Report only recognized Dockerfile/compose names and conservative structural checks.",
+          "line": null,
+          "message": "No container ecosystem marker was discovered.",
+          "path": null,
+          "remediation": null,
+          "scoring_group": "container",
+          "severity": "medium",
+          "state": "not_verified",
+          "title": "Container definition is not applicable",
+          "verification_hint": null
+        }
+      },
+      "id": "finding-6054b444b42c2952afa624a328a2130f14ae0cc801a33c86c6dfe0008a4a2dd1",
+      "observed_at": null,
+      "source": null,
+      "summary": "Container definition is not applicable",
+      "verification_class": "static"
+    },
+    {
+      "check_id": "RC-RUN-001",
+      "command": null,
+      "details": {
+        "finding": {
+          "applicability_reason": "RC-RUN-001 supports Python and Node repositories.",
+          "assessment": "unsupported",
+          "category": "runtime",
+          "check_id": "RC-RUN-001",
+          "code": null,
+          "ecosystems": [],
+          "evidence": [
+            {
+              "check_id": "RC-RUN-001",
+              "command": null,
+              "details": {
+                "reason": "RC-RUN-001 supports Python and Node repositories."
+              },
+              "id": "rc-run-001:summary",
+              "observed_at": null,
+              "source": null,
+              "summary": "RC-RUN-001 supports Python and Node repositories.",
+              "verification_class": "static"
+            }
+          ],
+          "false_positive_policy": "A syntactically plausible declaration is not proof that the runtime is installed or compatible.",
+          "line": null,
+          "message": "No supported Python or Node ecosystem was discovered.",
+          "path": null,
+          "remediation": null,
+          "scoring_group": "runtime",
+          "severity": "medium",
+          "state": "not_verified",
+          "title": "Runtime declaration is not applicable",
+          "verification_hint": null
+        }
+      },
+      "id": "finding-67e0fe107dbd8cd483fb205e618bc2f3477d5cbfbd1cec3d796dce663b4e3866",
+      "observed_at": null,
+      "source": null,
+      "summary": "Runtime declaration is not applicable",
+      "verification_class": "static"
+    },
+    {
+      "check_id": "RC-PKG-001",
+      "command": null,
+      "details": {
+        "finding": {
+          "applicability_reason": "RC-PKG-001 is limited to package.json and pyproject.toml metadata.",
+          "assessment": "unsupported",
+          "category": "build",
+          "check_id": "RC-PKG-001",
+          "code": null,
+          "ecosystems": [],
+          "evidence": [
+            {
+              "check_id": "RC-PKG-001",
+              "command": null,
+              "details": {
+                "reason": "RC-PKG-001 is limited to package.json and pyproject.toml metadata."
+              },
+              "id": "rc-pkg-001:summary",
+              "observed_at": null,
+              "source": null,
+              "summary": "RC-PKG-001 is limited to package.json and pyproject.toml metadata.",
+              "verification_class": "static"
+            }
+          ],
+          "false_positive_policy": "Only declared concrete entry paths are checked; ambiguous export maps become not verified rather than passing.",
+          "line": null,
+          "message": "No supported Python or Node package metadata file was discovered.",
+          "path": null,
+          "remediation": null,
+          "scoring_group": "package-metadata",
+          "severity": "medium",
+          "state": "not_verified",
+          "title": "Package metadata applicability is unknown",
+          "verification_hint": null
+        }
+      },
+      "id": "finding-91864f415729bd6d1954329ff776165e5de483b41c1dcf70778a6205b799bba4",
+      "observed_at": null,
+      "source": null,
+      "summary": "Package metadata applicability is unknown",
+      "verification_class": "static"
+    },
+    {
+      "check_id": "RC-CI-001",
+      "command": null,
+      "details": {
+        "finding": {
+          "applicability_reason": null,
+          "assessment": "fail",
+          "category": "tests",
+          "check_id": "RC-CI-001",
+          "code": null,
+          "ecosystems": [],
+          "evidence": [
+            {
+              "check_id": "RC-CI-001",
+              "command": null,
+              "details": {},
+              "id": "rc-ci-001:summary",
+              "observed_at": null,
+              "source": null,
+              "summary": "No recognized CI workflow file was discovered.",
+              "verification_class": "static"
+            }
+          ],
+          "false_positive_policy": "Require recognizable workflow structure and test intent before reporting a pass.",
+          "line": null,
+          "message": "No recognized CI workflow file was discovered.",
+          "path": null,
+          "remediation": "Add a CI workflow that installs project dependencies and runs the documented test command.",
+          "scoring_group": "ci",
+          "severity": "medium",
+          "state": "static_fail",
+          "title": "CI setup/test workflow is missing",
+          "verification_hint": null
+        }
+      },
+      "id": "finding-a9e20856e2c8394ddefb06ad73f2889158e9bf0b31c4a5d2285dbc563b035f2c",
+      "observed_at": null,
+      "source": null,
+      "summary": "CI setup/test workflow is missing",
+      "verification_class": "static"
+    },
+    {
+      "check_id": "RC-GIT-001",
+      "command": null,
+      "details": {
+        "finding": {
+          "applicability_reason": null,
+          "assessment": "fail",
+          "category": "repository",
+          "check_id": "RC-GIT-001",
+          "code": null,
+          "ecosystems": [],
+          "evidence": [
+            {
+              "check_id": "RC-GIT-001",
+              "command": null,
+              "details": {},
+              "id": "rc-git-001:summary",
+              "observed_at": null,
+              "source": null,
+              "summary": "No .gitignore was discovered.",
+              "verification_class": "static"
+            }
+          ],
+          "false_positive_policy": "Require applicable generated-artifact patterns; do not infer tracked status from filesystem presence.",
+          "line": null,
+          "message": "No repository-root .gitignore was discovered.",
+          "path": null,
+          "remediation": "Add common runtime, build, coverage, and local-environment exclusions.",
+          "scoring_group": "repository-hygiene",
+          "severity": "low",
+          "state": "static_fail",
+          "title": ".gitignore is missing",
+          "verification_hint": null
+        }
+      },
+      "id": "finding-adf7681d028495c17557136f2f836a85ff4c92942dfb0333aa65ee324b480ebd",
+      "observed_at": null,
+      "source": null,
+      "summary": ".gitignore is missing",
+      "verification_class": "static"
+    },
+    {
+      "check_id": "RC-PATH-001",
+      "command": null,
+      "details": {
+        "finding": {
+          "applicability_reason": null,
+          "assessment": "pass",
+          "category": "integrity",
+          "check_id": "RC-PATH-001",
+          "code": null,
+          "ecosystems": [],
+          "evidence": [
+            {
+              "check_id": "RC-PATH-001",
+              "command": null,
+              "details": {
+                "scanned_text_files": 1
+              },
+              "id": "rc-path-001:summary",
+              "observed_at": null,
+              "source": null,
+              "summary": "Bounded absolute-path scan completed.",
+              "verification_class": "static"
+            }
+          ],
+          "false_positive_policy": "Report a warning with redacted evidence; do not report generic URLs or ordinary relative paths.",
+          "line": null,
+          "message": "Bounded text scanning found no high-signal machine-specific absolute path patterns.",
+          "path": null,
+          "remediation": null,
+          "scoring_group": "portability",
+          "severity": "medium",
+          "state": "looks_correct",
+          "title": "No suspicious machine-specific absolute paths found",
+          "verification_hint": null
+        }
+      },
+      "id": "finding-bd112d283f4c1b94875a10cd17e7575b2044ad4eda21aa43879bd284c5aee6a5",
+      "observed_at": null,
+      "source": null,
+      "summary": "No suspicious machine-specific absolute paths found",
+      "verification_class": "static"
+    },
+    {
+      "check_id": "RC-ENV-001",
+      "command": null,
+      "details": {
+        "finding": {
+          "applicability_reason": "No explicit required-variable declarations, documented variables, or no-required-env statement was discovered; a missing template alone does not establish a defect.",
+          "assessment": "unsupported",
+          "category": "documentation",
+          "check_id": "RC-ENV-001",
+          "code": null,
+          "ecosystems": [],
+          "evidence": [
+            {
+              "check_id": "RC-ENV-001",
+              "command": null,
+              "details": {
+                "reason": "No explicit required-variable declarations, documented variables, or no-required-env statement was discovered; a missing template alone does not establish a defect."
+              },
+              "id": "rc-env-001:summary",
+              "observed_at": null,
+              "source": null,
+              "summary": "No explicit required-variable declarations, documented variables, or no-required-env statement was discovered; a missing template alone does not establish a defect.",
+              "verification_class": "static"
+            }
+          ],
+          "false_positive_policy": "Require documented variable names or explicit no-required-env documentation; absence of a template alone does not establish a defect.",
+          "line": null,
+          "message": "No required environment configuration or substantive documentation was found.",
+          "path": null,
+          "remediation": null,
+          "scoring_group": "environment",
+          "severity": "low",
+          "state": "not_verified",
+          "title": "Environment documentation applicability is unknown",
+          "verification_hint": null
+        }
+      },
+      "id": "finding-cdbe5795204e115b6a610267a8d0ca8204fd7a5e23707c47347633d86760ad7e",
+      "observed_at": null,
+      "source": null,
+      "summary": "Environment documentation applicability is unknown",
+      "verification_class": "static"
+    },
+    {
+      "check_id": "RC-CMD-002",
+      "command": null,
+      "details": {
+        "finding": {
+          "applicability_reason": "Consistency requires at least two independently documented command sources.",
+          "assessment": "unsupported",
+          "category": "documentation",
+          "check_id": "RC-CMD-002",
+          "code": null,
+          "ecosystems": [],
+          "evidence": [
+            {
+              "check_id": "RC-CMD-002",
+              "command": null,
+              "details": {
+                "reason": "Consistency requires at least two independently documented command sources."
+              },
+              "id": "rc-cmd-002:summary",
+              "observed_at": null,
+              "source": null,
+              "summary": "Consistency requires at least two independently documented command sources.",
+              "verification_class": "static"
+            }
+          ],
+          "false_positive_policy": "Report only conflicts between two concrete command families for the same intent.",
+          "line": null,
+          "message": "Fewer than two independent command sources expose the same test/build intent.",
+          "path": null,
+          "remediation": null,
+          "scoring_group": "commands",
+          "severity": "medium",
+          "state": "not_verified",
+          "title": "Command consistency is not verifiable",
+          "verification_hint": null
+        }
+      },
+      "id": "finding-f432be8a1c5f4f3cc38d3a2ff984ffaacdad6e4e4b7d61f0fbdaa3a933b0b78e",
+      "observed_at": null,
+      "source": null,
+      "summary": "Command consistency is not verifiable",
+      "verification_class": "static"
+    },
+    {
+      "check_id": null,
+      "command": {
+        "command": {
+          "args": [
+            "fetch",
+            "--locked"
+          ],
+          "cwd": ".",
+          "description": "Fetch the locked crate sources",
+          "env": {
+            "PATH": "<REDACTED_HOST_VALUE>"
+          },
+          "executable": "cargo",
+          "timeout_seconds": 600.0
+        },
+        "duration_ms": 8750,
+        "exit_code": 0,
+        "finished_at": "2026-11-02T20:00:46.452042Z",
+        "result_state": "verified_pass",
+        "started_at": "2026-11-02T20:00:37.711105Z",
+        "stderr": "",
+        "stdout": "",
+        "timed_out": false
+      },
+      "details": {
+        "argv": [
+          "cargo",
+          "fetch",
+          "--locked"
+        ],
+        "network_required": true,
+        "phase": "acquisition",
+        "status": "pass"
+      },
+      "id": "rust-cargo-run-1-command-1",
+      "observed_at": "2026-11-02T20:00:46.452042Z",
+      "source": null,
+      "summary": "Fetch the locked crate sources: pass",
+      "verification_class": "command"
+    },
+    {
+      "check_id": "RC-CMD-001",
+      "command": {
+        "command": {
+          "args": [
+            "build",
+            "--release",
+            "--locked",
+            "--offline"
+          ],
+          "cwd": ".",
+          "description": "Build the release profile from the fetched sources",
+          "env": {
+            "PATH": "<REDACTED_HOST_VALUE>"
+          },
+          "executable": "cargo",
+          "timeout_seconds": 600.0
+        },
+        "duration_ms": 47094,
+        "exit_code": 0,
+        "finished_at": "2026-11-02T20:01:33.571937Z",
+        "result_state": "verified_pass",
+        "started_at": "2026-11-02T20:00:46.485601Z",
+        "stderr": "   Compiling hello-drift v0.1.0 (/workspace)\n    Finished `release` profile [optimized] target(s) in 43.51s\n",
+        "stdout": "",
+        "timed_out": false
+      },
+      "details": {
+        "argv": [
+          "cargo",
+          "build",
+          "--release",
+          "--locked",
+          "--offline"
+        ],
+        "network_required": false,
+        "phase": "verification",
+        "status": "pass"
+      },
+      "id": "rust-cargo-run-1-command-2",
+      "observed_at": "2026-11-02T20:01:33.571937Z",
+      "source": null,
+      "summary": "Build the release profile from the fetched sources: pass",
+      "verification_class": "build"
+    },
+    {
+      "check_id": "RC-CMD-001",
+      "command": {
+        "command": {
+          "args": [
+            "test",
+            "--locked",
+            "--offline"
+          ],
+          "cwd": ".",
+          "description": "Run the Rust test suite",
+          "env": {
+            "PATH": "<REDACTED_HOST_VALUE>"
+          },
+          "executable": "cargo",
+          "timeout_seconds": 600.0
+        },
+        "duration_ms": 109375,
+        "exit_code": 0,
+        "finished_at": "2026-11-02T20:03:22.955369Z",
+        "result_state": "verified_pass",
+        "started_at": "2026-11-02T20:01:33.582399Z",
+        "stderr": "   Compiling hello-drift v0.1.0 (/workspace)\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 44s\n     Running unittests src/main.rs (target/debug/deps/hello_drift-2b85bc6f58bc44fc)\n",
+        "stdout": "\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n",
+        "timed_out": false
+      },
+      "details": {
+        "argv": [
+          "cargo",
+          "test",
+          "--locked",
+          "--offline"
+        ],
+        "network_required": false,
+        "phase": "verification",
+        "status": "pass"
+      },
+      "id": "rust-cargo-run-1-command-3",
+      "observed_at": "2026-11-02T20:03:22.955369Z",
+      "source": null,
+      "summary": "Run the Rust test suite: pass",
+      "verification_class": "test"
+    },
+    {
+      "check_id": null,
+      "command": {
+        "command": {
+          "args": [
+            "fetch",
+            "--locked"
+          ],
+          "cwd": ".",
+          "description": "Fetch the locked crate sources",
+          "env": {
+            "PATH": "<REDACTED_HOST_VALUE>"
+          },
+          "executable": "cargo",
+          "timeout_seconds": 600.0
+        },
+        "duration_ms": 6702,
+        "exit_code": 0,
+        "finished_at": "2026-11-02T20:03:32.608865Z",
+        "result_state": "verified_pass",
+        "started_at": "2026-11-02T20:03:25.913179Z",
+        "stderr": "",
+        "stdout": "",
+        "timed_out": false
+      },
+      "details": {
+        "argv": [
+          "cargo",
+          "fetch",
+          "--locked"
+        ],
+        "network_required": true,
+        "phase": "acquisition",
+        "status": "pass"
+      },
+      "id": "rust-cargo-run-2-command-1",
+      "observed_at": "2026-11-02T20:03:32.608865Z",
+      "source": null,
+      "summary": "Fetch the locked crate sources: pass",
+      "verification_class": "command"
+    },
+    {
+      "check_id": "RC-CMD-001",
+      "command": {
+        "command": {
+          "args": [
+            "build",
+            "--release",
+            "--locked",
+            "--offline"
+          ],
+          "cwd": ".",
+          "description": "Build the release profile from the fetched sources",
+          "env": {
+            "PATH": "<REDACTED_HOST_VALUE>"
+          },
+          "executable": "cargo",
+          "timeout_seconds": 600.0
+        },
+        "duration_ms": 68750,
+        "exit_code": 0,
+        "finished_at": "2026-11-02T20:04:41.394970Z",
+        "result_state": "verified_pass",
+        "started_at": "2026-11-02T20:03:32.649505Z",
+        "stderr": "   Compiling hello-drift v0.1.0 (/workspace)\n    Finished `release` profile [optimized] target(s) in 1m 03s\n",
+        "stdout": "",
+        "timed_out": false
+      },
+      "details": {
+        "argv": [
+          "cargo",
+          "build",
+          "--release",
+          "--locked",
+          "--offline"
+        ],
+        "network_required": false,
+        "phase": "verification",
+        "status": "pass"
+      },
+      "id": "rust-cargo-run-2-command-2",
+      "observed_at": "2026-11-02T20:04:41.394970Z",
+      "source": null,
+      "summary": "Build the release profile from the fetched sources: pass",
+      "verification_class": "build"
+    },
+    {
+      "check_id": "RC-CMD-001",
+      "command": {
+        "command": {
+          "args": [
+            "test",
+            "--locked",
+            "--offline"
+          ],
+          "cwd": ".",
+          "description": "Run the Rust test suite",
+          "env": {
+            "PATH": "<REDACTED_HOST_VALUE>"
+          },
+          "executable": "cargo",
+          "timeout_seconds": 600.0
+        },
+        "duration_ms": 103702,
+        "exit_code": 0,
+        "finished_at": "2026-11-02T20:06:25.110819Z",
+        "result_state": "verified_pass",
+        "started_at": "2026-11-02T20:04:41.402805Z",
+        "stderr": "   Compiling hello-drift v0.1.0 (/workspace)\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 41s\n     Running unittests src/main.rs (target/debug/deps/hello_drift-2b85bc6f58bc44fc)\n",
+        "stdout": "\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n",
+        "timed_out": false
+      },
+      "details": {
+        "argv": [
+          "cargo",
+          "test",
+          "--locked",
+          "--offline"
+        ],
+        "network_required": false,
+        "phase": "verification",
+        "status": "pass"
+      },
+      "id": "rust-cargo-run-2-command-3",
+      "observed_at": "2026-11-02T20:06:25.110819Z",
+      "source": null,
+      "summary": "Run the Rust test suite: pass",
+      "verification_class": "test"
+    }
+  ],
+  "generated_at": "2026-11-02T20:06:25.480539Z",
+  "integrity": {
+    "content_fingerprint": {
+      "algorithm": "filesystem-v2",
+      "digest": "b38ffd6198d966f8e9ddb94a4e3b71235e86e18c70144958277ab7ac5513cbd0",
+      "file_count": 4
+    },
+    "details": {
+      "acquisition": {
+        "network_required": true,
+        "phase": "acquisition",
+        "reason": "Dependency acquisition may contact package registries."
+      },
+      "canonical_sha256": "16e3aab5486c8ce2141a3d41badb7b50e7dce50d610a4a9f9b7ce2f838147a60",
+      "experiment": {
+        "artifacts": [
+          {
+            "algorithm": "artifacts-v2",
+            "comparison_policy": "relative paths, directory membership, file sizes and SHA-256; no timestamps or permissions",
+            "complete": true,
+            "digest": "7ae02baf722341ac87e7f2807bf96667e923ffd7bf4ea4542e33cdefffb52d1c",
+            "directories": [],
+            "errors": [],
+            "files": [
+              {
+                "path": "target/release/hello-drift",
+                "sha256": "32be7f89ca07d202bfcdadfc3380349d012152541fb44dc8beb49f6fb18e2bf7",
+                "size_bytes": 444824
+              }
+            ],
+            "missing": [],
+            "requested_paths": [
+              "target/release/hello-drift"
+            ]
+          },
+          {
+            "algorithm": "artifacts-v2",
+            "comparison_policy": "relative paths, directory membership, file sizes and SHA-256; no timestamps or permissions",
+            "complete": true,
+            "digest": "ca80f75d12ea7e1b87bd993a94d36328689cdcea3f98c759b10e23e3719f2e15",
+            "directories": [],
+            "errors": [],
+            "files": [
+              {
+                "path": "target/release/hello-drift",
+                "sha256": "b00657d7cf09814b91aa98ed1ff2e48dbb4ed8dc6589b323187cfed7bc7d027e",
+                "size_bytes": 444824
+              }
+            ],
+            "missing": [],
+            "requested_paths": [
+              "target/release/hello-drift"
+            ]
+          }
+        ],
+        "backend": "docker",
+        "classification": "drift_detected",
+        "comparison": {
+          "artifact_digests": [
+            "7ae02baf722341ac87e7f2807bf96667e923ffd7bf4ea4542e33cdefffb52d1c",
+            "ca80f75d12ea7e1b87bd993a94d36328689cdcea3f98c759b10e23e3719f2e15"
+          ],
+          "artifact_equal": false,
+          "artifact_manifests": [
+            {
+              "algorithm": "artifacts-v2",
+              "comparison_policy": "relative paths, directory membership, file sizes and SHA-256; no timestamps or permissions",
+              "complete": true,
+              "digest": "7ae02baf722341ac87e7f2807bf96667e923ffd7bf4ea4542e33cdefffb52d1c",
+              "directories": [],
+              "errors": [],
+              "files": [
+                {
+                  "path": "target/release/hello-drift",
+                  "sha256": "32be7f89ca07d202bfcdadfc3380349d012152541fb44dc8beb49f6fb18e2bf7",
+                  "size_bytes": 444824
+                }
+              ],
+              "missing": [],
+              "requested_paths": [
+                "target/release/hello-drift"
+              ]
+            },
+            {
+              "algorithm": "artifacts-v2",
+              "comparison_policy": "relative paths, directory membership, file sizes and SHA-256; no timestamps or permissions",
+              "complete": true,
+              "digest": "ca80f75d12ea7e1b87bd993a94d36328689cdcea3f98c759b10e23e3719f2e15",
+              "directories": [],
+              "errors": [],
+              "files": [
+                {
+                  "path": "target/release/hello-drift",
+                  "sha256": "b00657d7cf09814b91aa98ed1ff2e48dbb4ed8dc6589b323187cfed7bc7d027e",
+                  "size_bytes": 444824
+                }
+              ],
+              "missing": [],
+              "requested_paths": [
+                "target/release/hello-drift"
+              ]
+            }
+          ],
+          "difference_count": 1,
+          "differences": [
+            {
+              "after_sha256": "b00657d7cf09814b91aa98ed1ff2e48dbb4ed8dc6589b323187cfed7bc7d027e",
+              "after_size_bytes": 444824,
+              "before_sha256": "32be7f89ca07d202bfcdadfc3380349d012152541fb44dc8beb49f6fb18e2bf7",
+              "before_size_bytes": 444824,
+              "kind": "changed",
+              "path": "target/release/hello-drift",
+              "preview_policy": "binary, oversized, missing, or unavailable text preview"
+            }
+          ],
+          "differences_truncated": false,
+          "environment_evidence": "matching",
+          "environment_scope": "launch inputs and launcher platform; child runtime not measured",
+          "reason": "artifact_drift",
+          "run_outcomes": [
+            {
+              "commands": [
+                {
+                  "exit_code": 0,
+                  "result_state": "verified_pass",
+                  "timed_out": false
+                },
+                {
+                  "exit_code": 0,
+                  "result_state": "verified_pass",
+                  "timed_out": false
+                },
+                {
+                  "exit_code": 0,
+                  "result_state": "verified_pass",
+                  "timed_out": false
+                }
+              ],
+              "run_id": "rust-cargo-run-1",
+              "state": "verified_pass",
+              "status": "pass"
+            },
+            {
+              "commands": [
+                {
+                  "exit_code": 0,
+                  "result_state": "verified_pass",
+                  "timed_out": false
+                },
+                {
+                  "exit_code": 0,
+                  "result_state": "verified_pass",
+                  "timed_out": false
+                },
+                {
+                  "exit_code": 0,
+                  "result_state": "verified_pass",
+                  "timed_out": false
+                }
+              ],
+              "run_id": "rust-cargo-run-2",
+              "state": "verified_pass",
+              "status": "pass"
+            }
+          ]
+        },
+        "ecosystem": "rust",
+        "image": "sha256:24707e70a4f1e23d9a7b25202ec43126d28a52294b96aad5c670df1fd1f1d400",
+        "limitations": [],
+        "mode": "two-run",
+        "plan_fingerprint": "28b103ed8b8a6c463a98d492189c2c4b8a3d950dbeb3c00bfadc4d95e88c25f5",
+        "profile": "rust-cargo",
+        "run_count": 2,
+        "schema_version": "experiment-v1",
+        "source_fingerprint": {
+          "algorithm": "filesystem-v2",
+          "digest": "b38ffd6198d966f8e9ddb94a4e3b71235e86e18c70144958277ab7ac5513cbd0",
+          "file_count": 4
+        }
+      },
+      "limitations": [
+        "104 environment variable(s) outside the allowlist were omitted (names withheld).",
+        "Child runtime and dependency resolution versions are not measured separately. Installed image OS, architecture, and immutable ID were recorded.",
+        "Docker execution is backend-isolated, but sandbox completeness is not claimed.",
+        "Host platform environment variables, including PATH, were not forwarded into the container; rust-cargo keeps CARGO_HOME in the run workspace.",
+        "Process resource limits are unavailable on this platform."
+      ],
+      "profile": "rust-cargo",
+      "required_plan": {
+        "commands": [
+          {
+            "argv": [
+              "cargo",
+              "fetch",
+              "--locked"
+            ],
+            "cwd": ".",
+            "effective_override_names": [
+              "PATH"
+            ],
+            "environment_override_digest": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "environment_override_names": [],
+            "network_required": true,
+            "phase": "acquisition",
+            "purpose": "Fetch the locked crate sources",
+            "timeout_seconds": 600.0
+          },
+          {
+            "argv": [
+              "cargo",
+              "build",
+              "--release",
+              "--locked",
+              "--offline"
+            ],
+            "cwd": ".",
+            "effective_override_names": [
+              "PATH"
+            ],
+            "environment_override_digest": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "environment_override_names": [],
+            "network_required": false,
+            "phase": "verification",
+            "purpose": "Build the release profile from the fetched sources",
+            "timeout_seconds": 600.0
+          },
+          {
+            "argv": [
+              "cargo",
+              "test",
+              "--locked",
+              "--offline"
+            ],
+            "cwd": ".",
+            "effective_override_names": [
+              "PATH"
+            ],
+            "environment_override_digest": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "environment_override_names": [],
+            "network_required": false,
+            "phase": "verification",
+            "purpose": "Run the Rust test suite",
+            "timeout_seconds": 600.0
+          }
+        ],
+        "docker_memory": null,
+        "ecosystem": "rust",
+        "image": null,
+        "limitations": [],
+        "profile": "rust-cargo"
+      },
+      "reviewed_contract": {
+        "artifact_policy": "artifacts-v2",
+        "artifacts": [
+          "target/release/hello-drift"
+        ],
+        "backend": "docker",
+        "default_timeout_seconds": 600,
+        "digest": "ec0019c38df0cd9f527441e494d16c12d08adf26d8ff56514787b4bb9d963fbc",
+        "docker_limits": {
+          "cpus": "1",
+          "memory": "2g",
+          "pids": "128"
+        },
+        "docker_pull_policy": "never; install image explicitly before review",
+        "environment_policy": "allowlisted host values; Docker removes host platform paths",
+        "executor_policy": "workbench-v2",
+        "host_executable_inputs": null,
+        "host_limits": null,
+        "image_digest_resolved": true,
+        "image_evidence": {
+          "architecture": "amd64",
+          "id": "sha256:24707e70a4f1e23d9a7b25202ec43126d28a52294b96aad5c670df1fd1f1d400",
+          "os": "linux"
+        },
+        "image_reference": "rust:1.99-slim-bookworm",
+        "launch_environment_digest": "d01c11caf4490234b46620ade7e1ff8c382864047835eb9da6815cda6f0e8de3",
+        "maximum_output_bytes_per_stream": 65536,
+        "mode": "experiment",
+        "plan": {
+          "commands": [
+            {
+              "argv": [
+                "cargo",
+                "fetch",
+                "--locked"
+              ],
+              "cwd": ".",
+              "effective_override_names": [
+                "PATH"
+              ],
+              "environment_override_digest": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+              "environment_override_names": [],
+              "network_required": true,
+              "phase": "acquisition",
+              "purpose": "Fetch the locked crate sources",
+              "timeout_seconds": 600.0
+            },
+            {
+              "argv": [
+                "cargo",
+                "build",
+                "--release",
+                "--locked",
+                "--offline"
+              ],
+              "cwd": ".",
+              "effective_override_names": [
+                "PATH"
+              ],
+              "environment_override_digest": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+              "environment_override_names": [],
+              "network_required": false,
+              "phase": "verification",
+              "purpose": "Build the release profile from the fetched sources",
+              "timeout_seconds": 600.0
+            },
+            {
+              "argv": [
+                "cargo",
+                "test",
+                "--locked",
+                "--offline"
+              ],
+              "cwd": ".",
+              "effective_override_names": [
+                "PATH"
+              ],
+              "environment_override_digest": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+              "environment_override_names": [],
+              "network_required": false,
+              "phase": "verification",
+              "purpose": "Run the Rust test suite",
+              "timeout_seconds": 600.0
+            }
+          ],
+          "docker_memory": null,
+          "ecosystem": "rust",
+          "image": null,
+          "limitations": [],
+          "profile": "rust-cargo"
+        },
+        "repository_location_digest": "95998d013b1dfda5aa34d275caab66187b7c3825245733cc40d6c894078cceac",
+        "runs": 2,
+        "schema_version": "execution-contract-v2",
+        "source": {
+          "algorithm": "filesystem-v2",
+          "digest": "b38ffd6198d966f8e9ddb94a4e3b71235e86e18c70144958277ab7ac5513cbd0",
+          "file_count": 4
+        },
+        "source_metadata_digest": "3f9875a67cd2e88768bf2ee3559fbea7bbd7f5a949ac16d5a020509a1727147e"
+      },
+      "tool_version": "0.1.0",
+      "verification_network_required": false
+    },
+    "method": "canonical-json-sha256",
+    "verified": true
+  },
+  "receipt_id": "receipt-b38ffd6198d966f8-rust-cargo-experiment",
+  "repository": {
+    "branch": null,
+    "is_dirty": null,
+    "remote_url": null,
+    "repository_id": null,
+    "revision": null,
+    "root": "."
+  },
+  "schema_version": "receipt-v2",
+  "verification_runs": [
+    {
+      "commands": [
+        {
+          "command": {
+            "args": [
+              "fetch",
+              "--locked"
+            ],
+            "cwd": ".",
+            "description": "Fetch the locked crate sources",
+            "env": {
+              "PATH": "<REDACTED_HOST_VALUE>"
+            },
+            "executable": "cargo",
+            "timeout_seconds": 600.0
+          },
+          "duration_ms": 8750,
+          "exit_code": 0,
+          "finished_at": "2026-11-02T20:00:46.452042Z",
+          "result_state": "verified_pass",
+          "started_at": "2026-11-02T20:00:37.711105Z",
+          "stderr": "",
+          "stdout": "",
+          "timed_out": false
+        },
+        {
+          "command": {
+            "args": [
+              "build",
+              "--release",
+              "--locked",
+              "--offline"
+            ],
+            "cwd": ".",
+            "description": "Build the release profile from the fetched sources",
+            "env": {
+              "PATH": "<REDACTED_HOST_VALUE>"
+            },
+            "executable": "cargo",
+            "timeout_seconds": 600.0
+          },
+          "duration_ms": 47094,
+          "exit_code": 0,
+          "finished_at": "2026-11-02T20:01:33.571937Z",
+          "result_state": "verified_pass",
+          "started_at": "2026-11-02T20:00:46.485601Z",
+          "stderr": "   Compiling hello-drift v0.1.0 (/workspace)\n    Finished `release` profile [optimized] target(s) in 43.51s\n",
+          "stdout": "",
+          "timed_out": false
+        },
+        {
+          "command": {
+            "args": [
+              "test",
+              "--locked",
+              "--offline"
+            ],
+            "cwd": ".",
+            "description": "Run the Rust test suite",
+            "env": {
+              "PATH": "<REDACTED_HOST_VALUE>"
+            },
+            "executable": "cargo",
+            "timeout_seconds": 600.0
+          },
+          "duration_ms": 109375,
+          "exit_code": 0,
+          "finished_at": "2026-11-02T20:03:22.955369Z",
+          "result_state": "verified_pass",
+          "started_at": "2026-11-02T20:01:33.582399Z",
+          "stderr": "   Compiling hello-drift v0.1.0 (/workspace)\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 44s\n     Running unittests src/main.rs (target/debug/deps/hello_drift-2b85bc6f58bc44fc)\n",
+          "stdout": "\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n",
+          "timed_out": false
+        }
+      ],
+      "environment": {
+        "architecture": "amd64",
+        "environment_digest": "d35e86fade309e898f9e7895836bf558bd7495af427977582767238980f66436",
+        "os_name": "linux",
+        "os_version": null,
+        "python_version": null,
+        "runtime_versions": {},
+        "tool_versions": {
+          "backend": "docker",
+          "executor_settings_digest": "36a42a0679dcd4518cfdb75184cc0198215dce3d94b7a859dffa1dc876d2a8f7",
+          "image_id": "sha256:24707e70a4f1e23d9a7b25202ec43126d28a52294b96aad5c670df1fd1f1d400",
+          "image_reference": "sha256:24707e70a4f1e23d9a7b25202ec43126d28a52294b96aad5c670df1fd1f1d400",
+          "measurement_scope": "installed image identity and launch inputs"
+        }
+      },
+      "error": null,
+      "evidence_ids": [
+        "rust-cargo-run-1-command-1",
+        "rust-cargo-run-1-command-2",
+        "rust-cargo-run-1-command-3"
+      ],
+      "finished_at": "2026-11-02T20:03:23.898092Z",
+      "run_id": "rust-cargo-run-1",
+      "started_at": "2026-11-02T20:00:36.563024Z",
+      "state": "verified_pass",
+      "verification_class": "command"
+    },
+    {
+      "commands": [
+        {
+          "command": {
+            "args": [
+              "fetch",
+              "--locked"
+            ],
+            "cwd": ".",
+            "description": "Fetch the locked crate sources",
+            "env": {
+              "PATH": "<REDACTED_HOST_VALUE>"
+            },
+            "executable": "cargo",
+            "timeout_seconds": 600.0
+          },
+          "duration_ms": 6702,
+          "exit_code": 0,
+          "finished_at": "2026-11-02T20:03:32.608865Z",
+          "result_state": "verified_pass",
+          "started_at": "2026-11-02T20:03:25.913179Z",
+          "stderr": "",
+          "stdout": "",
+          "timed_out": false
+        },
+        {
+          "command": {
+            "args": [
+              "build",
+              "--release",
+              "--locked",
+              "--offline"
+            ],
+            "cwd": ".",
+            "description": "Build the release profile from the fetched sources",
+            "env": {
+              "PATH": "<REDACTED_HOST_VALUE>"
+            },
+            "executable": "cargo",
+            "timeout_seconds": 600.0
+          },
+          "duration_ms": 68750,
+          "exit_code": 0,
+          "finished_at": "2026-11-02T20:04:41.394970Z",
+          "result_state": "verified_pass",
+          "started_at": "2026-11-02T20:03:32.649505Z",
+          "stderr": "   Compiling hello-drift v0.1.0 (/workspace)\n    Finished `release` profile [optimized] target(s) in 1m 03s\n",
+          "stdout": "",
+          "timed_out": false
+        },
+        {
+          "command": {
+            "args": [
+              "test",
+              "--locked",
+              "--offline"
+            ],
+            "cwd": ".",
+            "description": "Run the Rust test suite",
+            "env": {
+              "PATH": "<REDACTED_HOST_VALUE>"
+            },
+            "executable": "cargo",
+            "timeout_seconds": 600.0
+          },
+          "duration_ms": 103702,
+          "exit_code": 0,
+          "finished_at": "2026-11-02T20:06:25.110819Z",
+          "result_state": "verified_pass",
+          "started_at": "2026-11-02T20:04:41.402805Z",
+          "stderr": "   Compiling hello-drift v0.1.0 (/workspace)\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 41s\n     Running unittests src/main.rs (target/debug/deps/hello_drift-2b85bc6f58bc44fc)\n",
+          "stdout": "\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n",
+          "timed_out": false
+        }
+      ],
+      "environment": {
+        "architecture": "amd64",
+        "environment_digest": "d35e86fade309e898f9e7895836bf558bd7495af427977582767238980f66436",
+        "os_name": "linux",
+        "os_version": null,
+        "python_version": null,
+        "runtime_versions": {},
+        "tool_versions": {
+          "backend": "docker",
+          "executor_settings_digest": "36a42a0679dcd4518cfdb75184cc0198215dce3d94b7a859dffa1dc876d2a8f7",
+          "image_id": "sha256:24707e70a4f1e23d9a7b25202ec43126d28a52294b96aad5c670df1fd1f1d400",
+          "image_reference": "sha256:24707e70a4f1e23d9a7b25202ec43126d28a52294b96aad5c670df1fd1f1d400",
+          "measurement_scope": "installed image identity and launch inputs"
+        }
+      },
+      "error": null,
+      "evidence_ids": [
+        "rust-cargo-run-2-command-1",
+        "rust-cargo-run-2-command-2",
+        "rust-cargo-run-2-command-3"
+      ],
+      "finished_at": "2026-11-02T20:06:25.380162Z",
+      "run_id": "rust-cargo-run-2",
+      "started_at": "2026-11-02T20:03:24.468663Z",
+      "state": "verified_pass",
+      "verification_class": "command"
+    }
+  ]
+}

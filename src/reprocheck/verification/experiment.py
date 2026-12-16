@@ -6,11 +6,12 @@ from contextlib import nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 from threading import Event
-from typing import Final
+from typing import Any, Final, cast
 
 from ..application.events import EventSink, emit
 from ..comparisons import (
     capture_archive_artifacts,
+    capture_binary_strings,
     capture_text_artifacts,
     compare_artifact_details,
 )
@@ -33,11 +34,19 @@ from .artifacts import (
 from .executor import (
     ExecutionResult,
     VerificationStatus,
-    docker_image_for_profile,
+    docker_image_for_plan,
     execute_plan,
     verification_completed,
 )
 from .planner import PlanPhase, VerificationPlan, plan_verification
+from .variation import (
+    NOT_VARIED,
+    RunVariation,
+    baseline_description,
+    baseline_for,
+    single_factor,
+    variation_for,
+)
 from .workspace import materialize_workspace
 
 EXPERIMENT_SCHEMA_VERSION: Final[str] = "experiment-v1"
@@ -54,6 +63,32 @@ class ExperimentStatus(str):
     COMPARISON_INVALID = "comparison_invalid"
     INCOMPLETE = "incomplete"
     PLAN_ONLY = "plan_only"
+
+
+_ML_MANIFESTS = (
+    "requirements.txt",
+    "requirements-dev.txt",
+    "pyproject.toml",
+    "Pipfile",
+    "environment.yml",
+    "package.json",
+    "Cargo.toml",
+    "go.mod",
+)
+
+
+def _manifest_texts(root: Path) -> list[str]:
+    """Bounded text of dependency manifests, for the static ML/GPU hint only."""
+
+    texts: list[str] = []
+    for name in _ML_MANIFESTS:
+        path = root / name
+        try:
+            if path.is_file() and not path.is_symlink() and path.stat().st_size <= 512 * 1024:
+                texts.append(path.read_text(encoding="utf-8", errors="replace"))
+        except OSError:
+            continue
+    return texts
 
 
 def _plan_fingerprint(plan: VerificationPlan) -> str:
@@ -243,12 +278,13 @@ class ExperimentResult:
     def to_receipt_details(self) -> dict[str, JSONValue]:
         return {
             "schema_version": EXPERIMENT_SCHEMA_VERSION,
-            "mode": "python-two-run",
+            "mode": "two-run",
+            "ecosystem": self.plan.ecosystem.value,
             "classification": self.classification,
             "profile": self.profile,
             "backend": self.backend,
             "image": self.image_reference
-            or (docker_image_for_profile(self.profile) if self.backend == "docker" else None),
+            or (docker_image_for_plan(self.plan) if self.backend == "docker" else None),
             "run_count": len(self.results),
             "source_fingerprint": self.source_fingerprint.to_dict(),
             "plan_fingerprint": self.plan_fingerprint,
@@ -271,8 +307,15 @@ def run_experiment(
     workspace_source: Path | None = None,
     source_fingerprint: ContentFingerprint | None = None,
     event_sink: EventSink | None = None,
+    variation_factors: tuple[str, ...] = (),
+    attribute: bool = False,
 ) -> ExperimentResult:
-    """Capture one source snapshot and attempt the same plan twice."""
+    """Capture one source snapshot and attempt the same plan twice.
+
+    ``variation_factors`` changes those environment inputs for the second run (Docker
+    only).  With ``attribute``, a drift under variation triggers extra runs that say
+    whether the baseline repeats and which single factor reproduces the difference.
+    """
 
     root = resolve_repository_root(repository)
     normalized_artifact_paths = normalize_artifact_paths(artifact_paths)
@@ -329,24 +372,29 @@ def run_experiment(
             options["cancellation"] = Event()
         if event_sink is not None:
             options["event_sink"] = event_sink
+        if variation_factors and backend != "docker":
+            raise ValueError("environment variation requires the docker backend")
         results: list[ExecutionResult] = []
         artifacts: list[ArtifactManifest] = []
         text_artifacts: list[dict[str, str]] = []
         archive_artifacts: list[dict[str, JSONValue]] = []
+        string_artifacts: list[dict[str, list[str]]] = []
         snapshot_changed = False
-        for number in (1, 2):
-            # The snapshot is the reviewed source; verify it before every run so a
-            # change after review (or between the two runs) cannot go unnoticed.
-            if fingerprint_repository(snapshot_path) != snapshot_fingerprint:
-                snapshot_changed = True
-                break
-            observed: list[ArtifactManifest] = []
 
-            def observe(
-                workspace: Path,
-                observed: list[ArtifactManifest] = observed,
-                number: int = number,
-            ) -> None:
+        def perform(
+            label: str, variation: RunVariation | None
+        ) -> tuple[
+            ExecutionResult,
+            ArtifactManifest,
+            dict[str, str],
+            dict[str, JSONValue],
+            dict[str, list[str]],
+        ]:
+            """One run in its own workspace, with its artifacts observed before cleanup."""
+
+            captured: dict[str, Any] = {}
+
+            def observe(workspace: Path) -> None:
                 try:
                     manifest = collect_artifacts(workspace, normalized_artifact_paths)
                 except (ArtifactError, OSError) as error:
@@ -355,33 +403,57 @@ def run_experiment(
                     manifest = empty_artifact_manifest(
                         normalized_artifact_paths, error=bounded_redact(str(error), max_chars=1000)
                     )
-                observed.append(manifest)
-                text_artifacts.append(capture_text_artifacts(workspace, manifest))
-                archive_artifacts.append(capture_archive_artifacts(workspace, manifest))
+                captured["manifest"] = manifest
+                captured["text"] = capture_text_artifacts(workspace, manifest)
+                captured["archives"] = capture_archive_artifacts(workspace, manifest)
+                captured["strings"] = capture_binary_strings(workspace, manifest)
                 emit(
                     event_sink,
                     "artifacts",
-                    f"{plan.profile}-run-{number}",
+                    label,
                     f"Collected {len(manifest.files)} selected files",
                 )
 
+            run_options = dict(options)
+            if variation is not None:
+                run_options["variation"] = variation
             result = execute_plan(
                 plan,
                 approved=True,
                 allow_host_exec=allow_host_exec,
                 backend=backend,
-                run_id=f"{plan.profile}-run-{number}",
+                run_id=label,
                 workspace_source=snapshot_path,
                 workspace_observer=observe,
-                **options,
+                **run_options,
+            )
+            return (
+                result,
+                captured.get("manifest") or empty_artifact_manifest(normalized_artifact_paths),
+                captured.get("text") or {},
+                captured.get("archives") or {},
+                captured.get("strings") or {},
+            )
+
+        baseline_cpus = str(options.get("docker_cpus") or "1")
+        second_variation = (
+            variation_for(variation_factors, baseline_cpus) if variation_factors else None
+        )
+        first_variation = baseline_for(variation_factors)
+        for number in (1, 2):
+            # The snapshot is the reviewed source; verify it before every run so a
+            # change after review (or between the two runs) cannot go unnoticed.
+            if fingerprint_repository(snapshot_path) != snapshot_fingerprint:
+                snapshot_changed = True
+                break
+            result, manifest, text, archive, strings = perform(
+                f"{plan.profile}-run-{number}", second_variation if number == 2 else first_variation
             )
             results.append(result)
-            artifacts.append(
-                observed[0] if observed else empty_artifact_manifest(normalized_artifact_paths)
-            )
-            if not observed:
-                text_artifacts.append({})
-                archive_artifacts.append({})
+            artifacts.append(manifest)
+            text_artifacts.append(text)
+            archive_artifacts.append(archive)
+            string_artifacts.append(strings)
             cancellation = options.get("cancellation")
             if result.status is VerificationStatus.CANCELED or (
                 isinstance(cancellation, Event) and cancellation.is_set()
@@ -407,6 +479,8 @@ def run_experiment(
                 text_artifacts[1],
                 archive_artifacts[0],
                 archive_artifacts[1],
+                string_artifacts[0],
+                string_artifacts[1],
             )
             before = {item.path: item for item in artifact_items[0].files}
             after = {item.path: item for item in artifact_items[1].files}
@@ -418,6 +492,62 @@ def run_experiment(
             differences = comparison["differences"]
             assert isinstance(differences, list)
             comparison["differences_truncated"] = total > len(differences)
+        if variation_factors and second_variation is not None:
+            comparison["variation"] = {
+                "factors": list(variation_factors),
+                "run_1": cast("dict[str, JSONValue]", baseline_description(variation_factors)),
+                "run_2": cast("dict[str, JSONValue]", second_variation.describe()),
+                "not_varied": list(NOT_VARIED),
+            }
+        attribution: dict[str, Any] | None = None
+        if classification == ExperimentStatus.DRIFT_DETECTED:
+            if not variation_factors:
+                # Two identical configurations disagreed: the build changes on its own.
+                attribution = {"control": {"equal": False, "source": "run_2"}, "factors": {}}
+            elif attribute and artifact_items[0].digest is not None:
+                attribution = {"control": {}, "factors": {}, "extra_runs": 0}
+                extra = 0
+
+                def attribution_run(name: str, variation: RunVariation | None) -> dict[str, Any]:
+                    nonlocal extra
+                    if fingerprint_repository(snapshot_path) != snapshot_fingerprint:
+                        return {"equal": None, "reason": "source_changed"}
+                    extra += 1
+                    outcome, manifest, _, _, _ = perform(f"{plan.profile}-{name}", variation)
+                    if outcome.status is not VerificationStatus.PASS or not manifest.complete:
+                        return {"equal": None, "reason": f"run_{outcome.status.value}"}
+                    return {
+                        "equal": artifacts_match(artifact_items[0], manifest),
+                        "digest": manifest.digest,
+                    }
+
+                attribution["control"] = attribution_run("control", first_variation)
+                if attribution["control"].get("equal") is True:
+                    for factor in variation_factors:
+                        attribution["factors"][factor] = attribution_run(
+                            f"vary-{factor}",
+                            single_factor(factor, variation_factors, baseline_cpus),
+                        )
+                attribution["extra_runs"] = extra
+            if attribution is not None:
+                comparison["attribution"] = attribution
+        if classification == ExperimentStatus.DRIFT_DETECTED:
+            from ..causes import analyze_causes, ml_markers_in
+            from .profiles import get_profile
+
+            spec = get_profile(plan.profile)
+            comparison["causes"] = cast(
+                "JSONValue",
+                analyze_causes(
+                    cast("list[JSONValue]", comparison.get("differences", [])),
+                    ecosystem=plan.ecosystem,
+                    attribution=attribution,
+                    variation_factors=variation_factors,
+                    verification_network=plan.verification_network_required,
+                    ml_markers=ml_markers_in(_manifest_texts(snapshot_path)),
+                    hints=spec.nondeterminism_hints if spec is not None else (),
+                ),
+            )
         emit(event_sink, "comparison", "experiment", classification)
         return ExperimentResult(
             classification=classification,
@@ -430,9 +560,7 @@ def run_experiment(
             artifacts=artifact_items,
             comparison=comparison,
             limitations=limitations,
-            image_reference=str(
-                options.get("docker_image") or docker_image_for_profile(plan.profile)
-            )
+            image_reference=str(options.get("docker_image") or docker_image_for_plan(plan))
             if backend == "docker"
             else None,
         )

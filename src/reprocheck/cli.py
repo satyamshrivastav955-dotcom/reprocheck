@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import sys
 import threading
 from dataclasses import replace
@@ -25,7 +26,12 @@ from pathlib import Path
 from typing import Any, Final, NoReturn, Protocol, Sequence, cast
 
 from . import __version__
-from .application.contracts import FrozenPlan, execution_contract, freeze_plan
+from .application.contracts import (
+    FrozenPlan,
+    current_variation,
+    execution_contract,
+    freeze_plan,
+)
 from .application.events import EventSink
 from .application.scan import scan_repository
 from .application.storage import atomic_write, validate_output_paths
@@ -46,7 +52,6 @@ from .verification import (
     ExperimentStatus,
     ProfileError,
     VerificationPlan,
-    available_profiles,
     execute_plan,
     run_experiment,
     select_artifacts,
@@ -56,12 +61,28 @@ from .welcome import render_welcome
 
 VERSION: Final[str] = __version__
 DEFAULT_FAIL_ON: Final[Severity] = Severity.HIGH
-PROFILE_CHOICES: Final[tuple[str, ...]] = (
-    *available_profiles(),
-    "python",
-    "python-pip",
-    "node",
-)
+
+
+def _profile_choices() -> tuple[str, ...]:
+    from .verification.profiles import all_profiles
+
+    return tuple(sorted({name for spec in all_profiles() for name in (spec.name, *spec.aliases)}))
+
+
+PROFILE_CHOICES: Final[tuple[str, ...]] = _profile_choices()
+
+
+def _profile_help() -> str:
+    from .verification.profiles import all_profiles
+
+    return (
+        "verification profile: "
+        + ", ".join(spec.name for spec in all_profiles())
+        + " (omit to auto-detect from lockfiles; see `reprocheck profiles`)"
+    )
+
+
+PROFILE_HELP: Final[str] = _profile_help()
 
 _SEVERITY_ORDER: Final[dict[Severity, int]] = {
     Severity.INFO: 0,
@@ -146,10 +167,7 @@ def _argument_parser() -> argparse.ArgumentParser:
         "--profile",
         choices=PROFILE_CHOICES,
         metavar="PROFILE",
-        help=(
-            "verification profile: python-uv, python-pip-editable, or node-npm "
-            "(aliases: python, python-pip, node)"
-        ),
+        help=PROFILE_HELP,
     )
     verify.add_argument(
         "--backend",
@@ -194,10 +212,7 @@ def _argument_parser() -> argparse.ArgumentParser:
         "--profile",
         choices=PROFILE_CHOICES,
         metavar="PROFILE",
-        help=(
-            "verification profile: python-uv, python-pip-editable, or node-npm "
-            "(aliases: python, python-pip, node)"
-        ),
+        help=PROFILE_HELP,
     )
     experiment.add_argument(
         "--backend",
@@ -269,6 +284,40 @@ def _argument_parser() -> argparse.ArgumentParser:
     run.add_argument("--format", choices=("terminal", "json", "markdown"), default="terminal")
     run.add_argument("--output")
     run.add_argument("--fail-on", choices=tuple(s.value for s in Severity), default="high")
+    for varied_command in (experiment, plan, run):
+        varied_command.add_argument(
+            "--vary",
+            default="none",
+            metavar="FACTORS",
+            help=(
+                "vary the second run's environment (docker only): comma list of "
+                "tz, locale, hostname, path, cpus, mtime; or all / none (default)"
+            ),
+        )
+        varied_command.add_argument(
+            "--attribute",
+            action="store_true",
+            help="after a drift under --vary, run extra controls to name the responsible factor",
+        )
+    for resource_command in (verify, experiment, plan, run):
+        resource_command.add_argument(
+            "--docker-cpus", metavar="N", help="CPUs per container (default 1)"
+        )
+        resource_command.add_argument(
+            "--timeout",
+            type=float,
+            metavar="SECONDS",
+            help="time limit per planned command (default 600)",
+        )
+        resource_command.add_argument(
+            "--docker-memory", metavar="SIZE", help="memory per container, e.g. 4g (default 512m)"
+        )
+    for planned_command in (verify, experiment, plan, run):
+        planned_command.add_argument(
+            "--skip-tests",
+            action="store_true",
+            help="plan only dependency acquisition and the build, not the project's test suite",
+        )
     shell = subparsers.add_parser("shell", help="open the interactive terminal workspace")
     shell.add_argument("path", nargs="?", default=".")
     for target in (parser, scan, verify, experiment, plan, run, shell):
@@ -340,6 +389,33 @@ def _argument_parser() -> argparse.ArgumentParser:
     )
     doctor = subparsers.add_parser("doctor", help="show installed local and optional capabilities")
     doctor.add_argument("--format", choices=("terminal", "json"), default="terminal")
+    export = subparsers.add_parser(
+        "export",
+        help="convert an experiment receipt to result JSON, SARIF, SLSA provenance or CycloneDX",
+    )
+    export.add_argument("path", metavar="RECEIPT", help="receipt written by --receipt")
+    export.add_argument(
+        "--format",
+        choices=("result", "sarif", "slsa", "cyclonedx", "badge", "comment"),
+        default="result",
+        help=(
+            "result (default): compact verdict for CI and agents; badge: shields.io "
+            "endpoint JSON; comment: pull-request markdown"
+        ),
+    )
+    export.add_argument(
+        "--repository",
+        metavar="PATH",
+        help="source checkout; lets cyclonedx list locked dependencies from its lockfiles",
+    )
+    export.add_argument("--output", metavar="FILE")
+    pull = subparsers.add_parser(
+        "pull", help="docker pull the image the plan for PATH will run in (network access)"
+    )
+    pull.add_argument("path", nargs="?", default=".")
+    pull.add_argument("--profile", choices=PROFILE_CHOICES, metavar="PROFILE")
+    profiles = subparsers.add_parser("profiles", help="list the verification profiles")
+    profiles.add_argument("--format", choices=("terminal", "json"), default="terminal")
     return parser
 
 
@@ -439,10 +515,15 @@ def _validate_approval(contract: dict[str, JSONValue], digest: str | None) -> No
 
 
 def _docker_options(contract: dict[str, JSONValue]) -> dict[str, Any]:
+    options: dict[str, Any] = {}
+    limits = contract.get("docker_limits")
+    if isinstance(limits, dict):
+        options["docker_cpus"] = str(limits["cpus"])
+        options["docker_memory"] = str(limits["memory"])
     evidence = contract.get("image_evidence")
     if isinstance(evidence, dict):
-        return {"docker_image": evidence["id"], "docker_evidence": evidence}
-    return {}
+        options.update({"docker_image": evidence["id"], "docker_evidence": evidence})
+    return options
 
 
 def _preview_report(static: Report, contract: dict[str, JSONValue]) -> Report:
@@ -711,7 +792,9 @@ def experiment_repository(
     frozen.validate()
     from .verification.artifacts import normalize_artifact_paths
 
-    artifact_paths = normalize_artifact_paths(select_artifacts(profile, artifact_paths))
+    artifact_paths = normalize_artifact_paths(
+        select_artifacts(frozen.plan.profile, artifact_paths, frozen.workspace)
+    )
     from .verification.executor import sanitize_environment
 
     launch_environment = sanitize_environment()
@@ -752,6 +835,8 @@ def experiment_repository(
         workspace_source=frozen.workspace,
         source_fingerprint=frozen.source,
         event_sink=event_sink,
+        variation_factors=current_variation()[0],
+        attribute=current_variation()[1],
         executor_options={
             "cancellation": cancellation,
             "launch_environment": launch_environment,
@@ -829,7 +914,8 @@ def experiment_repository(
                 result.status.value == "canceled" for result in experiment.results
             ),
             "experiment_status": experiment.classification,
-            "experiment_mode": "python-two-run",
+            "experiment_mode": "two-run",
+            "experiment_ecosystem": experiment.plan.ecosystem.value,
             "experiment_backend": experiment.backend,
             "experiment_run_count": len(experiment.results),
             "experiment_source_fingerprint": experiment.source_fingerprint.to_dict(),
@@ -950,6 +1036,39 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.print_usage(sys.stderr)
         print(f"reprocheck: error: {error}", file=sys.stderr)
         return 2
+    from .application.contracts import set_include_tests
+
+    set_include_tests(not getattr(arguments, "skip_tests", False))
+    from .application.contracts import set_variation
+    from .verification.variation import VariationError, parse_factors
+
+    try:
+        factors = parse_factors(getattr(arguments, "vary", "none"))
+    except VariationError as error:
+        parser.print_usage(sys.stderr)
+        print(f"reprocheck: error: {error}", file=sys.stderr)
+        return 2
+    if factors and getattr(arguments, "backend", "docker") != "docker":
+        print("reprocheck: error: --vary requires --backend docker", file=sys.stderr)
+        return 2
+    set_variation(factors, getattr(arguments, "attribute", False))
+    from .application.contracts import set_resources
+
+    cpus = getattr(arguments, "docker_cpus", None)
+    memory = getattr(arguments, "docker_memory", None)
+    if (cpus is not None and not re.fullmatch(r"[0-9]+(\.[0-9]+)?", cpus)) or (
+        memory is not None and not re.fullmatch(r"[1-9][0-9]{0,5}[mMgG]", memory)
+    ):
+        print("reprocheck: error: --docker-cpus N and --docker-memory like 4g", file=sys.stderr)
+        return 2
+    set_resources(cpus, memory)
+    from .application.contracts import set_timeout
+
+    limit = getattr(arguments, "timeout", None)
+    if limit is not None and not 0 < limit <= 86400:
+        print("reprocheck: error: --timeout must be between 1 and 86400 seconds", file=sys.stderr)
+        return 2
+    set_timeout(limit)
 
     if arguments.command == "shell":
         interactive = (
@@ -986,7 +1105,18 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if arguments.command == "receipt":
         return _receipt_command(arguments)
-    if arguments.command not in {"scan", "verify", "experiment", "plan", "run", "diff", "doctor"}:
+    if arguments.command not in {
+        "scan",
+        "verify",
+        "experiment",
+        "plan",
+        "run",
+        "diff",
+        "doctor",
+        "profiles",
+        "export",
+        "pull",
+    }:
         parser.print_usage(sys.stderr)
         print("reprocheck: error: a command is required", file=sys.stderr)
         return 2
@@ -1036,13 +1166,94 @@ def main(argv: Sequence[str] | None = None) -> int:
                 arguments.output,
             )
             return 0 if value.get("classification") in {"matched", "reproducible"} else 1
+        if arguments.command == "pull":
+            import shutil
+            import subprocess
+
+            from .verification.executor import docker_image_for_plan
+
+            with freeze_plan(Path(arguments.path), arguments.profile) as frozen:
+                image = docker_image_for_plan(frozen.plan)
+            docker = shutil.which("docker")
+            if docker is None:
+                print("reprocheck: error: docker was not found on PATH", file=sys.stderr)
+                return 2
+            print(f"reprocheck: pulling {image} (profile {frozen.plan.profile})", file=sys.stderr)
+            return subprocess.run([docker, "pull", image], check=False).returncode  # noqa: S603
+        if arguments.command == "export":
+            from .exports import ExportError, export_receipt, export_text
+
+            receipt = load_receipt(Path(arguments.path))
+            validation = validate_receipt(receipt)
+            if not validation.valid:
+                print(
+                    "reprocheck: error: receipt failed integrity validation: "
+                    + "; ".join(validation.errors),
+                    file=sys.stderr,
+                )
+                return 2
+            try:
+                if arguments.format == "comment":
+                    _write_or_print(export_text(receipt, "comment"), arguments.output)
+                    return 0
+                document = export_receipt(
+                    receipt,
+                    arguments.format,
+                    Path(arguments.repository) if arguments.repository else None,
+                )
+            except ExportError as error:
+                print(f"reprocheck: error: {error}", file=sys.stderr)
+                return 2
+            _write_or_print(dumps_json(document, indent=2) + chr(10), arguments.output)
+            return 0
+        if arguments.command == "profiles":
+            from .verification.profiles import all_profiles
+
+            listing: list[JSONValue] = [
+                {
+                    "name": spec.name,
+                    "aliases": list(spec.aliases),
+                    "ecosystem": spec.ecosystem.value,
+                    "summary": spec.summary,
+                    "image": spec.image,
+                    "selected_automatically": spec.auto_detect is not None,
+                    "nondeterminism_hints": list(spec.nondeterminism_hints),
+                }
+                for spec in all_profiles()
+            ]
+            if arguments.format == "json":
+                print(dumps_json({"profiles": listing}, indent=2))
+            else:
+                width = max(len(spec.name) for spec in all_profiles())
+                print("ReproCheck verification profiles")
+                for spec in all_profiles():
+                    mark = "auto" if spec.auto_detect is not None else "explicit"
+                    print(f"  {spec.name.ljust(width)}  {mark:<8}  {spec.summary}")
+                print()
+                print(
+                    "  auto = chosen from lockfiles when unambiguous; explicit = needs --profile."
+                )
+            return 0
         if arguments.command == "doctor":
             import platform
             import shutil
 
             capabilities = {
                 name: bool(shutil.which(name))
-                for name in ("uv", "python", "npm", "docker", "diffoscope", "reprotest")
+                for name in (
+                    "docker",
+                    "uv",
+                    "python",
+                    "node",
+                    "npm",
+                    "cargo",
+                    "go",
+                    "mvn",
+                    "gradle",
+                    "make",
+                    "diffoscope",
+                    "reprotest",
+                )
             }
             value = {
                 "tool_version": VERSION,
@@ -1070,7 +1281,9 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         raw_selection = tuple(getattr(arguments, "artifact", ()))
         if arguments.command == "experiment" or getattr(arguments, "mode", "") == "experiment":
-            raw_selection = select_artifacts(getattr(arguments, "profile", None), raw_selection)
+            raw_selection = select_artifacts(
+                getattr(arguments, "profile", None), raw_selection, Path(arguments.path)
+            )
         selections = normalize_artifact_paths(raw_selection)
         validate_output_paths(
             Path(arguments.path),
@@ -1083,7 +1296,9 @@ def main(argv: Sequence[str] | None = None) -> int:
 
             with freeze_plan(Path(arguments.path), arguments.profile) as frozen:
                 artifacts = normalize_artifact_paths(
-                    select_artifacts(arguments.profile, tuple(arguments.artifact))
+                    select_artifacts(
+                        arguments.profile, tuple(arguments.artifact), Path(arguments.path)
+                    )
                     if arguments.mode == "experiment"
                     else tuple(arguments.artifact)
                 )

@@ -1,3 +1,4 @@
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -77,3 +78,61 @@ class ArtifactManifestTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class GlobArtifactTests(unittest.TestCase):
+    def make(self, root: Path) -> None:
+        (root / "target").mkdir()
+        (root / "target" / "a.jar").write_bytes(b"a")
+        (root / "target" / "b.jar").write_bytes(b"b")
+        (root / "target" / "notes.txt").write_bytes(b"n")
+        (root / "mod" / "target").mkdir(parents=True)
+        (root / "mod" / "target" / "c.jar").write_bytes(b"c")
+        (root / ".reprocheck-cache" / "target").mkdir(parents=True)
+        (root / ".reprocheck-cache" / "target" / "cache.jar").write_bytes(b"x")
+
+    def test_single_segment_glob_matches_only_that_directory(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.make(root)
+            manifest = collect_artifacts(root, ("target/*.jar",))
+            self.assertEqual(
+                [item.path for item in manifest.files], ["target/a.jar", "target/b.jar"]
+            )
+            self.assertTrue(manifest.complete)
+            self.assertEqual(manifest.requested_paths, ("target/*.jar",))
+
+    def test_double_star_spans_directories_and_skips_tool_caches(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.make(root)
+            manifest = collect_artifacts(root, ("**/target/*.jar",))
+            self.assertEqual(
+                [item.path for item in manifest.files],
+                ["mod/target/c.jar", "target/a.jar", "target/b.jar"],
+            )
+
+    def test_unmatched_glob_is_missing_not_silently_empty(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            manifest = collect_artifacts(Path(directory), ("target/*.jar",))
+            self.assertFalse(manifest.complete)
+            self.assertEqual(manifest.missing, ("target/*.jar",))
+
+    def test_glob_digest_is_stable_across_workspaces(self) -> None:
+        digests = []
+        for _ in range(2):
+            with tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                self.make(root)
+                digests.append(collect_artifacts(root, ("**/target/*.jar",)).digest)
+        self.assertEqual(digests[0], digests[1])
+
+    @unittest.skipIf(os.name == "nt", "symlink creation needs privileges on Windows")
+    def test_glob_matching_a_symlink_is_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "target").mkdir()
+            (root / "outside.jar").write_bytes(b"x")
+            (root / "target" / "link.jar").symlink_to(root / "outside.jar")
+            with self.assertRaises(ArtifactError):
+                collect_artifacts(root, ("target/*.jar",))

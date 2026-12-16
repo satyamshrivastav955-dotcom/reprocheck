@@ -13,7 +13,7 @@ import subprocess
 import sysconfig
 import threading
 import time
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from enum import Enum
 from pathlib import Path, PurePosixPath
@@ -31,6 +31,7 @@ from ..models import (
 )
 from .planner import PlannedCommand, PlanPhase, VerificationPlan
 from .redaction import bounded_redact
+from .variation import BASE_MOUNT, RunVariation, relocate, set_tree_mtime
 from .workspace import WorkspaceError, materialize_workspace
 
 DEFAULT_MAX_OUTPUT_BYTES = 64 * 1024
@@ -79,9 +80,29 @@ _CONTAINER_HOST_ENV_NAMES = frozenset(
 
 
 def docker_image_for_profile(profile: str) -> str:
-    """Return the default image tag for a supported verification profile."""
+    """Return the default image tag for a registered verification profile."""
 
-    return NODE_DOCKER_IMAGE if profile == "node-npm" else PYTHON_DOCKER_IMAGE
+    from .profiles import get_profile
+
+    spec = get_profile(profile)
+    return spec.image if spec is not None else PYTHON_DOCKER_IMAGE
+
+
+def docker_image_for_plan(plan: VerificationPlan) -> str:
+    """The plan's own image when it declares one, else its profile's default."""
+
+    return plan.image or docker_image_for_profile(plan.profile)
+
+
+def docker_memory_for_plan(plan: VerificationPlan, configured: str) -> str:
+    """Raise the default memory limit for profiles that need more; never lower a choice."""
+
+    if configured != DEFAULT_DOCKER_MEMORY:
+        return configured
+    from .profiles import get_profile
+
+    spec = get_profile(plan.profile)
+    return plan.docker_memory or (spec.docker_memory if spec is not None else None) or configured
 
 
 class VerificationStatus(str, Enum):
@@ -108,22 +129,24 @@ def _is_allowed_name(name: str, allowlist: frozenset[str]) -> bool:
 
 
 def _container_environment(
-    environment: Mapping[str, str], *, profile: str | None = None
+    environment: Mapping[str, str],
+    *,
+    profile: str | None = None,
+    mount: str = BASE_MOUNT,
 ) -> dict[str, str]:
     """Filter host platform variables, then apply trusted Docker profile controls."""
 
     container_environment = {
         name: value for name, value in environment.items() if name not in _CONTAINER_HOST_ENV_NAMES
     }
-    if profile == "python-pip-editable":
-        # Each phase gets a fresh container; only the per-run workspace persists.
+    from .profiles import get_profile
+
+    spec = get_profile(profile)
+    if spec is not None and spec.docker_env:
+        # Each phase gets a fresh container; only the per-run workspace persists, so
+        # profiles keep their tool caches under it.
         container_environment.update(
-            {
-                "PYTHONUSERBASE": "/workspace/.reprocheck-python",
-                "PIP_USER": "1",
-                "PATH": "/workspace/.reprocheck-python/bin:/usr/local/bin:/usr/local/sbin:"
-                "/usr/sbin:/usr/bin:/sbin:/bin",
-            }
+            {name: relocate(value, mount) for name, value in spec.docker_env.items()}
         )
     return container_environment
 
@@ -512,20 +535,10 @@ def _executed_check_id(plan: VerificationPlan, planned: PlannedCommand) -> str |
     verify documentation parity, dependency locking, CI setup, or portability.
     """
 
-    if planned.phase is not PlanPhase.VERIFICATION:
-        return None
-    argv = planned.argv
-    if plan.profile == "python-uv" and argv[:2] == ("uv", "run"):
-        argv = argv[2:]
-        if argv[:1] == ("--no-sync",):
-            argv = argv[1:]
-    elif plan.profile not in {"python-pip-editable", "node-npm"}:
-        return None
-    if argv[:3] in {("python", "-m", "pytest"), ("python", "-m", "unittest")}:
-        return "RC-CMD-001"
-    if plan.profile == "node-npm" and argv in {("npm", "test"), ("npm", "run", "build")}:
-        return "RC-CMD-001"
-    return None
+    from .profiles import get_profile
+
+    spec = get_profile(plan.profile)
+    return spec.check_id(plan, planned) if spec is not None else None
 
 
 @dataclass(frozen=True)
@@ -538,6 +551,7 @@ class ExecutionResult:
     evidence: tuple[Evidence, ...]
     environment: EnvironmentFingerprint
     limitations: tuple[str, ...] = ()
+    variation: Mapping[str, str] = field(default_factory=dict)
 
     @property
     def commands(self) -> tuple[CommandExecution, ...]:
@@ -566,6 +580,7 @@ class SubprocessExecutor:
         cancellation: threading.Event | None = None,
         launch_environment: Mapping[str, str] | None = None,
         docker_evidence: Mapping[str, str] | None = None,
+        variation: RunVariation | None = None,
     ) -> None:
         if backend not in {"host", "docker"}:
             raise ValueError("backend must be 'host' or 'docker'")
@@ -576,6 +591,9 @@ class SubprocessExecutor:
         self.docker_executable = docker_executable
         self.docker_image = docker_image
         self.docker_evidence = docker_evidence
+        if variation is not None and variation.factors and backend != "docker":
+            raise ValueError("environment variation requires the docker backend")
+        self.variation = variation
         self.docker_cpus = docker_cpus
         self.docker_memory = docker_memory
         self.docker_pids_limit = docker_pids_limit
@@ -589,6 +607,10 @@ class SubprocessExecutor:
         self.launch_environment = sanitize_environment(
             source=launch_environment, allowlist=environment_allowlist
         )
+
+    @property
+    def mount(self) -> str:
+        return self.variation.workspace_mount if self.variation else BASE_MOUNT
 
     @property
     def docker_available(self) -> bool:
@@ -621,6 +643,8 @@ class SubprocessExecutor:
         environment: Mapping[str, str],
         image: str,
         cidfile: Path | None = None,
+        memory: str | None = None,
+        mount: str = BASE_MOUNT,
     ) -> tuple[str, ...]:
         network = "bridge" if planned.network_required else "none"
         env_args: list[str] = []
@@ -636,18 +660,23 @@ class SubprocessExecutor:
             network,
             "--cap-drop=ALL",
             "--security-opt=no-new-privileges",
+            *(
+                ("--hostname", self.variation.hostname)
+                if self.variation and self.variation.hostname
+                else ()
+            ),
             "--cpus",
-            self.docker_cpus,
+            (self.variation.cpus if self.variation and self.variation.cpus else self.docker_cpus),
             "--memory",
-            self.docker_memory,
+            memory or self.docker_memory,
             "--pids-limit",
             self.docker_pids_limit,
             "--tmpfs",
             "/tmp:rw,noexec,nosuid,size=64m",
             "--mount",
-            f"type=bind,{_mount_field('src=' + str(workspace))},dst=/workspace",
+            f"type=bind,{_mount_field('src=' + str(workspace))},dst={mount}",
             "--workdir",
-            "/workspace"
+            mount
             + ("/" + (planned.command.cwd or "") if planned.command.cwd not in {None, "."} else ""),
             *env_args,
             image,
@@ -761,7 +790,7 @@ class SubprocessExecutor:
             environment,
             tool_versions={
                 **environment.tool_versions,
-                "image_reference": self.docker_image or docker_image_for_profile(plan.profile)
+                "image_reference": self.docker_image or docker_image_for_plan(plan)
                 if self.backend == "docker"
                 else "not_applicable",
                 "executor_settings_digest": hashlib.sha256(
@@ -771,7 +800,7 @@ class SubprocessExecutor:
                             if self.backend == "docker"
                             else None,
                             "docker_cpus": self.docker_cpus,
-                            "docker_memory": self.docker_memory,
+                            "docker_memory": docker_memory_for_plan(plan, self.docker_memory),
                             "docker_pids_limit": self.docker_pids_limit,
                             "max_output_bytes": self.max_output_bytes,
                             "default_timeout_seconds": self.default_timeout_seconds,
@@ -845,12 +874,11 @@ class SubprocessExecutor:
             limitations.add(
                 "Docker execution is backend-isolated, but sandbox completeness is not claimed."
             )
-            if plan.profile == "python-pip-editable":
-                limitations.add(
-                    "Host platform environment variables, including PATH, were not forwarded into "
-                    "the container; python-pip-editable uses a profile-controlled workspace Python "
-                    "user-base and PATH. Persistence depends on image Python user-site support."
-                )
+            from .profiles import get_profile
+
+            profile_spec = get_profile(plan.profile)
+            if profile_spec is not None and profile_spec.docker_limitations:
+                limitations.update(profile_spec.docker_limitations)
             else:
                 limitations.add(
                     "Host platform environment variables, including PATH, were not forwarded into "
@@ -883,6 +911,8 @@ class SubprocessExecutor:
                     raise WorkspaceError(
                         "Inputs changed while materializing the independent workspace."
                     )
+                if self.variation is not None and self.variation.mtime is not None:
+                    set_tree_mtime(workspace, self.variation.mtime)
                 emit(self.event_sink, "workspace", effective_run_id, "Independent workspace ready")
                 for index, planned in enumerate(plan.commands):
                     if self.cancellation is not None and self.cancellation.is_set():
@@ -892,10 +922,14 @@ class SubprocessExecutor:
                     command_environment, env_limitations = self._environment(command)
                     limitations.update(env_limitations)
                     container_environment = (
-                        _container_environment(command_environment, profile=plan.profile)
+                        _container_environment(
+                            command_environment, profile=plan.profile, mount=self.mount
+                        )
                         if self.backend == "docker"
                         else command_environment
                     )
+                    if self.variation is not None and self.backend == "docker":
+                        container_environment = {**container_environment, **self.variation.env}
                     safe_command = CommandSpec(
                         executable=command.executable,
                         args=command.args,
@@ -909,13 +943,15 @@ class SubprocessExecutor:
                         argv = planned.argv
                         cidfile = workspace.parent / f"{workspace.name}-command-{index}.cid"
                         if self.backend == "docker":
-                            image = self.docker_image or (docker_image_for_profile(plan.profile))
+                            image = self.docker_image or docker_image_for_plan(plan)
                             argv = self._docker_argv(
                                 planned,
                                 workspace=workspace,
                                 environment=container_environment,
                                 image=image,
                                 cidfile=cidfile,
+                                memory=docker_memory_for_plan(plan, self.docker_memory),
+                                mount=self.mount,
                             )
                             cwd = workspace
                         timeout = command.timeout_seconds or self.default_timeout_seconds
@@ -1117,6 +1153,7 @@ class SubprocessExecutor:
             evidence=tuple(evidence),
             environment=environment,
             limitations=tuple(sorted(limitations)),
+            variation=self.variation.describe() if self.variation else {},
         )
 
 
@@ -1189,5 +1226,7 @@ __all__ = [
     "execute_plan",
     "execute_verification",
     "sanitize_environment",
+    "docker_image_for_plan",
     "docker_image_for_profile",
+    "docker_memory_for_plan",
 ]

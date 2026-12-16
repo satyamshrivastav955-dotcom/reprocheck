@@ -6,6 +6,7 @@ import os
 import shutil
 import stat
 from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from hashlib import sha256
 from pathlib import Path
@@ -17,6 +18,53 @@ from ..fingerprint import fingerprint_repository
 from ..models import ContentFingerprint, JSONValue, dumps_json
 from ..verification.planner import VerificationPlan, plan_verification
 from ..verification.workspace import materialize_workspace
+
+_INCLUDE_TESTS: ContextVar[bool] = ContextVar("reprocheck_include_tests", default=True)
+
+
+_VARIATION: ContextVar[tuple[tuple[str, ...], bool]] = ContextVar(
+    "reprocheck_variation", default=((), False)
+)
+
+
+def set_variation(factors: tuple[str, ...], attribute: bool) -> None:
+    """Choose environment variation for the second run (--vary) and attribution runs."""
+
+    _VARIATION.set((factors, attribute and bool(factors)))
+
+
+def current_variation() -> tuple[tuple[str, ...], bool]:
+    return _VARIATION.get()
+
+
+_RESOURCES: ContextVar[tuple[str | None, str | None]] = ContextVar(
+    "reprocheck_resources", default=(None, None)
+)
+
+
+def set_resources(cpus: str | None, memory: str | None) -> None:
+    """Override the Docker CPU and memory limits (--docker-cpus / --docker-memory)."""
+
+    _RESOURCES.set((cpus, memory))
+
+
+def current_resources() -> tuple[str | None, str | None]:
+    return _RESOURCES.get()
+
+
+_TIMEOUT: ContextVar[float | None] = ContextVar("reprocheck_timeout", default=None)
+
+
+def set_timeout(seconds: float | None) -> None:
+    """Per-command timeout for frozen plans (--timeout); None keeps the 600 s default."""
+
+    _TIMEOUT.set(seconds)
+
+
+def set_include_tests(value: bool) -> None:
+    """Choose whether frozen plans include the project's own test suite (--skip-tests)."""
+
+    _INCLUDE_TESTS.set(value)
 
 
 def plan_payload(plan: VerificationPlan) -> dict[str, JSONValue]:
@@ -45,6 +93,8 @@ def plan_payload(plan: VerificationPlan) -> dict[str, JSONValue]:
             for item in plan.commands
         ],
         "limitations": list(plan.limitations),
+        "image": plan.image,
+        "docker_memory": plan.docker_memory,
     }
 
 
@@ -79,7 +129,8 @@ def execution_contract(
         DEFAULT_HOST_CPU_SECONDS,
         DEFAULT_MAX_OUTPUT_BYTES,
         DEFAULT_TIMEOUT_SECONDS,
-        docker_image_for_profile,
+        docker_image_for_plan,
+        docker_memory_for_plan,
         sanitize_environment,
     )
 
@@ -87,9 +138,7 @@ def execution_contract(
     from ..verification.docker_identity import inspect_image
 
     image_evidence = (
-        inspect_image(docker_image_for_profile(frozen.plan.profile))
-        if backend == "docker"
-        else None
+        inspect_image(docker_image_for_plan(frozen.plan)) if backend == "docker" else None
     )
     payload: dict[str, JSONValue] = {
         "schema_version": "execution-contract-v2",
@@ -106,12 +155,12 @@ def execution_contract(
         "mode": mode,
         "runs": 2 if mode == "experiment" else 1,
         "artifacts": list(artifacts),
-        "image_reference": docker_image_for_profile(frozen.plan.profile)
-        if backend == "docker"
-        else None,
+        "image_reference": docker_image_for_plan(frozen.plan) if backend == "docker" else None,
         "image_digest_resolved": image_evidence is not None,
         "image_evidence": image_evidence,
         "artifact_policy": "artifacts-v2" if mode == "experiment" else None,
+        "variation": list(current_variation()[0]) if mode == "experiment" else [],
+        "attribute": current_variation()[1] if mode == "experiment" else False,
         "docker_pull_policy": "never; install image explicitly before review",
         "environment_policy": "allowlisted host values; Docker removes host platform paths",
         "launch_environment_digest": sha256(dumps_json(environment).encode()).hexdigest(),
@@ -121,8 +170,10 @@ def execution_contract(
         "default_timeout_seconds": int(DEFAULT_TIMEOUT_SECONDS),
         "maximum_output_bytes_per_stream": DEFAULT_MAX_OUTPUT_BYTES,
         "docker_limits": {
-            "cpus": DEFAULT_DOCKER_CPUS,
-            "memory": DEFAULT_DOCKER_MEMORY,
+            "cpus": current_resources()[0] or DEFAULT_DOCKER_CPUS,
+            "memory": docker_memory_for_plan(
+                frozen.plan, current_resources()[1] or DEFAULT_DOCKER_MEMORY
+            ),
             "pids": DEFAULT_DOCKER_PIDS_LIMIT,
         }
         if backend == "docker"
@@ -202,7 +253,15 @@ def freeze_plan(repository: Path, profile: str | None = None) -> Iterator[Frozen
             raise ValueError("Source changed while capturing the experiment snapshot.")
         if source_metadata_digest(snapshot) != metadata:
             raise ValueError("Source permissions changed while capturing the snapshot.")
-        plan = plan_verification(snapshot, profile=profile)
+        include = _INCLUDE_TESTS.get()
+        timeout = _TIMEOUT.get()
+        plan = plan_verification(
+            snapshot,
+            profile=profile,
+            include_tests=include,
+            include_test=include,
+            timeout_seconds=timeout if timeout is not None else 600.0,
+        )
         plan = replace(
             plan,
             commands=tuple(

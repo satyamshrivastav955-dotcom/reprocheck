@@ -59,6 +59,9 @@ class VerificationPlan:
     commands: tuple[PlannedCommand, ...]
     acquisition: AcquisitionPolicy
     limitations: tuple[str, ...] = ()
+    # Optional per-plan overrides; ``None`` defers to the profile's registered defaults.
+    image: str | None = None
+    docker_memory: str | None = None
 
     @property
     def acquisition_network_required(self) -> bool:
@@ -77,34 +80,46 @@ PYTHON_UV_PROFILE: Final[str] = "python-uv"
 PYTHON_PIP_PROFILE: Final[str] = "python-pip-editable"
 NODE_NPM_PROFILE: Final[str] = "node-npm"
 PYTHON_BUILD_PROFILE: Final[str] = "python-build"
-_PROFILE_ALIASES: Final[dict[str, str]] = {
-    "python": PYTHON_UV_PROFILE,
-    "python-uv": PYTHON_UV_PROFILE,
-    "python-pip": PYTHON_PIP_PROFILE,
-    "python-pip-editable": PYTHON_PIP_PROFILE,
-    "node": NODE_NPM_PROFILE,
-    "node-npm": NODE_NPM_PROFILE,
-    "python-build": PYTHON_BUILD_PROFILE,
-}
 
 
 def available_profiles() -> tuple[str, ...]:
-    """Return profiles whose command vocabulary is explicitly supported."""
+    """Return every registered profile name."""
 
-    return (PYTHON_UV_PROFILE, PYTHON_PIP_PROFILE, NODE_NPM_PROFILE, PYTHON_BUILD_PROFILE)
+    from .profiles import all_profiles
 
-
-def default_artifacts(profile: str | None) -> tuple[str, ...]:
-    """Artifacts compared by default for a profile whose outputs are known."""
-
-    resolved = _PROFILE_ALIASES.get(profile.lower()) if profile is not None else None
-    return ("dist",) if resolved == PYTHON_BUILD_PROFILE else ()
+    return tuple(spec.name for spec in all_profiles())
 
 
-def select_artifacts(profile: str | None, artifacts: tuple[str, ...]) -> tuple[str, ...]:
+def default_artifacts(profile: str | None, repository: Path | None = None) -> tuple[str, ...]:
+    """Artifacts compared by default for a profile whose outputs are known.
+
+    Some profiles derive the answer from static project metadata, so the repository
+    is optional: without it only fixed defaults are returned.
+    """
+
+    from .profiles import all_profiles, get_profile
+
+    spec = get_profile(profile)
+    if spec is None and profile is None and repository is not None:
+        # Without --profile, the unambiguous lockfile-detected profile supplies defaults.
+        try:
+            matches = [
+                candidate
+                for candidate in all_profiles()
+                if candidate.auto_detect is not None and candidate.auto_detect(repository)
+            ]
+        except (OSError, ProfileError):
+            matches = []
+        spec = matches[0] if len(matches) == 1 else None
+    return spec.default_artifacts(repository) if spec is not None else ()
+
+
+def select_artifacts(
+    profile: str | None, artifacts: tuple[str, ...], repository: Path | None = None
+) -> tuple[str, ...]:
     """Use the caller's artifacts, or the profile's default when none were given."""
 
-    return tuple(artifacts) or default_artifacts(profile)
+    return tuple(artifacts) or default_artifacts(profile, repository)
 
 
 def _regular_file(root: Path, relative: str) -> Path | None:
@@ -647,36 +662,102 @@ def _python_build_plan(root: Path, *, timeout: float | None) -> VerificationPlan
     )
 
 
+@dataclass(frozen=True)
+class _NodeManager:
+    profile: str
+    lockfile: str
+    launcher: tuple[str, ...]
+    install: tuple[str, ...]
+    test: tuple[str, ...]
+    build: tuple[str, ...]
+    purpose: str
+
+
+_NODE_MANAGERS: Final[dict[str, _NodeManager]] = {
+    "npm": _NodeManager(
+        NODE_NPM_PROFILE,
+        "package-lock.json",
+        ("npm",),
+        ("ci",),
+        ("test",),
+        ("run", "build"),
+        "Install the locked Node dependency tree",
+    ),
+    "pnpm": _NodeManager(
+        "node-pnpm",
+        "pnpm-lock.yaml",
+        ("corepack", "pnpm"),
+        ("install", "--frozen-lockfile"),
+        ("test",),
+        ("run", "build"),
+        "Install the locked pnpm dependency tree",
+    ),
+    "yarn": _NodeManager(
+        "node-yarn",
+        "yarn.lock",
+        ("corepack", "yarn"),
+        ("install", "--frozen-lockfile"),
+        ("test",),
+        ("run", "build"),
+        "Install the locked yarn dependency tree",
+    ),
+}
+
+
+def _node_command(manager: _NodeManager, args: tuple[str, ...]) -> tuple[str, tuple[str, ...]]:
+    return manager.launcher[0], (*manager.launcher[1:], *args)
+
+
 def _node_plan(
     root: Path,
     *,
     include_build: bool,
     include_test: bool,
     timeout: float | None,
+    manager_name: str = "npm",
 ) -> VerificationPlan:
-    if _regular_file(root, "package-lock.json") is None:
+    manager = _NODE_MANAGERS[manager_name]
+    if _regular_file(root, manager.lockfile) is None:
         raise ProfileError(
-            "node-npm requires package-lock.json; npm install is not an approved profile command"
+            f"{manager.profile} requires {manager.lockfile}; "
+            "an unlocked install is not an approved profile command"
         )
     package = _read_package_json(root)
     scripts_value = package.get("scripts", {})
     scripts = scripts_value if isinstance(scripts_value, dict) else {}
+    install_args = manager.install
+    limitations: list[str] = []
+    if manager_name == "yarn":
+        lock_text = _bounded_text(root, "yarn.lock")
+        if "__metadata:" in lock_text:
+            install_args = ("install", "--immutable")
+        if not isinstance(package.get("packageManager"), str):
+            limitations.append(
+                "package.json has no packageManager field; corepack chooses the yarn "
+                "release, so the resolved version is not pinned by the repository."
+            )
+    if manager_name == "pnpm" and not isinstance(package.get("packageManager"), str):
+        limitations.append(
+            "package.json has no packageManager field; corepack chooses the pnpm "
+            "release, so the resolved version is not pinned by the repository."
+        )
+    executable, args = _node_command(manager, install_args)
     commands = [
         _command(
-            "npm",
-            ("ci",),
+            executable,
+            args,
             phase=PlanPhase.ACQUISITION,
             network_required=True,
-            purpose="Install the locked Node dependency tree",
+            purpose=manager.purpose,
             timeout_seconds=timeout,
         )
     ]
-    limitations: list[str] = []
     if include_test and isinstance(scripts.get("test"), str):
+        executable, args = _node_command(manager, manager.test)
         commands.append(
             _command(
-                "npm",
-                ("test",),
+                executable,
+                args,
                 phase=PlanPhase.VERIFICATION,
                 network_required=False,
                 purpose="Run the package.json test script",
@@ -684,12 +765,13 @@ def _node_plan(
             )
         )
     elif include_test:
-        limitations.append("package.json has no test script; no npm test command was planned.")
+        limitations.append("package.json has no test script; no test command was planned.")
     if include_build and isinstance(scripts.get("build"), str):
+        executable, args = _node_command(manager, manager.build)
         commands.append(
             _command(
-                "npm",
-                ("run", "build"),
+                executable,
+                args,
                 phase=PlanPhase.VERIFICATION,
                 network_required=False,
                 purpose="Run the package.json build script",
@@ -697,16 +779,27 @@ def _node_plan(
             )
         )
     elif include_build:
-        limitations.append("package.json has no build script; no npm build command was planned.")
+        limitations.append("package.json has no build script; no build command was planned.")
 
     return VerificationPlan(
         repository=root,
-        profile=NODE_NPM_PROFILE,
+        profile=manager.profile,
         ecosystem=Ecosystem.NODE,
         commands=tuple(commands),
         acquisition=AcquisitionPolicy(),
         limitations=tuple(limitations),
     )
+
+
+def _bounded_text(root: Path, relative: str, limit: int = 8 * 1024 * 1024) -> str:
+    path = _regular_file(root, relative)
+    if path is None:
+        return ""
+    try:
+        with path.open("rb") as stream:
+            return stream.read(limit).decode("utf-8", errors="replace")
+    except OSError as error:
+        raise ProfileError(f"cannot read {relative} safely: {error}") from error
 
 
 def plan_verification(
@@ -720,49 +813,38 @@ def plan_verification(
 ) -> VerificationPlan:
     """Create a recognized plan without executing any repository command.
 
-    The default Python choice is uv only when a lockfile is present.  The
-    editable pip profile can be selected by name, but is never selected as an
-    implicit fallback. With tests present, pip requires statically declared
-    test dependencies and a recognized pytest or unittest runner; PEP 735 test
-    groups are rejected rather than confused with distribution extras. Node
-    planning accepts only ``npm ci`` and scripts exposed by ``package.json``.
+    The profile registry decides which profile fits.  A profile is selected
+    implicitly only when a lockfile-level marker makes it unambiguous; two matching
+    profiles are an error, never a guess.  Explicit-only profiles (for example
+    ``python-pip-editable`` and ``generic``) are never selected implicitly.
     """
 
+    from .profiles import PlanOptions, all_profiles, get_profile
+
     root = resolve_repository_root(repository)
-    summary = discover_repository(root)
-    detected = set(summary.ecosystems)
-    selected = _PROFILE_ALIASES.get(profile.lower()) if profile is not None else None
-    if profile is not None and selected is None:
+    spec = get_profile(profile) if profile is not None else None
+    if profile is not None and spec is None:
         raise ProfileError(f"unknown verification profile: {profile!r}")
 
-    if selected is None:
-        python_root = (
-            _python_file(root, "uv.lock") is not None
-            and _python_file(root, "pyproject.toml") is not None
-        )
-        node_root = (
-            _regular_file(root, "package-lock.json") is not None
-            and _regular_file(root, "package.json") is not None
-        )
-        if python_root and node_root:
+    if spec is None:
+        matches = [
+            candidate
+            for candidate in all_profiles()
+            if candidate.auto_detect is not None and candidate.auto_detect(root)
+        ]
+        if len(matches) > 1:
             raise ProfileError(
-                "ambiguous root profiles; select --profile python-uv or node-npm explicitly"
+                "ambiguous root profiles; select --profile explicitly: "
+                + ", ".join(sorted(candidate.name for candidate in matches))
             )
-        if (
-            Ecosystem.PYTHON in detected
-            and _python_file(root, "uv.lock") is not None
-            and _python_file(root, "pyproject.toml") is not None
-        ):
-            selected = PYTHON_UV_PROFILE
-        elif Ecosystem.NODE in detected and _regular_file(root, "package-lock.json") is not None:
-            selected = NODE_NPM_PROFILE
-        else:
+        if not matches:
+            summary = discover_repository(root)
+            markers = {marker for candidate in all_profiles() for marker in candidate.root_markers}
             nested = sorted(
                 {
                     str(PurePosixPath(item.path).parent)
                     for item in summary.files
-                    if PurePosixPath(item.path).name
-                    in {"package.json", "pyproject.toml", "setup.py"}
+                    if PurePosixPath(item.path).name in markers
                     and "/" in item.path
                     and not item.is_symlink
                 }
@@ -773,24 +855,18 @@ def plan_verification(
                     + ", ".join(nested[:10])
                 )
             raise ProfileError(
-                "no recognized safe profile; select python-pip-editable explicitly for editable pip"
+                "no recognized safe profile; select one explicitly with --profile "
+                "(available: " + ", ".join(sorted(c.name for c in all_profiles())) + ")"
             )
+        spec = matches[0]
 
-    if selected == PYTHON_BUILD_PROFILE:
-        return _python_build_plan(root, timeout=timeout_seconds)
-    if selected in {PYTHON_UV_PROFILE, PYTHON_PIP_PROFILE}:
-        return _python_plan(
-            root,
-            selected,
-            include_tests=include_tests,
-            timeout=timeout_seconds,
-        )
-    return _node_plan(
-        root,
-        include_build=include_build,
+    options = PlanOptions(
+        include_tests=include_tests,
         include_test=include_test,
+        include_build=include_build,
         timeout=timeout_seconds,
     )
+    return spec.plan(root, options)
 
 
 def create_verification_plan(
@@ -808,6 +884,7 @@ build_plan = plan_verification
 __all__ = [
     "AcquisitionPolicy",
     "NODE_NPM_PROFILE",
+    "PYTHON_BUILD_PROFILE",
     "PYTHON_PIP_PROFILE",
     "PYTHON_UV_PROFILE",
     "PlanPhase",

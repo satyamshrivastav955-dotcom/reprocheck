@@ -1,0 +1,157 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/satyamshrivastav955-dotcom/reprocheck/schemas/result-v1.json",
+  "title": "ReproCheck result v1",
+  "description": "A compact, versioned verdict for CI systems and coding agents, projected from a validated experiment receipt. The receipt remains the authoritative record.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "tool",
+    "verdict",
+    "classification",
+    "profile",
+    "ecosystem",
+    "backend",
+    "source",
+    "runs",
+    "artifacts",
+    "differences",
+    "causes",
+    "limitations",
+    "receipt",
+    "next_steps",
+    "safe_to_claim_reproducible"
+  ],
+  "properties": {
+    "schema_version": { "const": "reprocheck-result-v1" },
+    "tool": {
+      "type": "object",
+      "required": ["name", "version", "uri"],
+      "properties": {
+        "name": { "type": "string" },
+        "version": { "type": "string" },
+        "uri": { "type": "string" }
+      }
+    },
+    "verdict": {
+      "enum": ["reproducible", "drift", "failed", "inconclusive"],
+      "description": "reproducible: two runs matched. drift: both passed but artifacts differ. failed: a run failed verification. inconclusive: no conclusion could be reached."
+    },
+    "classification": {
+      "enum": [
+        "reproducible",
+        "drift_detected",
+        "pass_fail_disagreement",
+        "both_failed",
+        "infrastructure_failure",
+        "comparison_invalid",
+        "incomplete",
+        "plan_only"
+      ]
+    },
+    "reason": { "type": ["string", "null"] },
+    "profile": { "type": "string" },
+    "ecosystem": { "type": "string" },
+    "backend": { "enum": ["docker", "host", "unknown"] },
+    "image": {
+      "type": "object",
+      "properties": {
+        "reference": { "type": "string" },
+        "id": { "type": "string" },
+        "os": { "type": "string" },
+        "architecture": { "type": "string" }
+      }
+    },
+    "source": {
+      "type": "object",
+      "required": ["digest", "algorithm"],
+      "properties": {
+        "digest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "algorithm": { "type": "string" },
+        "file_count": { "type": ["integer", "null"] }
+      }
+    },
+    "runs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "state"],
+        "properties": {
+          "id": { "type": "string" },
+          "state": { "type": "string" },
+          "started_at": { "type": ["string", "null"] },
+          "finished_at": { "type": ["string", "null"] }
+        }
+      }
+    },
+    "artifacts": {
+      "type": "object",
+      "required": ["requested", "runs", "equal"],
+      "properties": {
+        "requested": { "type": "array", "items": { "type": "string" } },
+        "equal": { "type": "boolean" },
+        "runs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["digest", "file_count", "complete", "missing"],
+            "properties": {
+              "digest": { "type": ["string", "null"] },
+              "file_count": { "type": "integer" },
+              "complete": { "type": "boolean" },
+              "missing": { "type": "array", "items": { "type": "string" } }
+            }
+          }
+        }
+      }
+    },
+    "differences": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["path", "kind"],
+        "properties": {
+          "path": { "type": "string" },
+          "kind": { "type": "string" },
+          "before_sha256": { "type": ["string", "null"] },
+          "after_sha256": { "type": ["string", "null"] },
+          "preview": { "type": "string" }
+        }
+      }
+    },
+    "difference_count": { "type": ["integer", "null"] },
+    "causes": {
+      "type": "array",
+      "description": "Ordered from best to weakest evidence.",
+      "items": {
+        "type": "object",
+        "required": ["id", "title", "confidence", "evidence", "advice"],
+        "properties": {
+          "id": { "type": "string" },
+          "title": { "type": "string" },
+          "confidence": {
+            "enum": ["observed", "likely", "possible"],
+            "description": "observed: reproduced by a controlled run. likely: the differing bytes show it. possible: known for this ecosystem, not seen."
+          },
+          "evidence": { "type": "array", "items": { "type": "string" } },
+          "advice": { "type": "string" },
+          "paths": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    },
+    "variation": { "type": ["object", "null"] },
+    "attribution": { "type": ["object", "null"] },
+    "limitations": { "type": "array", "items": { "type": "string" } },
+    "receipt": {
+      "type": "object",
+      "required": ["id"],
+      "properties": {
+        "id": { "type": "string" },
+        "canonical_sha256": { "type": ["string", "null"] }
+      }
+    },
+    "next_steps": { "type": "array", "items": { "type": "string" } },
+    "safe_to_claim_reproducible": { "type": "boolean" }
+  }
+}

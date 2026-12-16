@@ -241,8 +241,46 @@ def _difference_rows(screen: _Screen, report: Report) -> None:
                 screen.detail(truncate_middle(line, max(12, screen.width - 4)), 4)
             if len(body) > DIFF_LINES:
                 screen.detail(f"... {len(body) - DIFF_LINES} more lines", 4)
+        strings = item.get("string_diff")
+        if isinstance(strings, dict):
+            for key, label in (("only_in_run_a", "run 1 only"), ("only_in_run_b", "run 2 only")):
+                values = strings.get(key)
+                if isinstance(values, list):
+                    for value in values[:2]:
+                        screen.detail(
+                            label
+                            + ": "
+                            + truncate_middle(safe_text(value), max(12, screen.width - 20)),
+                            4,
+                        )
     if len(differences) > 2:
         screen.row("more", f"{len(differences) - 2} more differences in the receipt")
+    _cause_rows(screen, comparison)
+
+
+def _cause_rows(screen: _Screen, comparison: dict[str, JSONValue]) -> None:
+    variation = comparison.get("variation")
+    factors = variation.get("factors") if isinstance(variation, dict) else None
+    if isinstance(factors, list):
+        screen.row("varied", "run 2 changed: " + ", ".join(str(f) for f in factors))
+    attribution = comparison.get("attribution")
+    if isinstance(attribution, dict) and attribution.get("extra_runs"):
+        screen.row("controls", f"{attribution['extra_runs']} extra runs attributed the difference")
+    causes = comparison.get("causes")
+    if not isinstance(causes, list):
+        return
+    for cause in causes[:3]:
+        if not isinstance(cause, dict):
+            continue
+        screen.row("cause", f"{cause.get('confidence')}: {safe_text(cause.get('title'))}")
+        evidence = cause.get("evidence")
+        if isinstance(evidence, list) and evidence:
+            screen.detail("saw: " + truncate_middle(safe_text(evidence[0]), 60), 4)
+        advice = cause.get("advice")
+        if isinstance(advice, str) and advice:
+            screen.detail(
+                "fix: " + truncate_middle(safe_text(advice), max(20, screen.width - 10)), 4
+            )
 
 
 def _next_for(word: str, target: str) -> str | None:
@@ -391,9 +429,9 @@ def render_plan(
     image_id: str | None = None
     image_ref = ""
     if backend == "docker":
-        from ..verification.executor import docker_image_for_profile
+        from ..verification.executor import docker_image_for_plan
 
-        image_ref = docker_image_for_profile(plan.profile)
+        image_ref = docker_image_for_plan(plan)
         image: object = None
         if contract is not None:
             image = contract.get("image_evidence")
@@ -440,7 +478,15 @@ def render_plan(
         screen.row("compare", ", ".join(artifacts) if artifacts else "none selected yet")
     timeout = max((c.command.timeout_seconds or 600 for c in plan.commands), default=600)
     if backend == "docker":
-        screen.row("limits", f"1 CPU, 512 MiB, 128 processes, {timeout:g}s per command")
+        from ..verification.executor import DEFAULT_DOCKER_MEMORY, docker_memory_for_plan
+
+        memory = (
+            docker_memory_for_plan(plan, DEFAULT_DOCKER_MEMORY)
+            .upper()
+            .replace("M", " MiB")
+            .replace("G", " GiB")
+        )
+        screen.row("limits", f"1 CPU, {memory}, 128 processes, {timeout:g}s per command")
     else:
         screen.row("limits", f"120s CPU where supported, no memory limit, {timeout:g}s per command")
     screen.row("env", "allowlisted variables only; secret-named variables omitted")
