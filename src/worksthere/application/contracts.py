@@ -13,10 +13,10 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Iterator, Mapping
 
-from ..discovery import discover_repository
 from ..fingerprint import fingerprint_repository
 from ..models import ContentFingerprint, JSONValue, dumps_json
-from ..verification.planner import VerificationPlan, plan_verification
+from ..source import files_left_out, select_source
+from ..verification.planner import ProfileError, VerificationPlan, plan_verification
 from ..verification.workspace import materialize_workspace
 
 _INCLUDE_TESTS: ContextVar[bool] = ContextVar("worksthere_include_tests", default=True)
@@ -105,9 +105,10 @@ def plan_digest(plan: VerificationPlan) -> str:
 def source_metadata_digest(repository: Path) -> str:
     """Bind selected permissions as well as the existing path/byte identity."""
     payload: dict[str, JSONValue] = {}
-    for item in discover_repository(repository).files:
-        if item.is_symlink:
-            raise ValueError("Source symlink introduced after review; review a fresh plan.")
+    for item in select_source(repository.resolve(strict=True)).copied:
+        if item.link_target is not None:
+            payload[item.path] = "symlink:" + item.link_target
+            continue
         path = repository.joinpath(*item.path.split("/"))
         payload[item.path] = stat.S_IMODE(path.lstat().st_mode)
     return sha256(dumps_json(payload).encode()).hexdigest()
@@ -149,6 +150,7 @@ def execution_contract(
         else sha256(str(frozen.repository.absolute()).encode()).hexdigest(),
         "source": frozen.source.to_dict(),
         "source_metadata_digest": frozen.metadata_digest,
+        "source_mode": frozen.source_mode,
         "plan": plan_payload(frozen.plan),
         "executor_policy": "workbench-v2",
         "backend": backend,
@@ -228,6 +230,10 @@ class FrozenPlan:
     plan: VerificationPlan
     digest: str
     metadata_digest: str
+    # How the files were chosen: "git", "folder" or "snapshot".
+    source_mode: str = "folder"
+    # Present in the project folder but unknown to git, so nobody else has them.
+    left_out: tuple[str, ...] = ()
 
     def validate(self) -> None:
         if fingerprint_repository(self.repository) != self.source:
@@ -243,11 +249,25 @@ class FrozenPlan:
             raise ValueError("Commands changed after plan review; review a fresh plan.")
 
 
+def _uncommitted_manifests(left_out: tuple[str, ...]) -> list[str]:
+    """Root manifests and lockfiles that exist here but that nobody else receives."""
+
+    from ..verification.profiles import all_profiles
+    from ..verification.profiles.generic import GENERIC_CONFIG
+
+    known = {marker for spec in all_profiles() for marker in spec.root_markers}
+    known |= {GENERIC_CONFIG, "Cargo.lock", "package-lock.json", "pnpm-lock.yaml"}
+    known |= {"uv.lock", "yarn.lock"}
+    return [name for name in left_out if name in known]
+
+
 @contextmanager
 def freeze_plan(repository: Path, profile: str | None = None) -> Iterator[FrozenPlan]:
     root = repository.expanduser().resolve(strict=True)
     source = fingerprint_repository(root)
     metadata = source_metadata_digest(root)
+    selection = select_source(root)
+    left_out = files_left_out(root) if selection.mode == "git" else ()
     with materialize_workspace(root) as snapshot:
         if fingerprint_repository(snapshot) != source:
             raise ValueError("Source changed while capturing the experiment snapshot.")
@@ -255,15 +275,24 @@ def freeze_plan(repository: Path, profile: str | None = None) -> Iterator[Frozen
             raise ValueError("Source permissions changed while capturing the snapshot.")
         include = _INCLUDE_TESTS.get()
         timeout = _TIMEOUT.get()
-        plan = plan_verification(
-            snapshot,
-            profile=profile,
-            include_tests=include,
-            include_test=include,
-            timeout_seconds=timeout if timeout is not None else 600.0,
-        )
+        try:
+            plan = plan_verification(
+                snapshot,
+                profile=profile,
+                include_tests=include,
+                include_test=include,
+                timeout_seconds=timeout if timeout is not None else 600.0,
+            )
+        except ProfileError as error:
+            manifests = _uncommitted_manifests(left_out)
+            if not manifests:
+                raise
+            raise ProfileError(
+                f"{error}; not in git, so not considered: " + ", ".join(manifests)
+            ) from error
         plan = replace(
             plan,
+            limitations=plan.limitations + selection.notes(),
             commands=tuple(
                 replace(
                     item,
@@ -272,4 +301,13 @@ def freeze_plan(repository: Path, profile: str | None = None) -> Iterator[Frozen
                 for item in plan.commands
             ),
         )
-        yield FrozenPlan(root, snapshot, source, plan, plan_digest(plan), metadata)
+        yield FrozenPlan(
+            root,
+            snapshot,
+            source,
+            plan,
+            plan_digest(plan),
+            metadata,
+            source_mode=selection.mode,
+            left_out=left_out,
+        )

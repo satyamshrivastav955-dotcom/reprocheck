@@ -475,11 +475,18 @@ def _show_plan(
     approved: bool,
     backend: str = "docker",
     contract: dict[str, JSONValue] | None = None,
+    left_out: tuple[str, ...] = (),
 ) -> None:
     """Display every proposed command before an execution decision."""
 
     sys.stderr.write(
-        render_plan(plan, backend=backend, width=terminal_width(sys.stderr), contract=contract)
+        render_plan(
+            plan,
+            backend=backend,
+            width=terminal_width(sys.stderr),
+            contract=contract,
+            left_out=left_out,
+        )
     )
     print("  approval    " + ("granted" if approved else "required"), file=sys.stderr)
 
@@ -491,6 +498,7 @@ def _show_experiment_plan(
     approved: bool,
     backend: str = "docker",
     contract: dict[str, JSONValue] | None = None,
+    left_out: tuple[str, ...] = (),
 ) -> None:
     """Display the shared plan and two-run experiment policy before approval."""
 
@@ -502,6 +510,7 @@ def _show_experiment_plan(
             artifacts=artifact_paths,
             contract=contract,
             width=terminal_width(sys.stderr),
+            left_out=left_out,
         )
     )
     print("  approval    " + ("granted" if approved else "required"), file=sys.stderr)
@@ -641,7 +650,13 @@ def verify_repository(
         frozen, backend=backend, mode="verify", launch_environment=launch_environment
     )
     if show_plan:
-        _show_plan(plan, approved=approved, backend=backend, contract=contract)
+        _show_plan(
+            plan,
+            approved=approved,
+            backend=backend,
+            contract=contract,
+            left_out=frozen.left_out,
+        )
     validate_output_paths(repository, receipt_path)
     _validate_approval(contract, approval_digest)
     if reviewed_contract is not None and contract != reviewed_contract:
@@ -727,6 +742,7 @@ def verify_repository(
             "source_unchanged": source_unchanged,
             "workflow_canceled": result.status.value == "canceled",
             "verification_limitations": cast(JSONValue, list(result.limitations)),
+            "source_left_out": cast(JSONValue, list(frozen.left_out)),
             "receipt_id": receipt.receipt_id,
             "receipt_path": receipt_path,
         }
@@ -807,7 +823,12 @@ def experiment_repository(
     )
     if show_plan:
         _show_experiment_plan(
-            frozen.plan, artifact_paths, approved=approved, backend=backend, contract=contract
+            frozen.plan,
+            artifact_paths,
+            approved=approved,
+            backend=backend,
+            contract=contract,
+            left_out=frozen.left_out,
         )
     validate_output_paths(repository, receipt_path, artifacts=artifact_paths)
     _validate_approval(contract, approval_digest)
@@ -906,6 +927,7 @@ def experiment_repository(
     summary.update(
         {
             "verification_profile": experiment.profile,
+            "source_left_out": cast(JSONValue, list(frozen.left_out)),
             "verification_status": verification_status,
             "workflow_state": "execution_result",
             "approval_status": "granted",
@@ -1319,6 +1341,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                         and color_enabled(sys.stdout, getattr(arguments, "color", "auto")),
                         target=arguments.path,
                         subject=Path(arguments.path).resolve().name,
+                        left_out=frozen.left_out,
                     )
                 )
                 _write_or_print(rendered, arguments.output)

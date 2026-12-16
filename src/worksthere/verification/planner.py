@@ -6,7 +6,7 @@ import configparser
 import json
 import re
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
 from pathlib import Path, PurePosixPath
 from typing import Final
@@ -62,6 +62,8 @@ class VerificationPlan:
     # Optional per-plan overrides; ``None`` defers to the profile's registered defaults.
     image: str | None = None
     docker_memory: str | None = None
+    # The language version the project asks for and the file that says so.
+    runtime: str | None = None
 
     @property
     def acquisition_network_required(self) -> bool:
@@ -551,16 +553,28 @@ def _python_plan(
                 f"{message}; for editable pip, explicitly select --profile python-pip-editable "
                 "after reviewing its declared test dependencies, or provide the required uv files"
             )
+        # An exact pin such as 3.11.4 would make uv download that patch release in a
+        # container that is gone by the next command; the image's newest patch is used.
+        from .runtimes import python_runtime
+
+        runtime = python_runtime(root)
+        python: tuple[str, ...] = ()
+        if runtime is not None and runtime.patch_pinned:
+            python = ("--python", runtime.version)
+            limitations.append(
+                f"{runtime.source} pins an exact patch release; the newest "
+                f"{runtime.name} patch is used instead."
+            )
         install = _command(
             "uv",
-            ("sync", "--locked"),
+            ("sync", "--locked", *python),
             phase=PlanPhase.ACQUISITION,
             network_required=True,
             purpose="Synchronize the locked Python environment",
             timeout_seconds=timeout,
         )
         test_executable = "uv"
-        test_args: tuple[str, ...] = ("run", "--no-sync", "python", "-m", "pytest")
+        test_args: tuple[str, ...] = ("run", "--no-sync", *python, "python", "-m", "pytest")
     else:
         install_args, test_args = _pip_profile_args(root, with_tests=include_tests and has_tests)
         install = _command(
@@ -866,7 +880,20 @@ def plan_verification(
         include_build=include_build,
         timeout=timeout_seconds,
     )
-    return spec.plan(root, options)
+    plan = spec.plan(root, options)
+    if plan.image is not None:
+        return plan
+    from .runtimes import runtime_for
+
+    runtime = runtime_for(spec.name, spec.ecosystem, root)
+    if runtime is None:
+        return plan
+    return replace(
+        plan,
+        image=runtime.image if runtime.image != spec.image else None,
+        runtime=runtime.describe(),
+        limitations=plan.limitations + ((runtime.note,) if runtime.note else ()),
+    )
 
 
 def create_verification_plan(

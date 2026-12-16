@@ -101,6 +101,7 @@ def semantic_errors(receipt: EvidenceReceipt) -> list[str]:
     if not _hash(receipt.content.digest) or receipt.content.algorithm not in {
         "filesystem-v1",
         "filesystem-v2",
+        "filesystem-v3",
     }:
         errors.append("invalid source fingerprint")
     if receipt.content.file_count is not None and receipt.content.file_count < 0:

@@ -1,8 +1,8 @@
-"""Safe, side-effect-free repository discovery for the WorksThere MVP.
+"""Safe, side-effect-free repository discovery.
 
-Discovery only inspects filesystem metadata and file bytes.  It never runs
-repository commands and never follows a symlink found below the repository
-root.  Symlinks are returned as metadata entries, while their targets are
+Discovery reads filesystem metadata and file bytes, and asks git which files it
+tracks.  It never runs repository commands and never follows a symlink found below
+the repository root.  Symlinks are returned as metadata entries, while their targets are
 excluded from the discovered content and from any ecosystem inference.
 """
 
@@ -16,30 +16,14 @@ from pathlib import Path, PurePosixPath
 from typing import IO, Final
 
 from .models import DiscoverySummary, Ecosystem, RepoFile, RepositoryIdentity
-
-IGNORED_DIRECTORY_NAMES: Final[frozenset[str]] = frozenset(
-    {
-        ".git",
-        ".venv",
-        "node_modules",
-        "__pycache__",
-        "dist",
-        "build",
-        ".pytest_cache",
-        "coverage",
-        ".ruff_cache",
-        ".mypy_cache",
-        ".hypothesis",
-        ".tox",
-        ".nox",
-        ".pytype",
-        "htmlcov",
-    }
+from .source import (
+    IGNORED_DIRECTORY_NAMES,
+    ROOT_ONLY_IGNORED_NAMES,
+    TOOL_STATE_NAMES,
+    lf_chunks,
+    resolve_link,
+    select_source,
 )
-
-# Generated-output directories are skipped only at the repository root.  A package
-# directory such as ``src/pkg/build/`` is source and must not be dropped silently.
-ROOT_ONLY_IGNORED_NAMES: Final[frozenset[str]] = frozenset({"dist", "build", "coverage", "htmlcov"})
 
 _ECOSYSTEM_ORDER: Final[tuple[Ecosystem, ...]] = (
     Ecosystem.PYTHON,
@@ -170,7 +154,7 @@ def adopt_descriptor(descriptor: int, mode: str) -> IO[bytes]:
         raise
 
 
-def _file_digest(path: Path) -> tuple[int, str]:
+def _file_digest(path: Path, *, normalize_eol: bool = False) -> tuple[int, str]:
     """Read a regular file without permitting a symlink substitution."""
 
     file_descriptor = _open_regular_file(path)
@@ -180,7 +164,7 @@ def _file_digest(path: Path) -> tuple[int, str]:
             raise OSError(f"repository entry is not a regular file: {path}")
         digest = sha256()
         size = 0
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+        for chunk in lf_chunks(stream, normalize_eol):
             size += len(chunk)
             digest.update(chunk)
         return size, digest.hexdigest()
@@ -206,6 +190,8 @@ def _is_compose_name(name: str) -> bool:
 def _scan_directory(
     root: Path, directory: Path, *, include_tool_state: bool = False
 ) -> tuple[list[RepoFile], int]:
+    """The file selection of ``filesystem-v1`` and ``-v2`` receipts, kept to check them."""
+
     files: list[RepoFile] = []
     ignored_files = 0
     with os.scandir(directory) as entries:
@@ -227,7 +213,7 @@ def _scan_directory(
                 continue
 
             if entry.is_dir(follow_symlinks=False):
-                if directory == root and entry.name == ".worksthere" and not include_tool_state:
+                if directory == root and entry.name in TOOL_STATE_NAMES and not include_tool_state:
                     continue
                 if entry.name in IGNORED_DIRECTORY_NAMES and (
                     directory == root or entry.name not in ROOT_ONLY_IGNORED_NAMES
@@ -289,27 +275,54 @@ def _detect_ecosystems(files: Iterable[RepoFile]) -> tuple[Ecosystem, ...]:
     return tuple(ecosystem for ecosystem in _ECOSYSTEM_ORDER if ecosystem in detected)
 
 
-def discover_repository(repository: Path, *, include_tool_state: bool = False) -> DiscoverySummary:
-    """Discover regular files, safe symlink metadata, and marker ecosystems.
+def discover_repository(repository: Path) -> DiscoverySummary:
+    """Discover the project's files, safe symlink metadata, and marker ecosystems.
 
-    The returned file paths are sorted repository-relative POSIX paths.  Files
-    beneath :data:`IGNORED_DIRECTORY_NAMES` are not visited (the generated-output
-    names in :data:`ROOT_ONLY_IGNORED_NAMES` only at the repository root).  Symlinks are
-    included with ``is_symlink=True`` and a ``None`` size/digest; their targets
-    are never part of the result.  ``ignored_files`` counts symlinks and
-    non-regular filesystem entries encountered during the walk.
+    :func:`worksthere.source.select_source` decides which files belong to the project:
+    the ones git tracks, or the folder without junk when git cannot answer.  Paths are
+    sorted project-relative POSIX paths.  Symlinks are included with
+    ``is_symlink=True`` and a ``None`` size/digest; their targets are never opened.
+    ``ignored_files`` counts symlinks and non-regular filesystem entries.
     """
 
     root = resolve_repository_root(repository)
-    files, ignored_files = _scan_directory(root, root, include_tool_state=include_tool_state)
-    files.sort(key=lambda repo_file: repo_file.path)
+    selection = select_source(root)
+    links = selection.links
+    files: list[RepoFile] = []
+    for entry in selection.entries:
+        if entry.is_symlink:
+            internal = resolve_link(entry.path, links) is not None
+            files.append(
+                RepoFile(
+                    path=entry.path,
+                    language="symlink" if internal else "symlink-external",
+                    is_symlink=True,
+                )
+            )
+            continue
+        size, digest = _file_digest(root / entry.path, normalize_eol=entry.normalize_eol)
+        files.append(
+            RepoFile(
+                path=entry.path,
+                size_bytes=size,
+                sha256=digest,
+                language=_language_for_path(entry.path),
+            )
+        )
     return DiscoverySummary(
         files=tuple(files),
         ecosystems=_detect_ecosystems(files),
         root=str(root),
         total_files=len(files),
-        ignored_files=ignored_files,
+        ignored_files=selection.skipped + sum(item.is_symlink for item in files),
     )
+
+
+def legacy_files(root: Path, *, include_tool_state: bool) -> tuple[RepoFile, ...]:
+    """Files covered by a ``filesystem-v1`` or ``-v2`` fingerprint."""
+
+    files, _ = _scan_directory(root, root, include_tool_state=include_tool_state)
+    return tuple(sorted(files, key=lambda repo_file: repo_file.path))
 
 
 def build_repository_identity(repository: Path) -> RepositoryIdentity:
@@ -335,6 +348,7 @@ __all__ = [
     "ROOT_ONLY_IGNORED_NAMES",
     "build_repository_identity",
     "discover_repository",
+    "legacy_files",
     "repository_identity",
     "resolve_repository_root",
 ]

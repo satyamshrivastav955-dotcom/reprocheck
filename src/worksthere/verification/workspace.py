@@ -1,4 +1,4 @@
-"""Safe, regular-file-only temporary workspaces for verification."""
+"""Temporary workspaces that hold exactly what somebody else would receive."""
 
 from __future__ import annotations
 
@@ -10,7 +10,14 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from ..discovery import adopt_descriptor, discover_repository, resolve_repository_root
+from ..discovery import adopt_descriptor, resolve_repository_root
+from ..source import (
+    forget_snapshot,
+    lf_chunks,
+    register_snapshot,
+    resolve_link,
+    select_source,
+)
 
 
 class WorkspaceError(RuntimeError):
@@ -60,7 +67,9 @@ def _open_regular_source(path: Path) -> tuple[int, os.stat_result]:
         raise
 
 
-def _copy_regular_file(source: Path, destination: Path, mode: int) -> None:
+def _copy_regular_file(
+    source: Path, destination: Path, mode: int, *, normalize_eol: bool = False
+) -> None:
     descriptor, status = _open_regular_source(source)
     try:
         destination_descriptor = os.open(
@@ -80,14 +89,9 @@ def _copy_regular_file(source: Path, destination: Path, mode: int) -> None:
         raise
     try:
         with source_stream, adopt_descriptor(destination_descriptor, "wb") as destination_stream:
-            copied = 0
-            while True:
-                chunk = source_stream.read(1024 * 1024)
-                if not chunk:
-                    break
+            for chunk in lf_chunks(source_stream, normalize_eol):
                 destination_stream.write(chunk)
-                copied += len(chunk)
-            if copied != status.st_size:
+            if source_stream.tell() != status.st_size:
                 raise WorkspaceError(f"repository file changed while copying: {source}")
         os.chmod(destination, stat.S_IMODE(status.st_mode))
     except BaseException as error:
@@ -138,6 +142,7 @@ class MaterializedWorkspace:
         return self.path
 
     def __exit__(self, exc_type: object, exc_value: object, traceback: object) -> None:
+        forget_snapshot(self.path)
         if self._owned:
             try:
                 shutil.rmtree(self.path, onexc=_retry_after_making_writable)
@@ -150,25 +155,54 @@ class MaterializedWorkspace:
                     raise WorkspaceError(f"Owned workspace cleanup failed: {error}") from error
 
 
+def _materialize_links(workspace: Path, links: dict[str, str], *, native: bool) -> None:
+    """Recreate the project's own symlinks after every regular file is in place.
+
+    Windows bind mounts do not carry symlinks into a container reliably, so there each
+    link becomes a copy of its target.  A link whose target was not copied stays
+    absent there and broken elsewhere, which is what a clone would show too.
+    """
+
+    pending: dict[str, Path] = {}
+    for name, target in links.items():
+        destination = _contained_path(workspace, name)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        if native:
+            os.symlink(target, destination)
+            continue
+        final = resolve_link(name, links)
+        if final is not None:
+            pending[name] = workspace if final == "." else _contained_path(workspace, final)
+    for name, origin in pending.items():
+        destination = _contained_path(workspace, name)
+        if origin.is_file():
+            shutil.copy2(origin, destination)
+        elif origin.is_dir() and origin not in destination.parents:
+            shutil.copytree(origin, destination)
+
+
 def materialize_workspace(
     source: Path,
     *,
     destination: Path | None = None,
 ) -> MaterializedWorkspace:
-    """Copy discovered regular files into a contained temporary directory.
+    """Copy the project's shared files into a contained temporary directory.
 
-    Symlink entries are rejected rather than followed or copied.  Ignored
-    discovery directories and non-regular filesystem entries are not copied.
-    Every source and destination path is checked again immediately before it is
-    opened, so a path substitution cannot turn a copy into an escape.
+    Only files chosen by :func:`worksthere.source.select_source` are copied: what git
+    tracks, never ``.env``.  Symlinks that stay inside the project are kept; one that
+    is absolute or leaves the project is refused.  Every source and destination path
+    is checked again immediately before it is opened, so a path substitution cannot
+    turn a copy into an escape.
     """
 
     root = resolve_repository_root(source)
-    summary = discover_repository(root)
-    symlinks = tuple(item.path for item in summary.files if item.is_symlink)
-    if symlinks:
+    selection = select_source(root)
+    links = selection.links
+    escaping = tuple(name for name in links if resolve_link(name, links) is None)
+    if escaping:
         raise WorkspaceError(
-            f"symlink entries are not allowed in a verification workspace: {symlinks}"
+            "these symlinks point outside the project, so nobody else can use them: "
+            + ", ".join(escaping[:5])
         )
 
     if destination is None:
@@ -186,21 +220,29 @@ def materialize_workspace(
         owned = False
 
     try:
-        workspace_root = workspace_path.resolve(strict=True)
-        for repo_file in summary.files:
-            source_path = _contained_path(root, repo_file.path)
-            destination_path = _contained_path(workspace_root, repo_file.path)
-            if source_path.is_symlink():
-                raise WorkspaceError(f"symlink entry is not allowed: {repo_file.path}")
+        # The resolved path is the snapshot's identity for every later lookup.
+        workspace_path = workspace_path.resolve(strict=True)
+        for entry in selection.copied:
+            if entry.is_symlink:
+                continue
+            source_path = _contained_path(root, entry.path)
+            destination_path = _contained_path(workspace_path, entry.path)
             source_status = os.lstat(source_path)
             if not stat.S_ISREG(source_status.st_mode):
-                raise WorkspaceError(f"source entry is not a regular file: {repo_file.path}")
+                raise WorkspaceError(f"source entry is not a regular file: {entry.path}")
             destination_path.parent.mkdir(parents=True, exist_ok=True)
             parent_resolved = destination_path.parent.resolve(strict=True)
-            parent_resolved.relative_to(workspace_root)
+            parent_resolved.relative_to(workspace_path)
             if destination_path.exists() or destination_path.is_symlink():
-                raise WorkspaceError(f"workspace destination collision: {repo_file.path}")
-            _copy_regular_file(source_path, destination_path, stat.S_IMODE(source_status.st_mode))
+                raise WorkspaceError(f"workspace destination collision: {entry.path}")
+            _copy_regular_file(
+                source_path,
+                destination_path,
+                stat.S_IMODE(source_status.st_mode),
+                normalize_eol=entry.normalize_eol,
+            )
+        _materialize_links(workspace_path, links, native=os.name != "nt")
+        register_snapshot(workspace_path, links)
     except BaseException as error:
         if owned:
             MaterializedWorkspace(workspace_path, root).__exit__(type(error), error, None)

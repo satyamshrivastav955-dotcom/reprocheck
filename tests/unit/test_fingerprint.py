@@ -6,7 +6,7 @@ from worksthere.fingerprint import FILESYSTEM_FINGERPRINT_ALGORITHM, fingerprint
 
 
 class FingerprintTests(unittest.TestCase):
-    def test_fingerprint_is_stable_and_excludes_skipped_directories_and_symlinks(self) -> None:
+    def test_fingerprint_skips_build_output_and_never_reads_through_symlinks(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:
             root = Path(temporary_directory)
             (root / "z.txt").write_bytes(b"last")
@@ -25,7 +25,8 @@ class FingerprintTests(unittest.TestCase):
             initial = fingerprint_repository(root)
 
             self.assertEqual(initial.algorithm, FILESYSTEM_FINGERPRINT_ALGORITHM)
-            self.assertEqual(initial.file_count, 2)
+            # Two files, plus the link itself: its path and target, never what it points at.
+            self.assertEqual(initial.file_count, 3)
             self.assertEqual(len(initial.digest), 64)
 
             (root / "build" / "ignored.txt").write_bytes(b"different ignored bytes")
@@ -36,7 +37,7 @@ class FingerprintTests(unittest.TestCase):
             (root / "a.txt").write_bytes(b"changed")
             after_content_change = fingerprint_repository(root)
             self.assertNotEqual(after_content_change.digest, initial.digest)
-            self.assertEqual(after_content_change.file_count, 2)
+            self.assertEqual(after_content_change.file_count, 3)
 
     def test_fingerprint_is_independent_of_filesystem_iteration_order(self) -> None:
         with (

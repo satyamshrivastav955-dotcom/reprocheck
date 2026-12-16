@@ -300,6 +300,16 @@ def _next_for(word: str, target: str) -> str | None:
     }.get(word)
 
 
+def _left_out_row(screen: _Screen, names: object) -> None:
+    """Name the files only this computer has; they are the usual cause of a failure."""
+
+    if not isinstance(names, (list, tuple)) or not names:
+        return
+    shown = ", ".join(str(name) for name in names[:5])
+    more = f" and {len(names) - 5} more" if len(names) > 5 else ""
+    screen.row("left out", f"{shown}{more} (not in git, so nobody else has it)")
+
+
 def render_result(
     report: Report, status: Status, *, width: int, color: bool, target: str = "."
 ) -> str:
@@ -318,6 +328,8 @@ def render_result(
         first = next((item for item in limitations if isinstance(item, str)), None)
         if first:
             screen.row("note", first)
+    if status.word not in {"MATCH", "DRIFT", "PASS"}:
+        _left_out_row(screen, report.summary.get("source_left_out"))
     receipt = report.summary.get("receipt_path")
     if isinstance(receipt, str):
         screen.row("evidence", receipt)
@@ -422,6 +434,7 @@ def render_plan(
     contract: dict[str, JSONValue] | None = None,
     target: str = ".",
     subject: str = "",
+    left_out: tuple[str, ...] = (),
 ) -> str:
     screen = _Screen(width, color)
     screen.heading("plan", subject or plan.profile)
@@ -449,10 +462,12 @@ def render_plan(
     else:
         screen.status(Status("PREVIEW", f"{runs}. Nothing has been executed."))
     source = contract.get("source") if contract is not None else None
-    if isinstance(source, dict):
+    if contract is not None and isinstance(source, dict):
         files = source.get("file_count")
         digest = short_digest(source.get("digest", ""))
-        screen.row("source", f"{files} files, snapshot {digest}")
+        origin = "tracked by git" if contract.get("source_mode") == "git" else "from this folder"
+        screen.row("source", f"{files} files {origin}, snapshot {digest}")
+    _left_out_row(screen, left_out)
     if backend == "docker":
         if image_id is not None:
             screen.row(
@@ -462,6 +477,9 @@ def render_plan(
             screen.row("backend", f"docker, image {image_ref} (not installed)")
     else:
         screen.row("backend", "host: runs on this machine, not isolated")
+    if plan.runtime is not None:
+        used = "" if backend == "docker" else " (this computer's version is used)"
+        screen.row("runtime", plan.runtime + used)
     for item in plan.commands:
         label = "prepare" if item.phase.value == "acquisition" else "verify"
         if backend == "docker":

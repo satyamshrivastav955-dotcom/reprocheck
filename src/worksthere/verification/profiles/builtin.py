@@ -56,6 +56,8 @@ def _python_check_id(plan: VerificationPlan, planned: PlannedCommand) -> str | N
         argv = argv[2:]
         if argv[:1] == ("--no-sync",):
             argv = argv[1:]
+        if argv[:1] == ("--python",):
+            argv = argv[2:]
     elif plan.profile != PYTHON_PIP_PROFILE:
         return None
     if argv[:3] in {("python", "-m", "pytest"), ("python", "-m", "unittest")}:

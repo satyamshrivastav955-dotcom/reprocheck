@@ -156,6 +156,7 @@ def guided_run(
                 artifacts=selected,
                 width=terminal_width(sys.stderr),
                 color=not plain and color_enabled(sys.stderr, color),
+                left_out=frozen.left_out,
             )
         )
         if mode == "experiment" and not selected:
@@ -522,6 +523,7 @@ def launch_session(repository: Path, *, plain: bool = False, color: str = "auto"
                                 artifacts=selected,
                                 width=terminal_width(),
                                 color=enabled,
+                                left_out=frozen.left_out,
                             )
                         )
                         _write_or_print(rendered, arguments.output)
