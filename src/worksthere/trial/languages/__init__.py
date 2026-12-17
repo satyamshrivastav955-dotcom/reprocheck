@@ -64,6 +64,11 @@ def ranked(folder: Folder) -> list[tuple[Language, str | None]]:
             score = min(count, 50) / 100
             if language.name == "pages":
                 score = 0.005
+            elif language.name == "node":
+                if folder.match("*.html", "*.htm"):
+                    # Scripts for a browser do not run in Node.
+                    continue
+                score = 0.006
         else:
             continue
         found.append((score, -order, language, manifest))

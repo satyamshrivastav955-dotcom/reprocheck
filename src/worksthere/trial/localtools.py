@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import subprocess
+import sys
 from dataclasses import replace
 from pathlib import Path
 from typing import Final
@@ -45,13 +46,19 @@ def python_for(version: str) -> str | None:
     """The Python on this computer that fits best, preferring the wanted version."""
 
     uv = find_tool("uv")
-    if uv is not None:
-        # Run from an unrelated folder, because uv reads settings of the current one.
-        found = _output(uv, "python", "find", "--no-project", "--no-python-downloads", version)
+    for wanted in (version, "") if uv is not None else ():
+        find = [str(uv), "python", "find", "--no-project", "--no-python-downloads"]
+        found = _output(*find, *([wanted] if wanted else []))
         path = found.strip().splitlines()[-1:] or [""]
         if path[0] and Path(path[0]).is_file():
             return path[0]
-    return find_tool(f"python{version}") or find_tool("python3") or find_tool("python")
+    for name in (f"python{version}", "python3", "python"):
+        program = find_tool(name)
+        # Windows has a "python3" that only opens the Microsoft Store.
+        if program is not None and "Python" in _output(program, "--version"):
+            return program
+    # The Python that runs this tool, unless the tool is a single program.
+    return None if getattr(sys, "frozen", False) else sys.executable
 
 
 def settle(part: Part) -> Part:

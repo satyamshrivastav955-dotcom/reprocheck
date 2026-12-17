@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import ast
 import posixpath
 import re
+import sys
 from collections.abc import Callable
 from typing import Final
 
@@ -160,6 +162,7 @@ _PIN_FILES: Final[dict[str, str]] = {
     "node": ".nvmrc",
     "ruby": ".ruby-version",
     "java": ".java-version",
+    "rust": "rust-toolchain",
 }
 
 
@@ -172,6 +175,7 @@ def _stated(e: Evidence) -> versions.Request | None:
         "ruby": versions.ruby_version,
         "php": versions.php_version,
         "java": lambda f: versions.maven_version(f) or versions.gradle_version(f),
+        "rust": versions.rust_version,
     }
     reader = ask.get(e.part.language)
     return reader(e.facts.here) if reader is not None else None
@@ -223,6 +227,44 @@ _PYTHON_REMOVALS: Final[tuple[tuple[str, int], ...]] = (
     ),
 )
 
+# The first Python version that has a module, a name or a way to write something.
+_PYTHON_ADDITIONS: Final[tuple[tuple[str, int, str], ...]] = (
+    (r"No module named '(?P<name>zoneinfo|graphlib)'", 9, ""),
+    (r"No module named '(?P<name>tomllib)'", 11, ""),
+    (r"No module named '(?P<name>annotationlib|compression)(?:\.\w+)*'", 14, ""),
+    (r"cannot import name '(?P<name>Annotated)' from 'typing'", 9, ""),
+    (
+        r"cannot import name '(?P<name>ParamSpec|TypeAlias|TypeGuard|Concatenate)' from 'typing'",
+        10,
+        "",
+    ),
+    (
+        r"cannot import name '(?P<name>Self|Never|Required|NotRequired|LiteralString|Unpack|"
+        r"TypeVarTuple|assert_never|assert_type|reveal_type|dataclass_transform)' from 'typing'",
+        11,
+        "",
+    ),
+    (r"cannot import name '(?P<name>override|TypeAliasType)' from 'typing'", 12, ""),
+    (r"cannot import name '(?P<name>pairwise)' from 'itertools'", 10, ""),
+    (r"cannot import name '(?P<name>batched)' from 'itertools'", 12, ""),
+    (r"cannot import name '(?P<name>StrEnum|ReprEnum)' from 'enum'", 11, ""),
+    (r"cannot import name '(?P<name>UTC)' from 'datetime'", 11, ""),
+    (r"module 'datetime' has no attribute '(?P<name>UTC)'", 11, ""),
+    (r"cannot import name '(?P<name>TaskGroup|timeout|Runner)' from 'asyncio'", 11, ""),
+    (r"module 'asyncio' has no attribute '(?P<name>TaskGroup|timeout|Runner)'", 11, ""),
+    (r"TypeError: '(?:ABCMeta|type)' object is not subscriptable", 9, "types such as list[int]"),
+    (
+        r"TypeError: unsupported operand type\(s\) for \|: '(?:type|NoneType|_GenericAlias|"
+        r"types\.GenericAlias)' and '(?:type|NoneType|_GenericAlias|types\.GenericAlias)'",
+        10,
+        "types such as int | None",
+    ),
+    (r"^ +match [^\n]+:\n[ ^]+\nSyntaxError", 10, "a match statement"),
+    (r"^ +except ?\* ?[^\n]+:\n[ ^]+\nSyntaxError", 11, "except*"),
+    (r"^ +type \w+(?:\[[^\n]+\])? = [^\n]+\n[ ^]+\nSyntaxError", 12, "a type statement"),
+    (r"^ +(?:def|class) \w+\[[^\n]+\n[ ^]+\nSyntaxError", 12, "type parameters in brackets"),
+)
+
 
 def _runtime(e: Evidence) -> Cause | None:
     rules: dict[str, Callable[[Evidence], Cause | None]] = {
@@ -232,6 +274,7 @@ def _runtime(e: Evidence) -> Cause | None:
         "ruby": _ruby_runtime,
         "php": _php_runtime,
         "dotnet": _dotnet_runtime,
+        "rust": _rust_runtime,
     }
     rule = rules.get(e.part.language)
     return rule(e) if rule is not None else None
@@ -268,7 +311,38 @@ def _python_runtime(e: Evidence) -> Cause | None:
             return _wrong_runtime(
                 e, f"{place}, which Python 3.{minor + 1} removed.", f"3.{minor}", name
             )
-    return None
+    for pattern, minor, words in _PYTHON_ADDITIONS:
+        if int(current.partition(".")[2] or 99) >= minor:
+            continue
+        match = re.search(pattern, e.output, re.MULTILINE)
+        if match:
+            where = e.at(match.start())
+            name = words or match["name"]
+            place = f"{where} uses {name}" if where else f"A dependency uses {name}"
+            why = f"{place}, which Python {current} does not have yet."
+            return _wrong_runtime(e, why, f"3.{minor}", name)
+    return _newer_python(e, int(current.partition(".")[2] or 99))
+
+
+def _newer_python(e: Evidence, current: int) -> Cause | None:
+    """Code that this tool's own Python understands, and the project's does not."""
+
+    match = re.search(
+        r"File \"(?P<file>[^\"\n]+)\", line (?P<line>\d+)\n(?:[^\n]*\n){1,3}?SyntaxError", e.output
+    )
+    path = relative(match["file"], e.project) if match else ""
+    text = e.facts.tree.text(path) if path in e.facts.tree.entries else None
+    newest = max(versions.DEFAULT_PYTHON, min(sys.version_info[1], versions.PYTHON_MINORS[-1]))
+    minor = versions.DEFAULT_PYTHON if current < versions.DEFAULT_PYTHON else newest
+    if match is None or text is None or minor <= current:
+        return None
+    try:
+        ast.parse(text)
+    except (SyntaxError, ValueError, RecursionError):
+        return None
+    where = f"{path}:{match['line']}"
+    why = f"{where} is written in a way that Python 3.{current} does not understand yet."
+    return _wrong_runtime(e, why, f"3.{minor}", path)
 
 
 def _python_two(e: Evidence) -> Cause | None:
@@ -312,7 +386,50 @@ def _node_runtime(e: Evidence) -> Cause | None:
     if "digital envelope routines::unsupported" in e.output:
         why = "The project's build tools are too old for Node 17 and newer."
         return _wrong_runtime(e, why, "16", "openssl")
+    for pattern, major in _NODE_ADDITIONS:
+        match = re.search(pattern, e.output)
+        if match and current.isdigit() and int(current) < major:
+            where, name = e.at(match.start()), match["name"]
+            place = f"{where} uses {name}" if where else f"The project uses {name}"
+            why = f"{place}, which Node {current} does not have yet."
+            return _wrong_runtime(e, why, str(major), name)
     return None
+
+
+# The first long-term Node version that has something.
+_NODE_ADDITIONS: Final[tuple[tuple[str, int], ...]] = (
+    (r"ReferenceError: (?P<name>fetch|FormData|Headers|Request|Response) is not defined", 18),
+    (r"(?P<name>structuredClone) is not defined", 18),
+    (r"ReferenceError: (?P<name>crypto|CustomEvent) is not defined", 20),
+    (r"ReferenceError: (?P<name>WebSocket|navigator) is not defined", 22),
+    (r"\.(?P<name>findLast|findLastIndex|at) is not a function", 18),
+    (r"\.(?P<name>toSorted|toReversed|toSpliced|with) is not a function", 20),
+    (r"(?P<name>Object\.groupBy|Map\.groupBy|Promise\.withResolvers) is not a function", 22),
+    (r"node: bad option: (?P<name>--test|--env-file\S*)", 20),
+    (r"node: bad option: (?P<name>--experimental-strip-types)", 22),
+    (r"No such built-in module: (?P<name>node:test)", 20),
+    (r"No such built-in module: (?P<name>node:sqlite)", 22),
+    (r"Cannot find package '(?P<name>node:test)'", 20),
+)
+
+
+def _rust_runtime(e: Evidence) -> Cause | None:
+    current = e.part.runtime.removeprefix("Rust ")
+    if re.search(r"#!\[feature\]`? may not be used on the (?:stable|beta) release", e.output):
+        why = "The project uses features that only the nightly Rust compiler has."
+        return _wrong_runtime(e, why, "nightly", "nightly")
+    found = re.findall(r"requires rustc (1\.\d+)", e.output)
+    if re.search(r"feature `edition2024` is required", e.output):
+        found.append("1.85")
+    if not found:
+        return None
+    wanted = max(found, key=lambda text: int(text.partition(".")[2]))
+    name = re.search(r"package `([\w-]+)[^`]*` cannot be built", e.output) or re.search(
+        r"^\s+([\w-]+)@[\w.-]+ requires rustc", e.output, re.MULTILINE
+    )
+    who = name[1] if name else "A dependency"
+    why = f"{who} needs Rust {wanted} or newer, and the project uses Rust {current}."
+    return _wrong_runtime(e, why, wanted, who)
 
 
 def _java_runtime(e: Evidence) -> Cause | None:

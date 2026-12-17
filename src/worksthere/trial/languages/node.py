@@ -279,6 +279,7 @@ LANGUAGE: Final = Language(
     manifests=("package.json", "deno.json", "deno.jsonc"),
     suffixes=(".js", ".ts", ".jsx", ".tsx", ".mjs", ".cjs", ".vue", ".svelte", ".mts"),
     recipe=recipe,
+    loose=True,
 )
 
 __all__ = ["LANGUAGE", "dependencies", "manager_of", "recipe"]

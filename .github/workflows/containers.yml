@@ -1,0 +1,76 @@
+# The real command against real containers: healthy projects in every language, a broken
+# project for every cause, and the same projects again after the suggested repair.
+name: Containers
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: containers-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: python, groups: python }
+          - { name: room, groups: "room,targets" }
+          - { name: node, groups: node }
+          - { name: go-rust, groups: "go,rust" }
+          - { name: java, groups: java }
+          - { name: dotnet, groups: dotnet }
+          - { name: c-php-ruby, groups: "c,php,ruby" }
+          - { name: other, groups: other }
+          - { name: causes, groups: causes }
+          - { name: podman, groups: "room,go,php", engine: podman }
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.12.17"
+      - run: uv sync --locked --dev
+      - name: Check the sample projects
+        env:
+          WORKSTHERE_CONTAINERS: ${{ matrix.groups }}
+          WORKSTHERE_CONTAINERS_RESULTS: results
+          WORKSTHERE_ENGINE: ${{ matrix.engine }}
+        run: uv run --locked python -m pytest tests/containers -n 4 --durations=12
+      - name: Look for containers that were left behind
+        if: always()
+        run: |
+          engine="${{ matrix.engine || 'docker' }}"
+          "$engine" ps --all --filter label=worksthere=1 | tee left.txt
+          test "$(wc -l < left.txt)" = 1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: containers-${{ matrix.name }}
+          path: results
+
+  old-engine:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.12.17"
+      - run: uv sync --locked --dev
+      - run: |
+          docker pull --quiet ghcr.io/astral-sh/uv:python3.12-bookworm-slim
+          docker pull --quiet node:22-slim
+      - name: Compare two builds in real containers
+        env:
+          WORKSTHERE_DOCKER_TESTS: "1"
+        run: uv run --locked python -m pytest tests/integration/test_workbench.py
