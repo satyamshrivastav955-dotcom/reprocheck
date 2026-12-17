@@ -53,7 +53,8 @@ _PATTERNS: Final[tuple[tuple[str, re.Pattern[str]], ...]] = tuple(
         (
             "node",
             r"Cannot find (?:module|package) '(?P<name>[^'\n]+)'"
-            r"(?: (?:imported )?from '?(?P<user>[^'\n\s]+)'?)?",
+            r"(?: (?:imported )?from '?(?P<user>[^'\n\s]+)'?|"
+            r"\nRequire stack:\n- (?P<stack>[^\n]+))?",
         ),
         ("node", r"Can't resolve '(?P<name>[^'\n]+)'(?: in '(?P<folder>[^'\n]+)')?"),
         (
@@ -97,8 +98,9 @@ _PATTERNS: Final[tuple[tuple[str, re.Pattern[str]], ...]] = tuple(
         ),
         (
             "rust",
-            r"error\[E043[23]\]: (?:unresolved import `(?P<name>\w+)|failed to resolve: use of "
-            r"(?:undeclared crate or module|unresolved module or unlinked crate) `(?P<other>\w+))"
+            r"error\[E043[23]\]: (?:unresolved import `(?P<name>\w+)|(?:failed to resolve: use of "
+            r"(?:undeclared crate or module|unresolved module or unlinked crate)|"
+            r"cannot find module or crate) `(?P<other>\w+))"
             r"[^\n]*\s+--> (?P<user>[^\s:]+):(?P<line>\d+)",
         ),
         ("file", r"failed to read `(?P<name>[^`\n]+)`"),
@@ -111,8 +113,26 @@ _PATTERNS: Final[tuple[tuple[str, re.Pattern[str]], ...]] = tuple(
         (
             "java-class",
             r"(?P<user>[\w./-]+\.java):\[?(?P<line>\d+)(?:,\d+\])?:? (?:error: )?cannot find symbol"
-            r"(?:\n[^\n]*){0,2}?\n[^\n]*symbol: +class (?P<name>\w+)",
+            r"(?:\n[^\n]*){0,2}?\n[^\n]*symbol: +(?:class|variable) (?P<name>[A-Z]\w*)",
         ),
+        (
+            "java-class",
+            r"^e: (?:file://)?(?P<user>\S+\.kts?):(?P<line>\d+):\d+:? Unresolved reference:? "
+            r"'?(?P<name>[A-Z]\w*)",
+        ),
+        (
+            "java-class",
+            r"^\[error\] (?:-- (?:\[E\d+\] )?[\w ]*: )?(?P<user>\S+\.scala):(?P<line>\d+)"
+            r"(?::\d+)?[^\n]*(?:\n[^\n]*){0,4}?[Nn]ot found: (?:value |type |object )?"
+            r"(?P<name>[A-Z]\w*)",
+        ),
+        # Swift and Dart
+        (
+            "swift",
+            r"^(?P<user>\S+\.swift):(?P<line>\d+):\d+: error: cannot find (?:type )?"
+            r"'(?P<name>[A-Z]\w*)' in scope",
+        ),
+        ("file", r"Error when reading '(?P<name>[^'\n]+)': No such file"),
         (
             "dotnet",
             r"(?P<user>[\w./-]+\.(?:cs|fs))\((?P<line>\d+),\d+\): error CS(?:0246|0103): The "
@@ -131,12 +151,19 @@ _PATTERNS: Final[tuple[tuple[str, re.Pattern[str]], ...]] = tuple(
         # C and C++
         (
             "header",
-            r"^(?P<user>[^\s:]+):(?P<line>\d+):\d+: fatal error: '?(?P<name>[^\s:']+)'?"
+            # pip shows the messages of a compiler with spaces in front.
+            r"^[ \t]*(?P<user>[^\s:]+):(?P<line>\d+):\d+: fatal error: '?(?P<name>[^\s:']+)'?"
             r"(?: file not found|: No such file)",
         ),
         ("file", r"Cannot find source file:\s+(?P<name>\S+)"),
         ("file", r"add_subdirectory given source\s+\"(?P<name>[^\"\n]+)\"\s+which is not"),
         ("target", r"No rule to make target '(?P<name>[^'\n]+)'(?:, needed by '[^'\n]+')?"),
+        # Docker
+        (
+            "file",
+            r"failed to calculate checksum of ref [^\n\"]*\"/?(?P<name>[^\"\n]+)\": not found",
+        ),
+        ("file", r"COPY failed: [^\n]*\bstat (?:/\S*/docker-builder\d+/)?(?P<name>[^\s:]+): "),
         # The system
         (
             "library",
@@ -205,7 +232,8 @@ def misses(output: str, project: str) -> list[Miss]:
             name = groups["name"] or groups.get("other") or groups.get("third")
             if not name:
                 continue
-            user = relative(groups.get("user") or "", project) if groups.get("user") else ""
+            asked = groups.get("user") or groups.get("stack") or ""
+            user = relative(asked, project) if asked else ""
             if groups.get("folder"):
                 # Webpack names the folder; any file in it resolves names the same way.
                 user = posixpath.join(relative(groups["folder"] or "", project), "?")

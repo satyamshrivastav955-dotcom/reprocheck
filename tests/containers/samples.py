@@ -474,7 +474,7 @@ NODE = [
         "typescript",
         {
             "package.json": _package(
-                scripts={"build": "tsc", "test": "node --test dist"},
+                scripts={"build": "tsc", "test": "node --test dist/calc.test.js"},
                 devDependencies={"typescript": "^5.6.0", "@types/node": "^22.0.0"},
             ),
             "tsconfig.json": _json(
@@ -677,7 +677,8 @@ GO = [
             "calc.go": GO_CODE,
             "calc_test.go": GO_TESTS,
         },
-        passed=2,
+        # Go names packages, not single tests.
+        passed=1,
         headline="A fresh clone installs, builds and passes its tests.",
     ),
     Sample(
@@ -706,7 +707,7 @@ GO = [
         only_here={"settings.go": "package calc\n\nconst limit = 7\n"},
         verdict="broken",
         causes=("not-committed",),
-        says="settings.go is not in git",
+        says="calc.go:3 uses settings.go, which is not in git",
     ),
 ]
 
@@ -1718,7 +1719,7 @@ jobs:
             "requirements.txt": "jinja2\n",
         },
         verdict="broken",
-        causes=("dependency-changed", "dependency-changed"),
+        causes=("dependency-changed",),
         says="Jinja2 3.1 removed functions",
     ),
     Sample(

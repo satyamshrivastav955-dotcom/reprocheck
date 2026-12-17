@@ -99,7 +99,7 @@ class Evidence:
 
     @cached_property
     def output(self) -> str:
-        return self.outcome.output
+        return without_marks(self.outcome.output)
 
     @cached_property
     def misses(self) -> list[Miss]:
@@ -117,9 +117,11 @@ class Evidence:
         return f"{found[0]}:{found[1]}" if found else ""
 
     def where(self, miss: Miss) -> str:
-        if miss.user and miss.user in self.facts.tree.entries:
-            return f"{miss.user}:{miss.line}" if miss.line else miss.user
         found = self.at(miss.position)
+        if miss.user and miss.user in self.facts.tree.entries:
+            if not miss.line and found.startswith(f"{miss.user}:"):
+                return found
+            return f"{miss.user}:{miss.line}" if miss.line else miss.user
         if found or miss.kind not in {"python", "python-name"}:
             return found
         # The check of the import lines names a module, but not who imports it.
@@ -135,6 +137,14 @@ class Evidence:
 
         found = self.facts.here.first(*names)
         return self.facts.here.full(found) if found else names[-1]
+
+
+def without_marks(output: str) -> str:
+    """Node's test report puts ``# `` before everything that a test file prints."""
+
+    if not re.search(r"^# Subtest: ", output, re.MULTILINE):
+        return output
+    return re.sub(r"^# ", "", output, flags=re.MULTILINE)
 
 
 Rule = Callable[[Evidence], Cause | None]
@@ -408,7 +418,12 @@ def _is_build_output(miss: Miss, absent: Absent) -> bool:
 def _missing_by_name(e: Evidence) -> Cause | None:
     """Languages that report a class or function instead of a file."""
 
-    endings = {"java-class": (".java", ".kt"), "dotnet": (".cs", ".fs"), "php": (".php",)}
+    endings = {
+        "java-class": (".java", ".kt", ".scala"),
+        "dotnet": (".cs", ".fs"),
+        "php": (".php",),
+        "swift": (".swift",),
+    }
     for miss in e.misses:
         if miss.kind not in endings:
             continue
@@ -428,7 +443,8 @@ def _missing_by_name(e: Evidence) -> Cause | None:
         folder = posixpath.dirname(match["user"].removeprefix("./"))
         for item in e.facts.tree.left_out:
             if item.endswith(endings_) and posixpath.dirname(item) == folder:
-                miss = Miss("file", item, match.start(), match["user"].removeprefix("./"))
+                line = int(match.groupdict().get("line") or 0)
+                miss = Miss("file", item, match.start(), match["user"].removeprefix("./"), line)
                 absent = Absent("left out", item, item, e.facts.ignored(item))
                 cause = _absent(e, miss, absent)
                 if cause is not None and cause.key not in e.known:
@@ -888,7 +904,7 @@ def diagnose(evidence: Evidence) -> Cause | None:
 # --- without an explanation ------------------------------------------------------------
 
 _NOISE: Final = re.compile(
-    r"^\s*(?:npm (?:error|ERR!) (?:A complete log|This is related|\s*$|Lifecycle|"
+    r"^\s*(?:=+ .* =+$|npm (?:error|ERR!) (?:A complete log|This is related|\s*$|Lifecycle|"
     r"code (?:ELIFECYCLE|\d+)|errno|"
     r"command|path|workspace|location|at |node v|cwd)|error Command failed|"
     r"info Visit|make(?:\[\d+\])?: \*\*\*|"
@@ -913,7 +929,7 @@ def _line_at(text: str, position: int) -> str:
 def essence(output: str, limit: int = 6) -> list[str]:
     """The few lines of an output that say most about a failure."""
 
-    lines = [line.rstrip() for line in output.splitlines()]
+    lines = [line.rstrip() for line in without_marks(output).splitlines()]
     traceback = max(
         (i for i, line in enumerate(lines) if line.startswith("Traceback (")), default=-1
     )

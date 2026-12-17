@@ -54,6 +54,8 @@ def outputs(room: ContainerRoom, folder: str) -> dict[str, str]:
         [f"-path './{name}/*' -o -path './*/{name}/*'" for name in _RESULTS]
         + [f"-name '{name}'" for name in _PACKAGES]
     )
+    # A C program has no ending that says what it is, but it is marked as a program.
+    kept += " -o -perm -u+x ! -name '*.sh' ! -name 'config*' ! -name libtool"
     script = (
         f"find . \\( {skipped} \\) -prune -o -type f -cnewer {room.marker} \\( {kept} \\) "
         "-size -500M -print0 | sort -z | head -z -n 3000 | xargs -0 -r sha256sum --"

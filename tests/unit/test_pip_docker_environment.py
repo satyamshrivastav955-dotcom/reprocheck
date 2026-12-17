@@ -36,6 +36,7 @@ class PipDockerEnvironmentTests(unittest.TestCase):
             }
             with (
                 patch.dict(os.environ, host),
+                patch.object(executor_module, "container_user", return_value=None),
                 patch.object(executor_module.shutil, "which", return_value="docker"),
                 patch.object(
                     executor_module,

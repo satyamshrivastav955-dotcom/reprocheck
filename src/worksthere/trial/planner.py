@@ -74,7 +74,7 @@ def make_plan(tree: Tree, folder: str, options: Options) -> Plan:
                 plan.parts.append(_part(below, languages[0][0], jobs, options, languages))
         plan.others = [here.full(path) for path in inner[MAX_PARTS:]]
         if not plan.parts:
-            generic = _generic(here)
+            generic = _from_workflow(here, jobs) or _generic(here)
             if generic is not None:
                 plan.parts.append(generic)
             elif found:
@@ -131,7 +131,22 @@ def _projects_below(here: Folder) -> list[str]:
             continue
         if is_project(Folder(here.tree, here.full(path))):
             found.append(path)
-    return found
+    used = _built_by_others(here, found)
+    return [path for path in found if path not in used]
+
+
+def _built_by_others(here: Folder, folders: list[str]) -> set[str]:
+    """.NET projects that another one refers to, such as the library that tests check."""
+
+    used = set()
+    for path in folders:
+        folder = Folder(here.tree, here.full(path))
+        for file in folder.top("*.csproj", "*.fsproj", "*.vbproj"):
+            text = folder.text(file) or ""
+            for other in re.findall(r"<ProjectReference\s+Include=\"([^\"]+)\"", text):
+                target = posixpath.normpath(f"{path}/{other.replace(chr(92), '/')}")
+                used.add(posixpath.dirname(target))
+    return used
 
 
 # --- the project's own settings --------------------------------------------------------
@@ -499,6 +514,20 @@ def _tool(name: str, version: str, part: Part) -> tuple[list[str], list[str]]:
 
 
 # --- anything else ---------------------------------------------------------------------
+
+
+def _from_workflow(here: Folder, jobs: list[Job]) -> Part | None:
+    """The tests of the workflow, for scripts and for languages this tool does not know."""
+
+    for job in jobs:
+        tests = job.of("test")
+        if tests and all(line.folder == here.path for line in tests):
+            planned = _from_job(Part(here.path, "", "Workflow", "", BASE_IMAGE), job, here)
+            # Without the action that installs a language its commands cannot run.
+            if planned is not None and not job.versions:
+                _learn(planned, job, "", here)
+                return planned
+    return None
 
 
 def _generic(here: Folder) -> Part | None:

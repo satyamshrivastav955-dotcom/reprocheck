@@ -33,11 +33,15 @@ class Counts:
     def text(self) -> str:
         """``148 passed, 2 failed``"""
 
-        word = "" if self.unit == "tests" else f" {self.unit}"
-        parts = [f"{self.passed:,}{word} passed"] if self.passed or not self.failed else []
+        parts = [f"{self._count(self.passed)} passed"] if self.passed or not self.failed else []
         if self.failed:
-            parts.append(f"{self.failed:,}{word} failed")
+            parts.append(f"{self._count(self.failed)} failed")
         return ", ".join(parts)
+
+    def _count(self, number: int) -> str:
+        if self.unit == "tests":
+            return f"{number:,}"
+        return f"{number:,} {self.unit.removesuffix('s') if number == 1 else self.unit}"
 
 
 def _number(match: re.Match[str], name: str) -> int:
@@ -128,6 +132,13 @@ _FORMATS: Final[tuple[tuple[re.Pattern[str], Reader, bool], ...]] = tuple(
         (
             r"^(?P<total>\d+) tests? completed, (?P<failed>\d+) failed"
             r"(?:, (?P<skipped>\d+) skipped)?",
+            _total,
+            True,
+        ),
+        # sbt: "[info] Passed: Total 148, Failed 0, Errors 0, Passed 148"
+        (
+            r"^\[\w+\] (?:Passed|Failed|Error): Total (?P<total>\d+), Failed (?P<failed>\d+), "
+            r"Errors (?P<errors>\d+), Passed \d+(?:, (?:Ignored|Skipped) (?P<skipped>\d+))?",
             _total,
             True,
         ),
@@ -256,4 +267,19 @@ def count_tests(output: str) -> Counts | None:
     return best
 
 
-__all__ = ["Counts", "count_tests"]
+def junit(text: str) -> Counts | None:
+    """The totals of XML reports in JUnit's format, which have one entry for each class."""
+
+    total = Counts()
+    for tag in re.findall(r"<testsuite [^>]*>", text):
+        found = {
+            name: int(number)
+            for name, number in re.findall(r"\b(tests|failures|errors|skipped)=\"(\d+)\"", tag)
+        }
+        failed = found.get("failures", 0) + found.get("errors", 0)
+        skipped = found.get("skipped", 0)
+        total += Counts(found.get("tests", 0) - failed - skipped, failed, skipped)
+    return total if total != Counts() else None
+
+
+__all__ = ["Counts", "count_tests", "junit"]

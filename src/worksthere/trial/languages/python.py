@@ -375,6 +375,8 @@ def _part(folder: Folder, version: str, manager: str) -> Part:
             "PIP_PROGRESS_BAR": "off",
             "UV_LINK_MODE": "copy",
             "UV_NO_PROGRESS": "1",
+            # uv's own image puts tools into a folder that only root may change.
+            "UV_TOOL_BIN_DIR": f"{HOME}/.local/bin",
             # Windows without a screen, for libraries that draw.
             "MPLBACKEND": "Agg",
             "SDL_VIDEODRIVER": "dummy",

@@ -76,6 +76,87 @@ CASES = {
         "git add src/api.js",
         left_out=("src/api.js",),
     ),
+    "node module in the letter case of Windows": Case(
+        {
+            "package.json": '{"name": "calc", "scripts": {"test": "node --test"}}',
+            "calc.js": "",
+            "test/calc.test.js": "",
+        },
+        "TAP version 13\n# node:internal/modules/cjs/loader:1430\n#   throw err;\n#   ^\n"
+        "# Error: Cannot find module '../Calc'\n# Require stack:\n"
+        "# - $PROJECT/test/calc.test.js\n"
+        "#     at Function._resolveFilename (node:internal/modules/cjs/loader:1430:15)\n"
+        "#     at require (node:internal/modules/helpers:147:16)\n"
+        "#     at Object.<anonymous> ($PROJECT/test/calc.test.js:3:17)\n"
+        "# Subtest: test/calc.test.js\nnot ok 1 - test/calc.test.js\n"
+        "# tests 1\n# pass 0\n# fail 1\n",
+        "letter-case",
+        "test/calc.test.js:3 uses ../Calc, but the file is named calc.js.",
+        "Write the name exactly as the file has it: calc.js",
+    ),
+    "java class left out": Case(
+        {"pom.xml": "<project/>", "src/main/java/com/example/Calc.java": ""},
+        "[ERROR] COMPILATION ERROR : \n[INFO] ----\n"
+        "[ERROR] $PROJECT/src/main/java/com/example/Calc.java:[4,66] cannot find symbol\n"
+        "  symbol:   variable Limits\n  location: class com.example.Calc\n[INFO] 1 error\n",
+        "not-committed",
+        "src/main/java/com/example/Calc.java:4 uses Limits, but "
+        "src/main/java/com/example/Limits.java is not in git.",
+        "git add src/main/java/com/example/Limits.java",
+        step="build",
+        left_out=("src/main/java/com/example/Limits.java",),
+    ),
+    "kotlin class left out": Case(
+        {"build.gradle.kts": 'plugins { kotlin("jvm") }', "src/main/kotlin/Calc.kt": ""},
+        "> Task :compileKotlin FAILED\n"
+        "e: file://$PROJECT/src/main/kotlin/Calc.kt:3:9 Unresolved reference 'Limits'.\n",
+        "not-committed",
+        "src/main/kotlin/Calc.kt:3 uses Limits, but src/main/kotlin/Limits.kt is not in git.",
+        "git add src/main/kotlin/Limits.kt",
+        step="build",
+        left_out=("src/main/kotlin/Limits.kt",),
+    ),
+    "scala object left out": Case(
+        {"build.sbt": "", "src/main/scala/Calc.scala": ""},
+        "[error] -- [E006] Not Found Error: $PROJECT/src/main/scala/Calc.scala:2:21 \n"
+        "[error] 2 |  def add(a: Int) = a + Limits.least\n[error]   |                    ^^^^^^\n"
+        "[error]   |                    Not found: Limits\n",
+        "not-committed",
+        "src/main/scala/Calc.scala:2 uses Limits, but src/main/scala/Limits.scala is not in git.",
+        "git add src/main/scala/Limits.scala",
+        step="build",
+        left_out=("src/main/scala/Limits.scala",),
+    ),
+    "swift type left out": Case(
+        {"Package.swift": "", "Sources/Calc/Calc.swift": ""},
+        "$PROJECT/Sources/Calc/Calc.swift:2:48: error: cannot find 'Limits' in scope\n",
+        "not-committed",
+        "Sources/Calc/Calc.swift:2 uses Limits, but Sources/Calc/Limits.swift is not in git.",
+        "git add Sources/Calc/Limits.swift",
+        step="build",
+        left_out=("Sources/Calc/Limits.swift",),
+    ),
+    "go file left out": Case(
+        {"go.mod": "module example.com/calc\n\ngo 1.24\n", "calc.go": "package calc\n"},
+        "# example.com/calc\n./calc.go:3:27: undefined: limit\n",
+        "not-committed",
+        "calc.go:3 uses settings.go, which is not in git.",
+        "git add settings.go",
+        step="build",
+        left_out=("settings.go",),
+    ),
+    "file of a Dockerfile left out": Case(
+        {"Dockerfile": "FROM alpine:3.20\nCOPY settings.txt /settings.txt\n"},
+        "#4 [2/2] COPY settings.txt /settings.txt\n"
+        '#4 ERROR: failed to calculate checksum of ref p4xfr::sa3q: "/settings.txt": not found\n'
+        "ERROR: failed to build: failed to solve: failed to compute cache key: failed to calculate "
+        'checksum of ref p4xfr::sa3q: "/settings.txt": not found\n',
+        "not-committed",
+        "settings.txt is needed, but it is not in git.",
+        "git add settings.txt",
+        step="build",
+        left_out=("settings.txt",),
+    ),
     "header left out": Case(
         {"Makefile": "test:\n\t./t\n", "main.c": '#include "config.h"\nint main(){}\n'},
         "main.c:1:10: fatal error: config.h: No such file or directory\n",
@@ -114,6 +195,16 @@ CASES = {
         "undeclared",
         "main.go:5 imports github.com/gin-gonic/gin, but go.mod does not list it.",
         "go mod tidy",
+        step="build",
+    ),
+    "rust crate undeclared, since Rust 1.90": Case(
+        {"Cargo.toml": "[package]\nname = 'calc'\nversion = '0.1.0'\n", "src/lib.rs": ""},
+        "   Compiling calc v0.1.0 ($PROJECT)\n"
+        "error[E0433]: cannot find module or crate `itoa` in this scope\n --> src/lib.rs:11:5\n"
+        "  |\n11 |     itoa::Buffer::new().format(n).to_string()\n",
+        "undeclared",
+        "src/lib.rs:11 uses itoa, but Cargo.toml does not list it.",
+        "cargo add itoa",
         step="build",
     ),
     "rust crate undeclared": Case(
@@ -261,6 +352,19 @@ CASES = {
         "system-package",
         "It needs libGL.so.1, and nothing tells people to install it.",
         "Mention it in the README: sudo apt install libgl1",
+    ),
+    "header that a Python package needs": Case(
+        {"requirements.txt": "PyAudio==0.2.14\n", "main.py": "import pyaudio\n"},
+        "  × Building wheel for PyAudio (pyproject.toml) did not run successfully.\n"
+        "      src/pyaudio/device_api.c:9:10: fatal error: portaudio.h: No such file or directory\n"
+        '          9 | #include "portaudio.h"\n      compilation terminated.\n'
+        "  ERROR: Failed building wheel for PyAudio\n"
+        "ERROR: Failed to build installable wheels for some pyproject.toml based projects "
+        "(PyAudio)\n",
+        "system-package",
+        "It needs portaudio.h, and nothing tells people to install it.",
+        "Mention it in the README: sudo apt install portaudio19-dev",
+        step="install",
     ),
     "header of a system library": Case(
         {"Makefile": "test:\n\t./t\n", "main.c": "#include <curl/curl.h>\n"},

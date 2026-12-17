@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -82,11 +81,8 @@ def test_a_project_is_checked_here_only_with_permission(tmp_path: Path) -> None:
 
 
 def test_a_missing_file_comes_with_its_fix(tmp_path: Path) -> None:
-    root = make_repo(tmp_path / "app", {**GOOD, "test_calc.py": GOOD["test_calc.py"]})
-    subprocess.run(["git", "-C", str(root), "rm", "--cached", "-q", "calc.py"], check=True)
-    subprocess.run(
-        ["git", "-C", str(root), "-c", "commit.gpgsign=false", "commit", "-qm", "x"], check=True
-    )
+    calc = {"calc.py": GOOD["calc.py"]}
+    root = make_repo(tmp_path / "app", {"test_calc.py": GOOD["test_calc.py"]}, later=calc)
 
     result = payload(
         call(
