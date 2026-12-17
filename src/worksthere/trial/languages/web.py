@@ -9,7 +9,7 @@ from typing import Final
 from ... import versions
 from ..plan import Part, Step
 from ..tree import Folder
-from .base import HOME, Language
+from .base import HOME, Language, forced
 
 # --- PHP -------------------------------------------------------------------------------
 
@@ -34,6 +34,7 @@ def php(folder: Folder, hint: str = "") -> Part | None:
     pinned = request is not None and request.source != "composer.json"
     if match and match[0] in versions.PHP_VERSIONS and not pinned:
         version = match[0]
+    version = forced(hint) or version
     names = _required(folder)
     part = Part(
         folder=folder.path,
@@ -133,6 +134,7 @@ def ruby(folder: Folder, hint: str = "") -> Part | None:
     version = request.version if request else versions.DEFAULT_RUBY
     if match and match[0] in versions.RUBY_VERSIONS and request is None:
         version = match[0]
+    version = forced(hint) or version
     gemfile = folder.text("Gemfile") or ""
     part = Part(
         folder=folder.path,

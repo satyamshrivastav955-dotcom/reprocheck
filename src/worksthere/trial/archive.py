@@ -58,13 +58,11 @@ class ArchiveTree(Tree):
             raise ArchiveError(f"{location.name} is damaged or is not an archive.") from error
         if sum(entry.size for entry in found.values()) > _MAX_TOTAL:
             raise ArchiveError(f"{location.name} unpacks to more than 4 GB.")
+        found = {path: entry for path, entry in found.items() if not _is_junk(path)}
         prefix = _outer_folder(found)
         kept = {}
         for path, entry in found.items():
             short = path[len(prefix) :]
-            parts = short.split("/")
-            if _JUNK_FOLDERS.intersection(parts[:-1]) or parts[-1] in _JUNK_FILES:
-                continue
             kept[short] = Entry(short, entry.size, entry.executable, entry.link)
         self._prefix = prefix
         name = re.sub(r"\.(?:zip|tar|tgz)(?:\.\w+)?$", "", location.name, flags=re.IGNORECASE)
@@ -130,17 +128,19 @@ def _is_script(archive: zipfile.ZipFile, info: zipfile.ZipInfo) -> bool:
         return stream.read(2) == b"#!"
 
 
+def _is_junk(path: str) -> bool:
+    """Files that programs and systems add, which nobody meant to share."""
+
+    *folders, name = path.split("/")
+    return bool(_JUNK_FOLDERS.intersection(folders)) or name in _JUNK_FILES
+
+
 def _outer_folder(found: dict[str, Entry]) -> str:
     """The folder that wraps everything, as in archives made from one folder."""
 
     prefix = ""
     while True:
-        tops = {
-            path[len(prefix) :].split("/", 1)[0]
-            for path in found
-            if posixpath.basename(path) not in _JUNK_FILES
-            and "__MACOSX" not in path[len(prefix) :].split("/", 1)[0]
-        }
+        tops = {path[len(prefix) :].split("/", 1)[0] for path in found}
         only = next(iter(tops)) if len(tops) == 1 else None
         if only is None or prefix + only in found:
             return prefix

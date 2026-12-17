@@ -11,7 +11,7 @@ from __future__ import annotations
 import itertools
 import re
 from collections.abc import Iterator, Mapping
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from typing import Any, Final
 
 from .. import versions
@@ -52,6 +52,8 @@ class Job:
     extensions: list[str] = field(default_factory=list)
     image: str = ""
     submodules: bool = False
+    # How many combinations of its matrix run on Linux.
+    width: int = 1
     score: float = 0.0
 
     @property
@@ -127,10 +129,13 @@ def _score(job: Job, path: str) -> float:
         r"codeql|scorecard|stale|label|format|style|typecheck|mypy|audit|security|wheels?|"
         r"downstream|minimal|lowest|oldest|msrv|wasm|cross|musl|\barm|sanitiz|valgrind|size|"
         r"compat|ecosystem|leak|stress|race|graal|native|reproduc|smoke|32|endian|i386|guard|"
-        r"version|bump|migrat|redistribut|baseline|check-|unstable|update|sync|copilot|agent|perf",
+        r"version|bump|migrat|redistribut|baseline|\bchecks?\b|check-|unstable|update|sync|copilot|"
+        r"agent|perf|phpstan|psalm|static|schema|types?\b|installer|cuda|gpu|[al]san\b",
         name,
     ):
         score -= 8
+    # The job that tries many versions is the main one.
+    score += min(job.width - 1, 6) * 0.5
     score -= 5 * sum(1 for line in job.of("install", "build", "test") if not line.known)
     score -= 10 * bool(job.of("docker")) + 3 * bool(job.of("browser"))
     score -= sum(1.5 for line in job.of("other") if not _is_simple(line.command))
@@ -139,10 +144,13 @@ def _score(job: Job, path: str) -> float:
     return score - len(job.services) - 0.1 * len(job.lines)
 
 
-_NARROW: Final = re.compile(
-    r"\s(?:-p|--package|--filter|-run|-k|-m|--shard|--features?|-F|--test|--bench\w*)[ =]\S"
-    r"|\s(?:test-|test:)\S+"
+# Options that pick out some of the tests.
+_SELECTED: Final = re.compile(
+    r"\s(?:--package|--filter|-run|-k|--shard|--features?|-F|--test|--bench\w*)[ =]\S"
+    r"|\bcargo\b.*\s-p[ =]\S"
+    r"|\s-m[ =][\"']?(?!not\b|pytest|unittest|tox|nox|coverage|pip|trial|nose)\w"
 )
+_NARROW: Final = re.compile(rf"{_SELECTED.pattern}|\s(?:test-|test:)\S+")
 _SIMPLE: Final = re.compile(
     r"^(?:cp|mv|mkdir|touch|chmod|ln|sed|export|echo|printf|git config|rm|unset|ulimit)\s"
     r"|^[A-Za-z_]\w*=\S*$"
@@ -355,6 +363,7 @@ class _Reader:
         chosen = self._matrix(job, facts)
         if chosen is None:
             return
+        chosen.pop("*width", None)
         local = {**facts, "matrix": chosen}
         given = {
             key: _filled(value, local)
@@ -386,11 +395,11 @@ class _Reader:
         found = combinations(table)
         if not found:
             return {}
-        best = max(
-            found, key=lambda item: sum(preference(key, value) for key, value in item.items())
-        )
-        score = sum(preference(key, value) for key, value in best.items())
-        return best if score > -500 else None
+        scores = [sum(preference(key, value) for key, value in item.items()) for item in found]
+        best = scores.index(max(scores))
+        if scores[best] <= -500:
+            return None
+        return {**found[best], "*width": str(sum(score > -500 for score in scores))}
 
     def _job(
         self,
@@ -406,6 +415,7 @@ class _Reader:
         chosen = self._matrix(job, facts)
         if chosen is None:
             return None
+        width = int(chosen.pop("*width", "1")) if isinstance(chosen, dict) else 1
         facts = {**facts, "matrix": chosen}
         runs_on = job.get("runs-on")
         machine = " ".join(
@@ -417,7 +427,7 @@ class _Reader:
             return None
         env = {**env, **_known_env(job.get("env"), facts)}
         facts["env"] = env
-        found = Job(path, name)
+        found = Job(path, name, width=width)
         container = job.get("container")
         image = container.get("image") if isinstance(container, dict) else container
         if isinstance(image, str):
@@ -769,13 +779,18 @@ def fitness(job: Job, language: str) -> float:
     return score
 
 
-def for_folder(job: Job, folder: str) -> Job:
-    """The job as seen from one folder, when its commands run there."""
+def is_partial(job: Job) -> bool:
+    """Whether the job only runs a chosen part of the tests."""
 
-    if folder == ".":
-        return job
-    inside = [line for line in job.lines if line.folder in {folder, "."}]
-    return replace(job, lines=inside)
+    return all(_SELECTED.search(joined(line.command)) for line in job.of("test"))
 
 
-__all__ = ["Job", "Line", "combinations", "fitness", "for_folder", "preference", "read_jobs"]
+__all__ = [
+    "Job",
+    "Line",
+    "combinations",
+    "fitness",
+    "is_partial",
+    "preference",
+    "read_jobs",
+]

@@ -164,8 +164,9 @@ _RULES: Final[tuple[tuple[str, re.Pattern[str]], ...]] = tuple(
             r"git|gh|hub|"
             r"\S+ (?:--version|-V|-v|-version|version))(?=\s|$)"
             rf"|^{_RUNNER} (?:run |run-script |-r |--filter \S+ )*(?:{_LINT})(?=[\s:]|$)"
-            r"|^(?:make|just|task) (?:\S+ )*(?:lint|fmt|format|docs?|vet|typecheck|coverage-report)"
-            r"(?=\s|$)|^(?:tox|nox) .*\b(?:lint|mypy|docs?|pre-commit|typing|style|flake8|ruff)\b",
+            r"|^(?:make|just|task) (?:\S+ )*(?:check-)?(?:lint|fmt|format|style|docs?|vet|types?|"
+            r"typecheck|coverage-report)(?:-check)?(?=\s|$)|"
+            r"^(?:tox|nox) .*\b(?:lint|mypy|docs?|pre-commit|typing|style|flake8|ruff)\b",
         ),
         (
             "test",

@@ -83,8 +83,9 @@ class Part:
     refusal: str = ""
     # Tried when this plan fails and nothing explains why.
     alternative: Part | None = None
-    # Programs on this computer that --local needs.
+    # Programs on this computer that --local needs, and the Python that it uses.
     programs: tuple[str, ...] = ()
+    interpreter: str = ""
 
     @property
     def title(self) -> str:

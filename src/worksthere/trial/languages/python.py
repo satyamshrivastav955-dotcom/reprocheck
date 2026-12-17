@@ -21,7 +21,7 @@ from ..pyimports import (
     scan,
 )
 from ..tree import Folder
-from .base import HOME, Language, make_targets
+from .base import HOME, Language, forced, make_targets, readme_version
 
 _TEST_NAMES: Final[tuple[str, ...]] = (
     "test",
@@ -340,6 +340,9 @@ def image_for(version: str) -> str:
 
 
 def _version(folder: Folder, hint: str) -> tuple[str, list[str]]:
+    wanted = forced(hint)
+    if wanted:
+        return wanted, []
     request = versions.python_version(folder)
     notes = [request.note] if request is not None and request.note else []
     if request is not None and request.source != "requires-python":
@@ -351,7 +354,9 @@ def _version(folder: Folder, hint: str) -> tuple[str, list[str]]:
         return request.version, notes
     pipfile = _table(folder.toml("Pipfile"), "requires").get("python_version")
     conda = next((p for p in _conda_packages(folder) if re.match(r"python\s*[=<>]", p)), "")
-    match = re.search(r"3\.(\d+)", pipfile if isinstance(pipfile, str) else conda)
+    named = pipfile if isinstance(pipfile, str) else conda
+    named = named or readme_version(folder, "Python", r"3\.\d+") or ""
+    match = re.search(r"3\.(\d+)", named)
     if match and int(match[1]) in versions.PYTHON_MINORS:
         return f"3.{match[1]}", notes
     return f"3.{versions.DEFAULT_PYTHON}", notes

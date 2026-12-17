@@ -6,6 +6,7 @@ name such as ``aux.c`` or a hook script cannot do anything here.
 
 from __future__ import annotations
 
+import itertools
 import re
 import shutil
 import subprocess
@@ -252,6 +253,7 @@ class CommitTree(Tree):
             prefix="worksthere-link-", ignore_cleanup_errors=True
         )
         self._base = Path(self._holder.name)
+        self._numbers = itertools.count()
         self._stores: list[_Store] = []
         self._objects: dict[str, tuple[_Store, str]] = {}
         try:
@@ -269,7 +271,7 @@ class CommitTree(Tree):
         self._git: Path | None = None
 
     def _open(self, url: str, ref: str) -> _Store:
-        store = _Store(self._base / f"store{len(self._stores)}", url, ref)
+        store = _Store(self._base / f"store{next(self._numbers)}", url, ref)
         self._stores.append(store)
         return store
 
@@ -288,15 +290,31 @@ class CommitTree(Tree):
         return found
 
     def _add_submodules(self, store: _Store, prefix: str) -> None:
+        """Fetch submodules side by side; a project may have dozens of small ones."""
+
+        from concurrent.futures import ThreadPoolExecutor
+
         wanted = {path: name for mode, name, path, _ in store.listing() if mode == "160000"}
+        jobs: list[tuple[str, str, str]] = []
         for path, url in store.modules():
             address = _module_address(url, store.url)
-            if path not in wanted or address is None or len(self._stores) > _MAX_SUBMODULES:
-                continue
+            room = _MAX_SUBMODULES - len(self._stores) - len(jobs)
+            if path in wanted and address is not None and room > 0:
+                jobs.append((path, address, wanted[path]))
+        if not jobs:
+            return
+
+        def fetch(job: tuple[str, str, str]) -> _Store | GitError:
             try:
-                inner = self._open(address, wanted[path])
+                return self._open(job[1], job[2])
             except GitError as error:
-                self.notes.append(f"The submodule {prefix + path} could not be fetched: {error}")
+                return error
+
+        with ThreadPoolExecutor(8) as pool:
+            fetched = list(pool.map(fetch, jobs))
+        for (path, _, _), inner in zip(jobs, fetched, strict=True):
+            if isinstance(inner, GitError):
+                self.notes.append(f"The submodule {prefix + path} could not be fetched: {inner}")
                 continue
             for entry in self._entries(inner, f"{prefix}{path}/"):
                 self.entries[entry.path] = entry
