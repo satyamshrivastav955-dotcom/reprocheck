@@ -204,7 +204,7 @@ _CODE_FILE: Final = (
     r"c|h|cc|cpp|cxx|hpp|cs|php|rb|rake|ex|exs|dart|swift|sh|html|css|scss)"
 )
 _PLACES: Final = re.compile(
-    rf"File \"(?P<a>[^\"\n]+)\", line (?P<b>\d+)|\(?(?P<c>{_CODE_FILE})[:(](?P<d>\d+)"
+    rf"File \"(?P<a>[^\"\n]+)\", line (?P<b>\d+)|\(?(?:File )?(?P<c>{_CODE_FILE})[:(](?P<d>\d+)"
 )
 
 

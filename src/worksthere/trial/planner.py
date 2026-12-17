@@ -8,7 +8,7 @@ from dataclasses import dataclass, replace
 from typing import Any, Final
 
 from .. import versions
-from .languages import BY_NAME, Language, is_project, ranked
+from .languages import BY_NAME, Language, holds_program, is_project, ranked
 from .languages.base import BASE_IMAGE, HOME, make_targets
 from .languages.web import php_tools
 from .plan import Part, Plan, Service, Step, Variables, variables
@@ -98,7 +98,9 @@ def _apart(here: Folder, main: Part) -> list[str]:
     apart = []
     for path in _projects_below(here):
         found = ranked(Folder(here.tree, here.full(path)))
-        if not found or found[0][1] is None or found[0][0].name == main.language:
+        if not found or found[0][0].name == main.language:
+            continue
+        if found[0][1] is None and not holds_program(Folder(here.tree, here.full(path))):
             continue
         if not re.search(rf"(?<![\w-]){re.escape(path)}(?![\w-])", said):
             apart.append(here.full(path))
@@ -131,6 +133,15 @@ def _projects_below(here: Folder) -> list[str]:
             continue
         if is_project(Folder(here.tree, here.full(path))):
             found.append(path)
+    if not here.top("*.py"):
+        # "backend/app.py" beside "frontend/package.json", without a list of packages.
+        found += [
+            path
+            for path in folders
+            if "/" not in path
+            and not any(f"{other}/".startswith(f"{path}/") for other in found)
+            and holds_program(Folder(here.tree, here.full(path)))
+        ]
     used = _built_by_others(here, found)
     return [path for path in found if path not in used]
 
@@ -243,7 +254,8 @@ def _configured(here: Folder, settings: dict[str, Any], jobs: list[Job], options
     limit = settings.get("timeout")
     if isinstance(limit, (int, float)) and limit > 0:
         base.steps = [
-            step if step.limit else replace(step, limit=float(limit)) for step in base.steps
+            step if step.limit and step.name != "notebook" else replace(step, limit=float(limit))
+            for step in base.steps
         ]
     base.source = CONFIG
     return base
@@ -572,7 +584,9 @@ def _apply(part: Part, options: Options) -> None:
         current.env.update(dict(options.env))
         if options.limit:
             current.steps = [
-                step if step.stays_up else replace(step, limit=options.limit)
+                step
+                if step.stays_up and step.name != "notebook"
+                else replace(step, limit=options.limit)
                 for step in current.steps
             ]
         current = current.alternative

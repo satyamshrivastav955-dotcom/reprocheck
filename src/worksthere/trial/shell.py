@@ -23,6 +23,8 @@ def units(script: str) -> list[str]:
 
     found: list[str] = []
     current: list[str] = []
+    # The same lines without the texts that "<<" hands to a command.
+    code: list[str] = []
     ending: str | None = None
     for line in script.replace("\r\n", "\n").split("\n"):
         if ending is not None:
@@ -33,11 +35,12 @@ def units(script: str) -> list[str]:
             if not current and (not line.strip() or line.lstrip().startswith("#")):
                 continue
             current.append(line)
+            code.append(line)
             heredoc = re.search(r"<<-?\s*([\"']?)(\w+)\1", line)
             ending = heredoc[2] if heredoc else None
-        if ending is None and _complete("\n".join(current)):
+        if ending is None and _complete("\n".join(code)):
             found.append("\n".join(current).strip())
-            current = []
+            current, code = [], []
     if current:
         found.append("\n".join(current).strip())
     return [unit for unit in found if unit]

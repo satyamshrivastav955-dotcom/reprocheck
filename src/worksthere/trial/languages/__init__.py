@@ -96,4 +96,10 @@ def is_project(folder: Folder) -> bool:
     )
 
 
-__all__ = ["BY_NAME", "LANGUAGES", "Language", "is_project", "ranked"]
+def holds_program(folder: Folder) -> bool:
+    """Whether a folder without such a file still is a program, such as ``backend/app.py``."""
+
+    return bool(folder.first(*python.ENTRY_POINTS)) and not folder.first("__init__.py")
+
+
+__all__ = ["BY_NAME", "LANGUAGES", "Language", "holds_program", "is_project", "ranked"]

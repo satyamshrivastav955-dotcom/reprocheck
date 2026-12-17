@@ -7,14 +7,14 @@ The files are parsed, never run.  Imports that a program can live without, insid
 from __future__ import annotations
 
 import ast
-import json
-import posixpath
 import re
 import sys
 import warnings
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Final
 
+from .notebooks import PROVIDED, python
 from .tree import Folder
 
 _MAX_FILES: Final[int] = 3000
@@ -25,88 +25,216 @@ _FORMER_STANDARD: Final[frozenset[str]] = frozenset(
     symbol telnetlib uu xdrlib formatter macpath asyncio dummy_threading _bootlocale""".split()
 )
 STANDARD: Final[frozenset[str]] = frozenset(sys.stdlib_module_names) | _FORMER_STANDARD
-_IGNORED_FOLDERS: Final = re.compile(
+IGNORED_FOLDERS: Final = re.compile(
     r"(?:^|/)(?:docs?|examples?|samples?|benchmarks?|templates?|cookiecutter\S*|\{\{.*|"
     r"fixtures?|testdata|test_data|third_party|vendor|_vendor|external|extern|scripts?|tools?|"
     r"node_modules|site-packages|migrations|\.\w+)/"
 )
+# Never the project's own code, even when there is nothing else.
+_FOREIGN: Final = re.compile(
+    r"(?:^|/)(?:third_party|_?vendor|node_modules|site-packages|\{\{.*|\.\w+)/"
+)
 
 # Import names that differ from the name used with pip.
 PACKAGE_NAMES: Final[dict[str, str]] = {
+    "absl": "absl-py",
+    "airflow": "apache-airflow",
+    "allauth": "django-allauth",
+    "analogio": "Adafruit-Blinka",
+    "antlr4": "antlr4-python3-runtime",
+    "apiclient": "google-api-python-client",
     "attr": "attrs",
     "azure": "azure-core",
+    "barcode": "python-barcode",
+    "binance": "python-binance",
+    "Bio": "biopython",
+    "board": "Adafruit-Blinka",
+    "brownie": "eth-brownie",
     "bs4": "beautifulsoup4",
+    "bson": "pymongo",
+    "busio": "Adafruit-Blinka",
+    "cairo": "pycairo",
+    "can": "python-can",
+    "cassandra": "cassandra-driver",
+    "ckeditor": "django-ckeditor",
+    "cloudinary_storage": "django-cloudinary-storage",
+    "clr": "pythonnet",
+    "community": "python-louvain",
+    "consul": "python-consul",
+    "corsheaders": "django-cors-headers",
+    "cpuinfo": "py-cpuinfo",
+    "crispy_forms": "django-crispy-forms",
     "Crypto": "pycryptodome",
     "Cryptodome": "pycryptodomex",
     "cv2": "opencv-python",
     "dateutil": "python-dateutil",
+    "debug_toolbar": "django-debug-toolbar",
     "decouple": "python-decouple",
+    "digitalio": "Adafruit-Blinka",
     "discord": "discord.py",
+    "django_filters": "django-filter",
+    "dns": "dnspython",
     "docx": "python-docx",
     "dotenv": "python-dotenv",
+    "engineio": "python-engineio",
     "environ": "django-environ",
+    "factory": "factory-boy",
     "faiss": "faiss-cpu",
+    "ffmpeg": "ffmpeg-python",
     "fitz": "PyMuPDF",
     "flask_cors": "Flask-Cors",
     "flask_login": "Flask-Login",
     "flask_migrate": "Flask-Migrate",
     "flask_sqlalchemy": "Flask-SQLAlchemy",
     "flask_wtf": "Flask-WTF",
+    "gflags": "python-gflags",
+    "gi": "PyGObject",
     "git": "GitPython",
     "github": "PyGithub",
-    "gi": "PyGObject",
     "googleapiclient": "google-api-python-client",
+    "gridfs": "pymongo",
     "grpc": "grpcio",
+    "guardian": "django-guardian",
+    "hydra": "hydra-core",
+    "imblearn": "imbalanced-learn",
+    "impala": "impyla",
+    "import_export": "django-import-export",
     "IPython": "ipython",
+    "jks": "pyjks",
+    "jnius": "pyjnius",
     "jose": "python-jose",
     "jwt": "PyJWT",
     "kafka": "kafka-python",
     "ldap": "python-ldap",
-    "llama_index": "llama-index",
     "Levenshtein": "python-Levenshtein",
+    "llama_index": "llama-index",
     "magic": "python-magic",
     "markdown": "Markdown",
+    "memcache": "python-memcached",
     "mpl_toolkits": "matplotlib",
+    "mptt": "django-mptt",
     "multipart": "python-multipart",
+    "mysql": "mysql-connector-python",
     "MySQLdb": "mysqlclient",
     "nacl": "PyNaCl",
+    "nmap": "python-nmap",
     "OpenGL": "PyOpenGL",
     "OpenSSL": "pyOpenSSL",
+    "osgeo": "GDAL",
     "paho": "paho-mqtt",
+    "phonenumber_field": "django-phonenumber-field",
     "PIL": "Pillow",
     "pkg_resources": "setuptools",
     "pptx": "python-pptx",
     "psycopg2": "psycopg2-binary",
     "pydantic_settings": "pydantic-settings",
+    "pylab": "matplotlib",
     "pymysql": "PyMySQL",
+    "pynvml": "nvidia-ml-py",
+    "pythonjsonlogger": "python-json-logger",
+    "pyVim": "pyvmomi",
+    "pyVmomi": "pyvmomi",
+    "pywt": "PyWavelets",
+    "rapidjson": "python-rapidjson",
     "rest_framework": "djangorestframework",
-    "corsheaders": "django-cors-headers",
-    "debug_toolbar": "django-debug-toolbar",
-    "crispy_forms": "django-crispy-forms",
+    "rest_framework_simplejwt": "djangorestframework-simplejwt",
+    "RPi": "RPi.GPIO",
     "ruamel": "ruamel.yaml",
-    "serial": "pyserial",
     "sentence_transformers": "sentence-transformers",
+    "serial": "pyserial",
+    "skfuzzy": "scikit-fuzzy",
     "skimage": "scikit-image",
     "sklearn": "scikit-learn",
+    "skopt": "scikit-optimize",
+    "skvideo": "scikit-video",
     "slugify": "python-slugify",
+    "snappy": "python-snappy",
+    "snowflake": "snowflake-connector-python",
     "socketio": "python-socketio",
-    "engineio": "python-engineio",
+    "solcx": "py-solc-x",
     "speech_recognition": "SpeechRecognition",
     "sqlalchemy": "SQLAlchemy",
-    "telegram": "python-telegram-bot",
+    "stdnum": "python-stdnum",
+    "storages": "django-storages",
+    "strawberry": "strawberry-graphql",
+    "surprise": "scikit-surprise",
+    "tabula": "tabula-py",
+    "taggit": "django-taggit",
+    "talib": "TA-Lib",
+    "tavily": "tavily-python",
     "telebot": "pyTelegramBotAPI",
+    "telegram": "python-telegram-bot",
+    "tinymce": "django-tinymce",
+    "tlz": "toolz",
+    "umap": "umap-learn",
     "usb": "pyusb",
     "vlc": "python-vlc",
-    "webview": "pywebview",
+    "vtkmodules": "vtk",
     "websocket": "websocket-client",
+    "webview": "pywebview",
     "werkzeug": "Werkzeug",
     "whisper": "openai-whisper",
+    "widget_tweaks": "django-widget-tweaks",
     "wx": "wxPython",
     "Xlib": "python-xlib",
     "yaml": "PyYAML",
+    "yara": "yara-python",
     "zmq": "pyzmq",
+    "azure.storage": "azure-storage-blob",
+    "google.auth": "google-auth",
+    "google.oauth2": "google-auth",
+    "google.protobuf": "protobuf",
+    "ruamel.yaml": "ruamel.yaml",
 }
+# Many packages share these names; the next part says which one is meant.
+_SHARED: Final[frozenset[str]] = frozenset(
+    "google azure ruamel zope sphinxcontrib backports jaraco opentelemetry".split()
+)
 _CODE_SUFFIXES: Final = (".py", ".pyx", ".pyi", ".so", ".pyd", ".c", ".cpp", ".rs", ".proto")
+# Modules that no package provides: they exist only where another program or device has them.
+HOSTS: Final[dict[str, str]] = {
+    module: host
+    for host, modules in {
+        "Blender": "bpy bmesh mathutils bge",
+        "Maya": "maya",
+        "Houdini": "hou",
+        "Nuke": "nuke",
+        "Cinema 4D": "c4d",
+        "3ds Max": "pymxs MaxPlus",
+        "Fusion 360": "adsk",
+        "Unreal Engine": "unreal",
+        "FreeCAD": "FreeCAD FreeCADGui",
+        "Rhino": "rhinoscriptsyntax scriptcontext",
+        "QGIS": "qgis",
+        "ArcGIS": "arcpy",
+        "GIMP": "gimpfu",
+        "OBS Studio": "obspython",
+        "Kodi": "xbmc xbmcgui xbmcaddon xbmcplugin xbmcvfs",
+        "Sublime Text": "sublime sublime_plugin",
+        "Vim": "vim",
+        "GDB": "gdb",
+        "LLDB": "lldb",
+        "IDA": "idaapi idautils idc",
+        "Ghidra": "ghidra",
+        "Binary Ninja": "binaryninja",
+        "Burp Suite": "burp",
+        "SageMath": "sage",
+        "Ren'Py": "renpy",
+        "ComfyUI": "comfy folder_paths",
+        "Odoo": "odoo openerp",
+        "Frappe": "frappe erpnext",
+        "AWS Glue": "awsglue",
+        "Isaac": "isaacgym omni",
+        "Jython": "java javax",
+        "MicroPython": "machine micropython utime uos usocket uasyncio pyb esp32 rp2 microbit",
+        "ROS": "rospy rclpy roslib rosbag std_msgs geometry_msgs sensor_msgs nav_msgs "
+        "visualization_msgs cv_bridge tf2_ros launch_ros ament_index_python moveit_commander",
+        "macOS": "AppKit Foundation Cocoa Quartz objc CoreFoundation ScriptingBridge",
+    }.items()
+    for module in modules.split()
+}
+# Files that only a tool of the project's developers reads, with modules of its own.
+_FOR_TOOLS: Final = re.compile(r"(?:^|/)(?:setup|noxfile|conftest)\.py$")
 # Programs with a window cannot be started without a screen.
 DISPLAY_MODULES: Final[frozenset[str]] = frozenset(
     """tkinter turtle customtkinter pygame PyQt5 PyQt6 PySide2 PySide6 wx kivy pyglet arcade
@@ -126,54 +254,84 @@ class Use:
 class Imports:
     """The modules a project needs from somewhere."""
 
-    # Top-level module name -> first place that imports it.
+    # The name that identifies a package -> first place that imports it.
     outside: dict[str, Use] = field(default_factory=dict)
+    # Modules of another program, see HOSTS.
+    hosted: dict[str, Use] = field(default_factory=dict)
     standard: set[str] = field(default_factory=set)
-    local: set[str] = field(default_factory=set)
-    # Local names, written like files, that nothing in the project provides.
-    broken: dict[str, Use] = field(default_factory=dict)
-    # Files that are not valid Python for this tool's own version.
-    unreadable: dict[str, Use] = field(default_factory=dict)
-    errors: dict[str, str] = field(default_factory=dict)
+    # Python files that were read.
     files: int = 0
+
+
+def root_of(module: str) -> str:
+    """The part of a module's name that says which package it belongs to."""
+
+    parts = module.split(".")
+    if parts[0] not in _SHARED:
+        return parts[0]
+    return ".".join(parts[: 3 if parts[:2] == ["google", "cloud"] else 2])
 
 
 def package_for(module: str) -> str:
     """The name to install for an imported module."""
 
-    return PACKAGE_NAMES.get(module, module.replace("_", "-") if "_" in module else module)
+    return PACKAGE_NAMES.get(module, re.sub(r"[_.]", "-", module))
 
 
 def normalized(name: str) -> str:
     return re.sub(r"[-_.]+", "-", name).lower()
 
 
-def notebook_code(text: str) -> str:
-    """The Python code of a notebook, without shell and magic lines."""
+def provides(package: str, module: str) -> bool:
+    """Whether a package is the one with this module, as far as their names tell."""
 
-    try:
-        cells = json.loads(text).get("cells", [])
-    except (ValueError, AttributeError):
-        return ""
-    parts = []
-    for cell in cells if isinstance(cells, list) else ():
-        if not isinstance(cell, dict) or cell.get("cell_type") != "code":
-            continue
-        source = cell.get("source", "")
-        source = "".join(source) if isinstance(source, list) else str(source)
-        if source.lstrip().startswith("%%"):
-            continue
-        parts.append(re.sub(r"^(\s*)[%!?].*$", r"\1pass", source, flags=re.MULTILINE))
-    return "\n".join(parts)
+    name = normalized(re.split(r"[\[<>=!~;@ ]", package, maxsplit=1)[0])
+    if "://" in package:
+        name = normalized(re.sub(r"\.git$", "", package.split("@")[0].rstrip("/")).split("/")[-1])
+    module = root_of(module)
+    wanted = {normalized(package_for(module)), normalized(module)}
+    if name in wanted or any(name.startswith(f"{one}-") for one in wanted):
+        return True
+    top = normalized(module.split(".", 1)[0])
+    if top == "cv2":
+        return name.startswith("opencv-")
+    # "python-telegram-bot" has the module telegram, and "pyserial" the module serial.
+    return len(top) > 3 and (top in name.split("-") or name.removeprefix("py") == top)
 
 
-def notebook_installs(text: str) -> set[str]:
-    """Packages a notebook installs itself with ``!pip install``."""
+# Programs that come with a package.  The others have the name of their package.
+_PROGRAM_PACKAGES: Final[dict[str, str]] = {
+    "ansible-playbook": "ansible",
+    "cythonize": "cython",
+    "dbt": "dbt-core",
+    "django-admin": "django",
+    "fastapi": "fastapi[standard]",
+    "http": "httpie",
+    "inv": "invoke",
+    "ipython3": "ipython",
+    "jupyter-lab": "jupyterlab",
+    "jupyter-notebook": "notebook",
+    "py.test": "pytest",
+    "pyproject-build": "build",
+    "pyuic5": "PyQt5",
+    "robot": "robotframework",
+    "sphinx-build": "sphinx",
+    "tensorboard": "tensorboard",
+    "waitress-serve": "waitress",
+}
+_PROGRAMS: Final[frozenset[str]] = frozenset(
+    """alembic ansible bandit behave black celery chainlit cookiecutter coverage cython daphne dvc
+    flake8 flask flower gradio gunicorn hatch huey hypercorn invoke ipython isort jupyter jupytext
+    kedro litestar locust manim maturin mkdocs mlflow mypy nodeenv nox panel papermill pdm pipenv
+    poetry pre-commit prefect pylint pyinstaller pytest rasa reflex rq ruff scrapy snakemake solara
+    streamlit supervisord tox twine uvicorn voila yamllint youtube-dl yt-dlp""".split()
+)
 
-    found = set()
-    for match in re.finditer(r"[%!]\s*(?:pip3?|conda)\s+install\s+([^\\\"\n]+)", text):
-        found |= {normalized(re.split(r"[\[<>=!~ ;]", name)[0]) for name in match[1].split()}
-    return found
+
+def package_of_program(name: str) -> str | None:
+    """The package on PyPI that brings a program, when it is a known one."""
+
+    return _PROGRAM_PACKAGES.get(name) or (name if name in _PROGRAMS else None)
 
 
 class _Finder(ast.NodeVisitor):
@@ -206,7 +364,11 @@ class _Finder(ast.NodeVisitor):
             self.found.append((alias.name, node.lineno, 0))
 
     def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
-        self.found.append((node.module or "", node.lineno, node.level))
+        module = node.module or ""
+        if module in _SHARED or module == "google.cloud":
+            # "from google.cloud import storage" names the package only at the end.
+            module = f"{module}.{node.names[0].name}"
+        self.found.append((module, node.lineno, node.level))
 
 
 def _handles_import_error(node: ast.Try) -> bool:
@@ -240,111 +402,78 @@ def python_files(folder: Folder, *, everything: bool = False) -> list[str]:
     """The project's own Python files, without examples and generated code."""
 
     files = folder.match("*.py")
-    kept = [path for path in files if everything or not _IGNORED_FOLDERS.search(path)]
+    kept = [path for path in files if everything or not IGNORED_FOLDERS.search(path)]
+    # Some projects consist of nothing but scripts or examples.
+    kept = kept or [path for path in files if not _FOREIGN.search(path)]
     return kept[:_MAX_FILES]
 
 
-def scan(folder: Folder, *, notebooks: bool = False) -> Imports:
-    """Sort every imported module into standard, local, outside or broken."""
+def scan(folder: Folder, notebooks: Iterable[str] = ()) -> Imports:
+    """Sort every imported module into standard, local or outside."""
 
     result = Imports()
-    files = python_files(folder)
-    index = _Index(folder)
-    if notebooks:
-        files += [path for path in folder.match("*.ipynb") if not _IGNORED_FOLDERS.search(path)]
-    for path in files:
-        text = folder.text(path)
-        if text is None:
-            continue
-        if path.endswith(".ipynb"):
-            text = notebook_code(text)
+    local = _own_modules(folder)
+
+    def add(path: str, code: str, before: int = 0) -> None:
         try:
-            found = imports_of(text)
-        except (SyntaxError, ValueError, RecursionError) as error:
-            line = getattr(error, "lineno", None) or 1
-            result.unreadable[path] = Use(path, line)
-            result.errors[path] = str(getattr(error, "msg", error))
-            continue
-        result.files += 1
+            found = imports_of(code)
+        except (SyntaxError, ValueError, RecursionError):
+            return
         for module, line, level in found:
-            use = Use(path, line)
-            if level:
-                missing = index.missing_relative(path, module, level)
-                if missing:
-                    result.broken.setdefault(missing, use)
-                continue
             top = module.split(".", 1)[0]
-            if top in index.names:
-                result.local.add(top)
-                missing = index.missing_inside(module)
-                if missing:
-                    result.broken.setdefault(missing, use)
-            elif top in STANDARD:
+            if level or top in local:
+                continue
+            if top in STANDARD:
                 result.standard.add(top)
-            else:
-                result.outside.setdefault(top, use)
+            elif top in HOSTS:
+                result.hosted.setdefault(top, Use(path, before + line))
+            elif not _FOR_TOOLS.search(path):
+                result.outside.setdefault(root_of(module), Use(path, before + line))
+
+    for path in python_files(folder):
+        text = folder.text(path)
+        if text is not None:
+            result.files += 1
+            add(path, text)
+    for path in notebooks:
+        notebook = folder.tree.notebook(folder.full(path))
+        before = 0
+        for cell in notebook.cells if notebook is not None else ():
+            # One cell that is not valid must not hide the imports of the others.
+            add(path, python(cell), before)
+            before += cell.count("\n") + 1
+    for name in PROVIDED & set(result.outside):
+        if result.outside[name].file.endswith(".ipynb"):
+            del result.outside[name]
     return result
 
 
-class _Index:
-    """What the project's own files provide, looked up by name without extension."""
+def _own_modules(folder: Folder) -> set[str]:
+    """Names that the project's own files and folders provide."""
 
-    def __init__(self, folder: Folder) -> None:
-        self.folder = folder
-        self.names: set[str] = set()
-        self.stems: set[str] = set()
-        for path in folder.files:
-            head, _, name = path.rpartition("/")
-            stem = name.split(".", 1)[0]
-            self.stems.add(f"{head}/{stem}" if head else stem)
-            if name.endswith(_CODE_SUFFIXES):
-                self.names |= {part for part in head.split("/") if part.isidentifier()}
-                self.names.add(stem)
-
-    def provides(self, target: str) -> bool:
-        return target in self.stems or self.folder.has(target)
-
-    def missing_relative(self, path: str, module: str, level: int) -> str | None:
-        """The file a relative import needs, when the project has nothing there."""
-
-        base = posixpath.dirname(path)
-        for _ in range(level - 1):
-            if not base:
-                return None
-            base = posixpath.dirname(base)
-        if not module:
-            return None
-        target = posixpath.join(base, module.split(".", 1)[0])
-        return None if self.provides(target) else target + ".py"
-
-    def missing_inside(self, module: str) -> str | None:
-        """The file ``package.module`` needs, when only the package itself exists."""
-
-        parts = module.split(".")
-        if len(parts) < 2:
-            return None
-        for root in ("", "src/"):
-            init = self.folder.text(f"{root}{parts[0]}/__init__.py")
-            if init is None:
-                continue
-            target = f"{root}{parts[0]}/{parts[1]}"
-            if self.provides(target) or re.search(rf"\b{re.escape(parts[1])}\b|__path__", init):
-                return None
-            return target + ".py"
-        return None
+    names: set[str] = set()
+    for path in folder.files:
+        head, _, name = path.rpartition("/")
+        if name.endswith(_CODE_SUFFIXES):
+            names |= {part for part in head.split("/") if part.isidentifier()}
+            names.add(name.split(".", 1)[0])
+    return names
 
 
 __all__ = [
     "DISPLAY_MODULES",
+    "HOSTS",
+    "IGNORED_FOLDERS",
     "Imports",
     "PACKAGE_NAMES",
     "STANDARD",
     "Use",
     "imports_of",
     "normalized",
-    "notebook_code",
-    "notebook_installs",
     "package_for",
+    "package_of_program",
+    "provides",
     "python_files",
+    "root_of",
     "scan",
 ]

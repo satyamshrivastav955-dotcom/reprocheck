@@ -211,7 +211,7 @@ class LocalHome:
     environment: dict[str, str]
     warnings: list[str] = field(default_factory=list)
 
-    def use_virtualenv(self, launch: Mapping[str, str], timeout: float = 120.0) -> str | None:
+    def use_virtualenv(self, launch: Mapping[str, str], timeout: float = 300.0) -> str | None:
         """Put a fresh virtual environment first on ``PATH``; return an error or ``None``.
 
         Plain pip installs into whichever Python runs it.  Without this, checking a

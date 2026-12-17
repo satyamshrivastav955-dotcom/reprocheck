@@ -39,6 +39,8 @@ _TESTS: Final = re.compile(
     r"[^/]*[._-](?:test|spec|tests)\.\w+)$"
 )
 _COMMENT: Final = re.compile(r"^\s*(?:#(?!include|import)|//|\*|/\*|<!--|--|%|;)")
+# A notebook uses "%" for its own commands, such as "%cd folder".
+_PYTHON_COMMENT: Final = re.compile(r"^\s*#")
 _IMPORT: Final = re.compile(
     r"(?:\bfrom|\bimport|\brequire\s*\(|\bimport\s*\()\s*['\"]((?:\.{1,2}|@)/[^'\"\n?]+)[^'\"\n]*['\"]"
 )
@@ -84,16 +86,20 @@ class Review:
             if _CODE.search(path) and not _ELSEWHERE.search(path):
                 full = self.facts.here.full(path)
                 entry = self.facts.tree.entries[full]
-                if entry.link is None and entry.size <= _MAX_SIZE:
+                if entry.link is None and (entry.size <= _MAX_SIZE or path.endswith(".ipynb")):
                     found.append(full)
             if len(found) >= _MAX_FILES:
                 break
         return found
 
     def _lines(self, path: str) -> Iterator[tuple[int, str]]:
-        for number, line in enumerate((self.facts.tree.text(path) or "").splitlines(), 1):
-            if len(line) < 1000 and not _COMMENT.match(line):
+        comment = _PYTHON_COMMENT if path.endswith(".ipynb") else _COMMENT
+        for number, line in enumerate((self.facts.tree.code(path) or "").splitlines(), 1):
+            if len(line) < 1000 and not comment.match(line):
                 yield number, line
+
+    def _spot(self, path: str, line: int) -> str:
+        return self.facts.tree.spot(path, line)
 
     # --- letter case -------------------------------------------------------------------
 
@@ -200,21 +206,20 @@ class Review:
             for number, line in self._lines(path):
                 for match in _READS.finditer(line):
                     if HOME_PATH.match(match["name"]):
-                        found.setdefault(path, own_path(f"{path}:{number}", match["name"]))
+                        found.setdefault(path, own_path(self._spot(path, number), match["name"]))
         return list(found.values())
 
     def own_paths(self) -> list[str]:
         found: dict[str, str] = {}
         for path in self._sources:
-            text = self.facts.tree.text(path) or ""
-            if "sers" not in text and "/home/" not in text:
+            text = self.facts.tree.code(path) or ""
+            if not re.search(r"sers|/home/|/content/drive/", text):
                 continue
             for number, line in self._lines(path):
                 match = HOME_PATH.search(line)
                 if match:
                     shown = match[0].rstrip(".,;:)]").replace("\\\\", "\\")
-                    text_ = f"{path}:{number} uses {shown[:80]}, a folder on one person's computer."
-                    found.setdefault(path, text_)
+                    found.setdefault(path, own_path(self._spot(path, number), shown[:80]).headline)
         return list(found.values())
 
     def variables(self) -> list[str]:
@@ -222,9 +227,9 @@ class Review:
 
         found: dict[str, str] = {}
         for path in self._sources:
-            if not path.endswith(".py"):
+            if not path.endswith((".py", ".ipynb")):
                 continue
-            text = self.facts.tree.text(path) or ""
+            text = self.facts.tree.code(path) or ""
             given = set(
                 re.findall(r"environ\[['\"](\w+)['\"]\]\s*=[^=]|setdefault\(['\"](\w+)", text)
             )
@@ -235,8 +240,8 @@ class Review:
                         continue
                     found.setdefault(
                         name,
-                        f"{path}:{number} needs the variable {name}, and nothing tells people to "
-                        "set it.",
+                        f"{self._spot(path, number)} needs the variable {name}, and nothing tells "
+                        "people to set it.",
                     )
         return list(found.values())
 

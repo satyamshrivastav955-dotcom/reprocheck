@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Final
@@ -49,6 +50,8 @@ class _Simple:
                 part.steps.append(Step(name, command, source))
         if self.test and folder.match(*self.tests):
             part.steps.append(Step("test", self.test, source))
+        if re.search(r"^\s+sdk:\s*flutter\b", folder.text(source) or "", re.MULTILINE):
+            part.refusal = "It is a Flutter app, and the Flutter SDK is not available here."
         return part
 
 

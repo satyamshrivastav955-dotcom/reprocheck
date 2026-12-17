@@ -54,6 +54,31 @@ def _json(value: object) -> str:
     return json.dumps(value, indent=2) + "\n"
 
 
+def _notebook(*cells: str) -> str:
+    """A notebook as people commit it: never run, or with its output removed."""
+
+    made = [
+        {
+            "cell_type": "code",
+            "execution_count": None,
+            "metadata": {},
+            "outputs": [],
+            "source": text.splitlines(keepends=True),
+        }
+        for text in cells
+    ]
+    title = {"cell_type": "markdown", "metadata": {}, "source": ["# Analysis"]}
+    kernel = {"display_name": "myenv", "language": "python", "name": "myenv"}
+    return _json(
+        {
+            "cells": [title, *made],
+            "metadata": {"kernelspec": kernel, "language_info": {"name": "python"}},
+            "nbformat": 4,
+            "nbformat_minor": 4,
+        }
+    )
+
+
 # --- Python ----------------------------------------------------------------------------
 
 ADD = "def add(a, b):\n    return a + b\n"
@@ -211,26 +236,52 @@ PYTHON = [
     ),
     Sample(
         "python",
-        "notebook",
+        "command",
         {
-            "analysis.ipynb": _json(
-                {
-                    "cells": [
-                        {
-                            "cell_type": "code",
-                            "execution_count": None,
-                            "metadata": {},
-                            "outputs": [],
-                            "source": ["import numpy as np\n", "print(np.arange(3).sum())"],
-                        }
-                    ],
-                    "metadata": {"language_info": {"name": "python"}},
-                    "nbformat": 4,
-                    "nbformat_minor": 5,
-                }
+            "pyproject.toml": (
+                '[build-system]\nrequires = ["hatchling"]\nbuild-backend = "hatchling.build"\n\n'
+                '[project]\nname = "todo"\nversion = "1.0"\ndependencies = ["six"]\n\n'
+                '[project.scripts]\ntodo = "todo:main"\n'
             ),
-            "requirements.txt": "numpy\n",
+            "todo/__init__.py": (
+                "import argparse\n\nimport six\n\n\ndef main():\n"
+                "    parser = argparse.ArgumentParser()\n    parser.add_argument('name')\n"
+                "    print(six.u(parser.parse_args().name))\n"
+            ),
         },
+        headline="A fresh clone installs and starts. It has no tests.",
+    ),
+    Sample(
+        "python",
+        "packages-in-the-readme",
+        {
+            "app.py": "import six\n\nprint(six.__name__)\n",
+            "README.md": "# App\n\n```bash\n$ pip install six\n$ python app.py\n```\n",
+        },
+        headline="A fresh clone installs and starts. It has no tests.",
+        notes=("Only README.md says which packages to install.",),
+    ),
+    Sample(
+        "python",
+        "library-without-tests",
+        {
+            "setup.py": (
+                "from setuptools import find_packages, setup\n\n"
+                "setup(name='shapes', version='1.0', packages=find_packages(), "
+                "install_requires=['six'])\n"
+            ),
+            "shapes/__init__.py": "from .square import area\n",
+            "shapes/square.py": "import six\n\n\ndef area(x):\n    return x * x\n",
+            "noxfile.py": "import nox\n\n\n@nox.session\ndef lint(session):\n    pass\n",
+        },
+        headline="A fresh clone installs, and everything it imports is there.",
+    ),
+    Sample(
+        "python",
+        "add-on-of-another-program",
+        {"addon.py": "import bpy\n\n\ndef register():\n    print(bpy.app.version)\n"},
+        headline="Every file is valid.",
+        notes=("addon.py runs only in Blender",),
     ),
     Sample(
         "python",
@@ -313,6 +364,111 @@ jobs:
 ]
 
 # --- what the clean room promises ------------------------------------------------------
+
+PRICES = "prices = [float(line) for line in open('data/prices.csv')]"
+NOTEBOOKS = [
+    Sample(
+        "notebooks",
+        "run-all",
+        {
+            "1 load.ipynb": _notebook(
+                "%matplotlib inline\nimport matplotlib.pyplot as plt\nimport numpy as np",
+                "from tools.maths import double",
+                PRICES,
+                "plt.plot(np.array(prices) * double(2));\n!echo $HOME",
+            ),
+            "2 result.ipynb": _notebook("import numpy as np\nnp.arange(3).sum()"),
+            "more/deep.ipynb": _notebook("print(open('note.txt').read())"),
+            "more/note.txt": "hello\n",
+            "data/prices.csv": "1.5\n2.5\n",
+            "tools/maths.py": "def double(x):\n    return 2 * x\n",
+            "requirements.txt": "matplotlib\nnumpy\n",
+        },
+        headline="A fresh clone installs and runs its 3 notebooks.",
+    ),
+    Sample(
+        "notebooks",
+        "with-uv",
+        {
+            "pyproject.toml": (
+                '[project]\nname = "study"\nversion = "0.1.0"\nrequires-python = ">=3.12"\n'
+                'dependencies = ["numpy"]\n'
+            ),
+            "study.ipynb": _notebook("import numpy as np", "np.arange(3).sum()"),
+        },
+        headline="A fresh clone installs and runs its notebook.",
+    ),
+    Sample(
+        "notebooks",
+        "data-not-committed",
+        {".gitignore": "*.csv\n", "eda.ipynb": _notebook("import math", PRICES)},
+        only_here={"data/prices.csv": "1.5\n2.5\n"},
+        verdict="broken",
+        causes=("not-committed",),
+        says="eda.ipynb cell [2] uses data/prices.csv, which is not in git",
+        headline="Works here, fails for everyone else.",
+    ),
+    Sample(
+        "notebooks",
+        "cells-in-another-order",
+        {"eda.ipynb": _notebook("total = sum(prices)", "print(total)", "prices = [1, 2]")},
+        verdict="broken",
+        causes=("cell-order",),
+        says="eda.ipynb cell [1] uses prices, which is only made later, in cell [3]",
+        by_hand={"eda.ipynb": _notebook("prices = [1, 2]", "total = sum(prices)", "print(total)")},
+    ),
+    Sample(
+        "notebooks",
+        "packages-undeclared",
+        {"eda.ipynb": _notebook("import numpy as np\nimport yaml", "yaml.safe_load('a: 1')")},
+        verdict="broken",
+        causes=("undeclared",),
+        says="Nothing says which packages the project needs: numpy and PyYAML",
+    ),
+    Sample(
+        "notebooks",
+        "one-of-three-stops",
+        {
+            "a.ipynb": _notebook("print(1)"),
+            "b.ipynb": _notebook("ages = {'ann': 3}", "ages['bob']"),
+            "c.ipynb": _notebook("print(3)"),
+        },
+        verdict="broken",
+        causes=("notebook-error",),
+        says="b.ipynb cell [2] stops with KeyError: 'bob'",
+        headline="A fresh clone cannot run 1 of its 3 notebooks.",
+        by_hand={"b.ipynb": _notebook("ages = {'ann': 3}", "ages['ann']")},
+    ),
+    Sample(
+        "notebooks",
+        "file-in-google-drive",
+        {"eda.ipynb": _notebook("text = open('/content/drive/MyDrive/a.txt').read()")},
+        verdict="broken",
+        causes=("missing-file",),
+        says="which exists only in one person's Google Drive",
+        by_hand={"eda.ipynb": _notebook("text = open('a.txt').read()"), "a.txt": "a\n"},
+    ),
+    Sample(
+        "notebooks",
+        "asks-for-input",
+        {"quiz.ipynb": _notebook("name = input('Your name? ')", "print(name)")},
+        headline="A fresh clone runs its notebook.",
+        notes=("quiz.ipynb asks for typed input",),
+    ),
+    Sample(
+        "notebooks",
+        "language-model",
+        {
+            "words.ipynb": _notebook("import spacy", "nlp = spacy.load('en_core_web_sm')"),
+            "requirements.txt": "spacy\n",
+        },
+        verdict="broken",
+        causes=("language-data",),
+        says="words.ipynb cell [2] needs the spaCy model en_core_web_sm",
+        by_hand={"README.md": "Run `python -m spacy download en_core_web_sm` first.\n"},
+        limit=1500,
+    ),
+]
 
 ROOM = [
     Sample(
@@ -564,6 +720,54 @@ NODE = [
     ),
     Sample(
         "node",
+        "bun-program",
+        {
+            "package.json": _package(
+                module="index.ts",
+                type="module",
+                private=True,
+                devDependencies={"@types/bun": "latest"},
+            ),
+            "index.ts": "const words: string[] = ['hi', Bun.version];\nconsole.log(words);\n",
+        },
+        headline="A fresh clone installs and starts. It has no tests.",
+    ),
+    Sample(
+        "node",
+        "workspace-without-lockfile",
+        {
+            "package.json": _package(
+                private=True, workspaces=["packages/*"], scripts={"test": "npm test -w b"}
+            ),
+            "packages/a/package.json": _json({"name": "a", "version": "1.0.0"}),
+            "packages/a/index.js": JS_ADD,
+            "packages/b/package.json": _json(
+                {
+                    "name": "b",
+                    "version": "1.0.0",
+                    "scripts": {"test": "node --test"},
+                    "dependencies": {"a": "1.0.0", "ms": "^2.1.3"},
+                }
+            ),
+            "packages/b/b.test.js": (
+                "const test = require('node:test');\nconst assert = require('node:assert');\n"
+                "const ms = require('ms');\nconst { add } = require('a');\n\n"
+                "test('numbers', () => assert.equal(add(ms('2ms'), 3), 5));\n"
+            ),
+        },
+        passed=1,
+    ),
+    Sample(
+        "node",
+        "command",
+        {
+            "package.json": _package(bin={"hello": "./cli.js"}, dependencies={"ms": "^2.1.3"}),
+            "cli.js": "#!/usr/bin/env node\nconsole.log(require('ms')('1h'));\n",
+        },
+        headline="A fresh clone installs and starts. It has no tests.",
+    ),
+    Sample(
+        "node",
         "vite",
         {
             "package.json": _package(
@@ -683,6 +887,36 @@ GO = [
     ),
     Sample(
         "go",
+        "program",
+        {
+            "go.mod": "module example.com/hello\n\ngo 1.24\n",
+            "greet.go": 'package hello\n\nfunc Greet() string { return "hi" }\n',
+            "cmd/hello/main.go": (
+                'package main\n\nimport (\n\t"fmt"\n\n\t"example.com/hello"\n)\n\n'
+                "func main() { fmt.Println(hello.Greet()) }\n"
+            ),
+        },
+        headline="A fresh clone builds and starts. It has no tests.",
+    ),
+    Sample(
+        "go",
+        "program-that-needs-a-file",
+        {
+            "go.mod": "module example.com/hello\n\ngo 1.24\n",
+            ".gitignore": "words.txt\n",
+            "main.go": (
+                'package main\n\nimport (\n\t"fmt"\n\t"os"\n)\n\nfunc main() {\n'
+                '\ttext, err := os.ReadFile("words.txt")\n\tif err != nil {\n\t\tpanic(err)\n'
+                "\t}\n\tfmt.Println(len(text))\n}\n"
+            ),
+        },
+        only_here={"words.txt": "a b c\n"},
+        verdict="broken",
+        causes=("not-committed",),
+        says="words.txt, which is not in git",
+    ),
+    Sample(
+        "go",
         "undeclared",
         {"go.mod": "module example.com/calc\n\ngo 1.24\n", "calc.go": GO_CODE}
         | {"calc_test.go": GO_TESTS},
@@ -750,6 +984,15 @@ RUST = [
             "src/lib.rs": RUST_CODE,
         },
         passed=3,
+    ),
+    Sample(
+        "rust",
+        "program",
+        {
+            "Cargo.toml": RUST_MANIFEST,
+            "src/main.rs": 'fn main() {\n    println!("{}", [1, 2].iter().sum::<i32>());\n}\n',
+        },
+        headline="A fresh clone installs, builds and starts. It has no tests.",
     ),
     Sample(
         "rust",
@@ -897,7 +1140,7 @@ JAVA = [
             ),
             "src/Greeter.java": 'class Greeter {\n    String greet() { return "Hello"; }\n}\n',
         },
-        headline="A fresh clone builds. It has no tests.",
+        headline="A fresh clone builds and starts. It has no tests.",
     ),
     Sample(
         "java",
@@ -1017,6 +1260,19 @@ DOTNET = [
     Sample("dotnet", "older-without-solution", _dotnet(8), passed=1),
     Sample(
         "dotnet",
+        "program",
+        {
+            "Hello.csproj": (
+                '<Project Sdk="Microsoft.NET.Sdk">\n  <PropertyGroup>\n'
+                "    <OutputType>Exe</OutputType>\n"
+                "    <TargetFramework>net8.0</TargetFramework>\n  </PropertyGroup>\n</Project>\n"
+            ),
+            "Program.cs": 'System.Console.WriteLine("Hello");\n',
+        },
+        headline="A fresh clone installs, builds and starts. It has no tests.",
+    ),
+    Sample(
+        "dotnet",
         "file-not-committed",
         {
             ".gitignore": "bin/\nobj/\nLimits.cs\n",
@@ -1091,7 +1347,7 @@ C = [
                 "    std::cin >> x;\n    std::cout << std::sqrt(x) << std::endl;\n}\n"
             )
         },
-        headline="A fresh clone builds. It has no tests.",
+        headline="A fresh clone builds and starts. It has no tests.",
     ),
     Sample(
         "c",
@@ -1438,6 +1694,128 @@ CAUSES = [
         says="calc.js:1 imports is-odd, but package.json does not list it",
         needs=("npm",),
     ),
+    Sample(
+        "causes",
+        "several-packages-undeclared",
+        {
+            "main.py": "import numpy\nimport yaml\n\nprint(numpy.arange(3), yaml.__name__)\n",
+            "requirements.txt": "six\n",
+        },
+        verdict="broken",
+        causes=("undeclared",),
+        says="The project imports numpy and PyYAML, but does not declare them",
+    ),
+    Sample(
+        "causes",
+        "server-undeclared",
+        {
+            "main.py": "from fastapi import FastAPI\n\napp = FastAPI()\n",
+            "requirements.txt": "fastapi\n",
+        },
+        verdict="broken",
+        causes=("undeclared",),
+        says="The program is started with uvicorn, but the project does not declare it",
+    ),
+    Sample(
+        "causes",
+        "optional-package-undeclared",
+        {
+            "main.py": "from fastapi import FastAPI\n\napp = FastAPI()\n",
+            "test_main.py": (
+                "from fastapi.testclient import TestClient\n\nfrom main import app\n\n\n"
+                "def test_docs():\n    assert TestClient(app).get('/docs').status_code == 200\n"
+            ),
+            "requirements.txt": "fastapi\npytest\n",
+        },
+        verdict="broken",
+        causes=("undeclared",),
+        says="test_main.py:1 needs httpx, but the project does not declare it",
+        passed=1,
+    ),
+    Sample(
+        "causes",
+        "program-installed-globally",
+        {
+            "package.json": _json(
+                {
+                    "name": "shop",
+                    "version": "1.0.0",
+                    "scripts": {"start": "nodemon app.js"},
+                    "dependencies": {"ms": "2.1.3"},
+                }
+            ),
+            "app.js": "console.log(require('ms')('2 days'));\n",
+        },
+        verdict="broken",
+        causes=("undeclared",),
+        says="package.json runs nodemon, but does not list it",
+        needs=("npm",),
+    ),
+    Sample(
+        "causes",
+        "package-with-a-wrong-name",
+        {
+            "main.py": "from PIL import Image\n\nprint(Image.new('RGB', (2, 2)).size)\n",
+            "requirements.txt": "PIL\n",
+        },
+        verdict="broken",
+        causes=("wrong-name",),
+        says="requirements.txt:1 asks for PIL, but the package is called Pillow",
+    ),
+    Sample(
+        "causes",
+        "list-of-packages-not-committed",
+        {"main.py": "import six\n\nprint(six.__name__)\n"},
+        only_here={"requirements.txt": "six\n"},
+        verdict="broken",
+        causes=("not-committed",),
+        says="requirements.txt is not in git",
+    ),
+    Sample(
+        "causes",
+        "model-made-by-another-program",
+        {
+            "app.py": "import json\n\nprint(json.load(open('model.json'))['weight'])\n",
+            "train.py": (
+                "import json\n\nwith open('model.json', 'w') as file:\n"
+                "    json.dump({'weight': 3}, file)\n"
+            ),
+        },
+        verdict="broken",
+        causes=("run-first",),
+        says="app.py:3 needs model.json, which train.py creates",
+        by_hand={"README.md": "First run `python train.py`, then `python app.py`.\n"},
+    ),
+    Sample(
+        "causes",
+        "data-to-download",
+        {
+            "main.py": "print(len(open('data/train.csv').readlines()))\n",
+            "README.md": "Download the data set from https://example.com and put it into data/.\n",
+            ".gitignore": "data/\n",
+        },
+        verdict="unknown",
+        blocked="missing-file",
+        says="main.py:1 needs data/train.csv, which README.md tells people to get first",
+    ),
+    Sample(
+        "causes",
+        "own-file-that-nobody-has",
+        {"main.py": "import utils\n\nprint(utils.greet('you'))\n"},
+        verdict="broken",
+        causes=("missing-file",),
+        says="main.py:1 imports utils, which is not in the project",
+        by_hand={"utils.py": GREET},
+    ),
+    Sample(
+        "causes",
+        "name-without-a-package",
+        {"main.py": "import six\nimport wrthre_nothing_here\n", "requirements.txt": "six\n"},
+        verdict="broken",
+        causes=("missing-file",),
+        says="main.py:2 imports wrthre_nothing_here, which is neither in the project nor on PyPI",
+        by_hand={"main.py": "import six\n"},
+    ),
     # 3 a variable that is not explained
     Sample(
         "causes",
@@ -1683,6 +2061,28 @@ jobs:
     ),
     Sample(
         "causes",
+        "script-for-another-shell",
+        {
+            "check.sh": "#!/bin/zsh\necho all good\n",
+            ".github/workflows/ci.yml": """\
+on: push
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test
+        run: ./check.sh
+""",
+        },
+        executable=("check.sh",),
+        verdict="broken",
+        causes=("system-package",),
+        says="check.sh needs the program zsh",
+        by_hand={"README.md": "# App\n\nFirst run `sudo apt install zsh`.\n"},
+    ),
+    Sample(
+        "causes",
         "windows-line-endings",
         {
             "check.sh": "#!/bin/bash\r\nset -e\r\necho all good\r\n",
@@ -1737,6 +2137,7 @@ jobs:
 
 SAMPLES: list[Sample] = [
     *PYTHON,
+    *NOTEBOOKS,
     *ROOM,
     *NODE,
     *GO,

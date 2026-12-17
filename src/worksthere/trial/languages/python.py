@@ -6,22 +6,36 @@ import ast
 import configparser
 import posixpath
 import re
+import shlex
 from typing import Any, Final
 
 from ... import versions
-from ..plan import Part, Step
+from ..notebooks import MOST, PACKAGES, SECONDS
+from ..notebooks import python as plain_python
+from ..plan import Part, Step, variables
 from ..pyimports import (
     DISPLAY_MODULES,
+    HOSTS,
+    IGNORED_FOLDERS,
     Imports,
     imports_of,
     normalized,
-    notebook_installs,
     package_for,
+    provides,
     python_files,
     scan,
 )
+from ..readme import installs, starts
 from ..tree import Folder
-from .base import HOME, Language, forced, make_targets, readme_version
+from .base import (
+    HOME,
+    Language,
+    forced,
+    listed,
+    make_targets,
+    readme_version,
+    start,
+)
 
 _TEST_NAMES: Final[tuple[str, ...]] = (
     "test",
@@ -64,7 +78,7 @@ _TEST_REQUIREMENTS: Final[tuple[str, ...]] = (
     "requirements/ci.txt",
     "requirements/local.txt",
 )
-_ENTRY_POINTS: Final[tuple[str, ...]] = (
+ENTRY_POINTS: Final[tuple[str, ...]] = (
     "main.py",
     "app.py",
     "run.py",
@@ -77,7 +91,6 @@ _ENTRY_POINTS: Final[tuple[str, ...]] = (
     "src/app.py",
     "app/main.py",
 )
-START_SECONDS: Final[float] = 12.0
 
 
 def _names(value: Any) -> list[str]:
@@ -93,6 +106,12 @@ def requirement_name(line: str) -> str | None:
         return normalized(match[1])
     egg = re.search(r"#egg=([\w.-]+)", line) or re.search(r"/([\w.-]+?)(?:\.git)?(?:@|$)", line)
     return normalized(egg[1]) if egg and "://" in line else None
+
+
+# Folders beside a package that nobody installs.
+_HELPERS: Final = re.compile(
+    r"(?:src/)?(?:tests?|testing|docs?|examples?|samples?|scripts?|tools?|bench\w*|conf)/"
+)
 
 
 class Project:
@@ -113,11 +132,19 @@ class Project:
                 name
                 for name in folder.top("*requirements*.txt", "*requirement*.txt")
                 if not re.search(r"doc|lint|optional|gpu|cuda|constraint", name)
-            ][:1]
+            ][:1] or self._named_in_readme()
         self.extras = self._extras()
         self.groups = {
             name: _names(items) for name, items in _table(data, "dependency-groups").items()
         }
+
+    def _named_in_readme(self) -> list[str]:
+        """A list of packages with an unusual name, such as ``req.txt``."""
+
+        prefix = "" if self.folder.path == "." else self.folder.path + "/"
+        paths = [path for one in installs(self.folder) for path in one.lists]
+        inside = [path[len(prefix) :] for path in paths if path.startswith(prefix)]
+        return [name for name in inside if self.folder.first(name)][:1]
 
     @property
     def packaged(self) -> bool:
@@ -140,6 +167,41 @@ class Project:
         for name, items in _setup_extras(self.setup_py or "").items():
             extras.setdefault(name, items)
         return extras
+
+    def modules(self) -> list[str]:
+        """The packages that people import after installing the project."""
+
+        if not self.packaged or _table(self.tool, "poetry").get("package-mode") is False:
+            return []
+        found = []
+        for path in self.folder.match("*/__init__.py"):
+            parts = path.removeprefix("src/").split("/")
+            if len(parts) == 2 and parts[0].isidentifier() and not _HELPERS.match(path):
+                found.append(parts[0])
+        # A small library may be a single file.
+        name = re.sub(r"[-.]", "_", str(self.table.get("name", "")))
+        if not found and name.isidentifier() and self.folder.first(f"{name}.py", f"src/{name}.py"):
+            found.append(name)
+        return found
+
+    def commands(self) -> list[str]:
+        """The programs that people get by installing the project."""
+
+        tables = (self.table.get("scripts"), _table(self.tool, "poetry").get("scripts"))
+        names = [name for table in tables if isinstance(table, dict) for name in table]
+        lines = self.setup_cfg.get("options.entry_points", "console_scripts", fallback="")
+        listed_ = re.search(
+            r"console_scripts['\"]?\s*[:=]\s*\[([^\]]*)\]", self.setup_py or "", re.DOTALL
+        )
+        for line in [
+            *lines.splitlines(),
+            *re.findall(r"['\"](.+?)['\"]", listed_[1] if listed_ else ""),
+        ]:
+            name = re.match(r"\s*([\w.-]+)\s*=", line)
+            if name:
+                names.append(name[1])
+        own = self.table.get("name")
+        return sorted(names, key=lambda name: name != own)
 
     def test_extras(self) -> list[str]:
         """The extras that hold what the tests need."""
@@ -477,7 +539,44 @@ def _pip(project: Project, part: Part) -> str:
         part.steps.append(Step("install", f"pip install -e {what}", source))
     for name in project.test_requirements:
         part.steps.append(Step("install", f"pip install -r {name}", name))
+    if not part.steps:
+        _follow_readme(project.folder, part)
     return ""
+
+
+def _follow_readme(folder: Folder, part: Part) -> None:
+    """Without a list of packages, install what the README tells people to install."""
+
+    told = [one for one in installs(folder) if one.tool == "pip"]
+    names = {posixpath.basename(path) for path in folder.tree.entries}
+    for one in told:
+        absent = [path for path in one.lists if posixpath.basename(path) not in names]
+        if absent:
+            part.warnings.append(
+                f"{one.file} tells people to install {absent[0]}, but there is no such file."
+            )
+            break
+    waiting = set(scan(folder, folder.match("*.ipynb")).outside) if told else set()
+    packages: dict[str, None] = {}
+    for one in told:
+        # Other commands name tools, or the same packages for another kind of computer.
+        found = {module for module in waiting if any(provides(p, module) for p in one.packages)}
+        if not found:
+            continue
+        waiting -= found
+        names_ = [f'"{name}"' if re.search(r"[^\w.-]", name) else name for name in one.packages]
+        if one.options:
+            command = f"pip install {' '.join([*names_, *one.options])}"
+            part.steps.append(Step("install", command, one.file))
+        else:
+            packages.update(dict.fromkeys(names_))
+    if packages:
+        part.steps.insert(0, Step("install", f"pip install {' '.join(packages)}", told[0].file))
+    if part.steps:
+        part.notes.append(
+            f"Only {told[0].file} says which packages to install. With a requirements.txt, one "
+            "command would install them all."
+        )
 
 
 def _own_package(project: Project) -> bool:
@@ -641,6 +740,7 @@ def _add_checks(
             else:
                 part.steps.append(Step("install", f"{_own_pip(part, runner)} pytest", source))
         part.steps.append(Step("test", runner + command, source))
+        _mention_notebooks(folder, part)
         return
     target = next((name for name in make_targets(folder) if name in {"test", "tests"}), None)
     if target:
@@ -649,47 +749,171 @@ def _add_checks(
     _add_start(project, part, runner)
 
 
+def _mention_notebooks(folder: Folder, part: Part) -> None:
+    """Tests say enough about a project, but not that its notebooks run."""
+
+    own = [path for path in folder.match("*.ipynb") if not IGNORED_FOLDERS.search(path)]
+    if own:
+        part.notes.append(
+            f"{own[0]} was not run." if len(own) == 1 else f"{len(own)} notebooks were not run."
+        )
+
+
 def _own_pip(part: Part, runner: str) -> str:
-    return "uv pip install" if part.manager == "conda" else f"{runner}pip install"
+    # The environments that conda and PDM make contain no pip.
+    return "uv pip install" if part.manager in {"conda", "pdm"} else f"{runner}pip install"
+
+
+# Prints the modules that are not there.  "a.b" needs "a" first.
+_FIND: Final = (
+    "import importlib.util as u, sys; "
+    "sys.path.insert(0, ''); "
+    "m = [n for n in sys.argv[1:] if not all(u.find_spec(n.rsplit('.', i)[0]) "
+    "for i in range(n.count('.'), -1, -1))]; "
+    "[print('ModuleNotFoundError: No module named ' + repr(n)) for n in m]; "
+    "sys.exit(bool(m))"
+)
 
 
 def _add_start(project: Project, part: Part, runner: str) -> None:
-    """Without tests, check every import and see whether the program starts."""
+    """Without tests, check every import, start the program and run the notebooks."""
 
     folder = project.folder
-    notebooks = [path for path in folder.match("*.ipynb") if ".ipynb_checkpoints" not in path]
-    found = scan(folder, notebooks=bool(notebooks))
-    outside = sorted(found.outside)
-    for path in notebooks:
-        installed = notebook_installs(folder.text(path) or "")
-        outside = [name for name in outside if normalized(package_for(name)) not in installed]
+    notebooks = _own_notebooks(folder, part)
+    found = scan(folder, notebooks)
+    outside = _wanted(folder, found, notebooks)
     if outside:
-        listing = " ".join(outside)
-        script = (
-            "import importlib.util as u, sys; "
-            "sys.path.insert(0, ''); "
-            "m = [n for n in sys.argv[1:] if u.find_spec(n) is None]; "
-            "[print('ModuleNotFoundError: No module named ' + repr(n)) for n in m]; "
-            "sys.exit(bool(m))"
-        )
         part.steps.append(
             Step(
                 "imports",
-                f'{runner}python -c "{script}" {listing}',
+                f'{runner}python -c "{_FIND}" {" ".join(outside)}',
                 "import lines",
                 shown=f"{len(outside)} imported package{'s' if len(outside) != 1 else ''}",
             )
         )
+    _add_program(project, part, runner, found, outside, notebooks)
+    _add_notebooks(folder, part, runner, notebooks)
+    hosts = {HOSTS[module]: use.file for module, use in reversed(found.hosted.items())}
+    for host, file in hosts.items():
+        part.notes.append(f"{file} runs only in {host}, so it was not started.")
+
+
+def _wanted(folder: Folder, found: Imports, notebooks: list[str]) -> list[str]:
+    """The modules that must be there before anything runs."""
+
+    books = [folder.tree.notebook(folder.full(path)) for path in notebooks]
+    installed = {normalized(name) for book in books if book for name in book.installed}
+    fetches = any(book.fetches for book in books if book)
+    return sorted(
+        name
+        for name, use in found.outside.items()
+        if normalized(package_for(name)) not in installed
+        and not (fetches and use.file.endswith(".ipynb"))
+    )
+
+
+def _own_notebooks(folder: Folder, part: Part) -> list[str]:
+    """The notebooks that can run here; the others are only mentioned."""
+
+    paths = [path for path in folder.match("*.ipynb") if ".ipynb_checkpoints/" not in path]
+    own = [path for path in paths if not IGNORED_FOLDERS.search(path)]
+    if not own and not python_files(folder):
+        own = paths
+    kept: list[str] = []
+    others: dict[str, list[str]] = {}
+    for path in own:
+        book = folder.tree.notebook(folder.full(path))
+        if book is not None and not book.cells:
+            continue
+        if book is not None and not book.python:
+            others.setdefault(f"written in {book.language.capitalize()}", []).append(path)
+        elif book is not None and _for_colab(book.cells):
+            others.setdefault("made for Google Colab", []).append(path)
+        else:
+            kept.append(path)
+    for reason, names in others.items():
+        verb = "is" if len(names) == 1 else "are"
+        pronoun = "it was" if len(names) == 1 else "they were"
+        shown = names if len(names) <= 4 else [*names[:3], f"{len(names) - 3} more notebooks"]
+        part.notes.append(f"{listed(shown)} {verb} {reason}, so {pronoun} not run.")
+    if others and not kept and not python_files(folder):
+        part.refusal = part.notes.pop()
+    return sorted(kept, key=_reading_order)
+
+
+def _reading_order(path: str) -> tuple[int, list[int | str]]:
+    """Notebooks near the top first, and "2 plots" before "10 results"."""
+
+    parts = re.split(r"(\d+)", path.lower())
+    return path.count("/"), [int(part) if part.isdigit() else part for part in parts]
+
+
+def _for_colab(cells: tuple[str, ...]) -> bool:
+    """Whether it cannot do without Google Colab; a "try" around the import can."""
+
+    for cell in cells:
+        if "google.colab" in cell:
+            try:
+                names = [module for module, _, _ in imports_of(plain_python(cell))]
+            except (SyntaxError, ValueError, RecursionError):
+                continue
+            if any(name.startswith("google.colab") for name in names):
+                return True
+    return False
+
+
+def _add_notebooks(folder: Folder, part: Part, runner: str, notebooks: list[str]) -> None:
+    """Run every notebook from top to bottom, as "Run All" does in a new session."""
+
+    if not notebooks:
+        return
+    if part.manager == "uv":
+        runner = "uv run " + "".join(f"--with {name} " for name in PACKAGES)
+    else:
+        tools = f"{_own_pip(part, runner)} {' '.join(PACKAGES)}"
+        part.steps.append(Step("set up", tools, notebooks[0], shown="Jupyter"))
+    for path in notebooks[:MOST]:
+        part.steps.append(
+            Step(
+                "notebook",
+                f"{runner}jupyter execute --kernel_name=python3 {shlex.quote(path)}",
+                path,
+                shown=path,
+                env=variables({"PYDEVD_DISABLE_FILE_VALIDATION": "1"}),
+                limit=SECONDS,
+                stays_up=True,
+            )
+        )
+    if len(notebooks) > MOST:
+        part.notes.append(f"Only the first {MOST} of {len(notebooks)} notebooks were run.")
+
+
+def _add_program(
+    project: Project,
+    part: Part,
+    runner: str,
+    found: Imports,
+    outside: list[str],
+    notebooks: list[str],
+) -> None:
+    folder = project.folder
     if folder.first("manage.py"):
         part.steps.append(Step("start", f"{runner}python manage.py check", "manage.py"))
         return
-    entry = _entry(folder, found)
+    entry = _entry(folder, found, project.packaged)
+    commands = project.commands() if project.packaged else []
+    modules = project.modules()
+    source = "pyproject.toml" if folder.first("pyproject.toml") else "setup.py"
     if entry is not None:
-        command, source = entry
-        part.steps.append(
-            Step("start", runner + command, source, limit=START_SECONDS, stays_up=True)
-        )
-    elif not outside and found.files:
+        command, file = entry
+        part.steps.append(start(runner + command, file))
+    elif commands and not (set(found.outside) | found.standard) & DISPLAY_MODULES:
+        part.steps.append(start(f"{runner}{commands[0]} --help", source, advisory=True))
+    elif modules:
+        command = f"import {', '.join(modules[:5])}"
+        line = f'{runner}python -c "{command}"'
+        part.steps.append(Step("imports", line, source, shown=command, limit=120, advisory=True))
+    elif not outside and not notebooks and found.files:
         part.steps.append(
             Step(
                 "imports",
@@ -700,12 +924,16 @@ def _add_start(project: Project, part: Part, runner: str) -> None:
         )
 
 
-def _entry(folder: Folder, found: Imports) -> tuple[str, str] | None:
-    """The command that starts the program, when one file is clearly the program."""
+def _entry(folder: Folder, found: Imports, packaged: bool) -> tuple[str, str] | None:
+    """The command that starts the program and its source, when it is clear which one it is."""
 
-    names = [name for name in _ENTRY_POINTS if folder.first(name)]
+    names = [name for name in ENTRY_POINTS if folder.first(name)]
+    told = next(
+        (one for one in starts(folder) if not (packaged and IGNORED_FOLDERS.search(one.file))), None
+    )
     scripts = folder.top("*.py")
-    if not names:
+    # A script beside a package only helps its developers.
+    if not names and not packaged:
         own = [
             name
             for name in scripts
@@ -714,15 +942,23 @@ def _entry(folder: Folder, found: Imports) -> tuple[str, str] | None:
         guarded = [name for name in own if "__main__" in (folder.text(name) or "")]
         names = guarded if len(guarded) == 1 else (own if len(own) == 1 else [])
     if not names:
+        packages = [name for name in folder.match("*/__main__.py") if name.count("/") == 1]
+        names = packages if len(packages) == 1 else []
+    if told is not None and told.helper and names:
+        told = None
+    if told is None and not names:
         return None
-    name = names[0]
+    name = told.file if told is not None else names[0]
     text = folder.text(name) or ""
     try:
         used = {module.split(".", 1)[0] for module, _, _ in imports_of(text)}
     except (SyntaxError, ValueError, RecursionError):
         used = set()
-    if (used | set(found.outside) | found.standard) & DISPLAY_MODULES:
+    if (used | set(found.outside) | found.standard) & DISPLAY_MODULES or used & set(HOSTS):
         return None
+    if told is not None and not told.command.startswith("python "):
+        quiet = " --server.headless true" if told.command.startswith("streamlit ") else ""
+        return told.command + quiet, told.document
     if "streamlit" in used:
         return f"streamlit run {name} --server.headless true", name
     web = re.search(r"^(\w+)\s*(?::\s*\w+\s*)?=\s*(FastAPI|Starlette|Litestar)\(", text, re.M)
@@ -731,6 +967,10 @@ def _entry(folder: Folder, found: Imports) -> tuple[str, str] | None:
         return f"uvicorn {module}:{web[1]}", name
     if re.search(r"^\w+\s*=\s*Flask\(", text, re.M) and ".run(" not in text:
         return f"flask --app {name.removesuffix('.py')} run", name
+    if told is not None:
+        return told.command, told.document
+    if name.endswith("/__main__.py"):
+        return f"python -m {posixpath.dirname(name)}", name
     # Arguments are unknown, so a program that asks for some has still started.
     return f"python {name}", name
 
@@ -758,4 +998,4 @@ LANGUAGE: Final = Language(
     loose=True,
 )
 
-__all__ = ["LANGUAGE", "Project", "image_for", "recipe", "requirement_name"]
+__all__ = ["ENTRY_POINTS", "LANGUAGE", "Project", "image_for", "recipe", "requirement_name"]

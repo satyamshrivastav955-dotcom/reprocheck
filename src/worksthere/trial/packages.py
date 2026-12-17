@@ -11,10 +11,21 @@ from typing import Final
 
 from .. import versions
 from .causes import Cause, Edit, Evidence, Repair
-from .languages.node import dependencies, manager_of
+from .languages.base import listed
+from .languages.node import dependencies, manager_of, package_of_script
 from .languages.python import Project
-from .missing import Miss, candidates, relative
-from .pyimports import STANDARD, normalized, package_for
+from .missing import Miss, relative
+from .pyimports import (
+    HOSTS,
+    PACKAGE_NAMES,
+    STANDARD,
+    normalized,
+    package_for,
+    package_of_program,
+    provides,
+    root_of,
+)
+from .readme import installs_in
 from .system import (
     header_package,
     library_package,
@@ -350,11 +361,16 @@ def _python_two(e: Evidence) -> Cause | None:
         r"(?:SyntaxError: Missing parentheses in call to '(?:print|exec)'|"
         r"NameError: name '(?:raw_input|unicode|xrange|basestring|unichr|reduce)' is not defined|"
         r"object has no attribute '(?:iteritems|itervalues|iterkeys|has_key)'|"
-        r"No module named '(?:urllib2|ConfigParser|Queue|StringIO|cStringIO|cPickle|Tkinter|"
-        r"httplib|urlparse|commands|__builtin__|HTMLParser|SocketServer|Cookie|cookielib)')",
+        r"No module named '(?P<module>urllib2|ConfigParser|Queue|StringIO|cStringIO|cPickle|"
+        r"Tkinter|tkMessageBox|tkFileDialog|httplib|urlparse|commands|__builtin__|HTMLParser|"
+        r"SocketServer|BaseHTTPServer|SimpleHTTPServer|xmlrpclib|Cookie|cookielib)')",
         e.output,
     )
     where = e.at(match.start()) if match else ""
+    if match and match["module"] and not where:
+        # The check of the import lines does not say where they are.
+        use = e.imports.outside.get(match["module"])
+        where = e.facts.tree.spot(e.facts.here.full(use.file), use.line) if use else ""
     if not where:
         return None
     return Cause(
@@ -605,19 +621,21 @@ def _drift(e: Evidence) -> Cause | None:
 # --- packages nobody declared ----------------------------------------------------------
 
 
-def _python_repair(e: Evidence, package: str) -> tuple[Repair, ...]:
+def _python_repair(e: Evidence, *packages: str) -> tuple[Repair, ...]:
     manager = e.part.manager
     if manager == "pip" or not manager:
-        return (Repair("run", (f"pip install {package}",)),)
+        return (Repair("install", ("pip install", *packages)),)
     if manager in {"uv", "poetry", "pdm", "pipenv"}:
-        return (Repair("run", (f"uv pip install {package}",)),)
+        return (Repair("install", ("uv pip install", *packages)),)
     if manager == "conda":
-        return (Repair("run", (f"uv pip install --python {e.part.path[0]}/python {package}",)),)
+        python = f"{e.part.path[0]}/python"
+        return (Repair("install", (f"uv pip install --python {python}", *packages)),)
     return ()
 
 
-def _python_fix(e: Evidence, package: str, *, test: bool) -> str:
-    plain = package.strip('"')
+def _python_fix(e: Evidence, *packages: str, test: bool) -> str:
+    package = " ".join(packages)
+    plain = listed([name.strip('"') for name in packages])
     command = {
         "uv": f"uv add {'--dev ' if test else ''}{package}",
         "poetry": f"poetry add {'--group dev ' if test else ''}{package}",
@@ -633,13 +651,16 @@ def _python_fix(e: Evidence, package: str, *, test: bool) -> str:
     if lists:
         return f"Add {plain} to {e.facts.here.full(lists[0])}."
     if project.table:
-        return f'Add "{plain}" to dependencies in pyproject.toml.'
+        quoted = listed([f'"{name.strip(chr(34))}"' for name in packages])
+        return f"Add {quoted} to dependencies in pyproject.toml."
     if project.setup_py is not None:
         return f"Add {plain} to install_requires in setup.py."
+    if len(packages) > 1:
+        return "Write them into a file named requirements.txt, one per line."
     return f"echo {package} >> requirements.txt"
 
 
-def _python_edits(e: Evidence, package: str, *, test: bool) -> tuple[Edit, ...]:
+def _python_edits(e: Evidence, *packages: str, test: bool) -> tuple[Edit, ...]:
     """The same suggestion for ``worksthere fix``, when no command does it."""
 
     if e.part.manager in {"uv", "poetry", "pdm", "pipenv"}:
@@ -648,24 +669,125 @@ def _python_edits(e: Evidence, package: str, *, test: bool) -> tuple[Edit, ...]:
     lists = (
         project.test_requirements if test and project.test_requirements else project.requirements
     )
-    if lists:
-        return (Edit("append", e.facts.here.full(lists[0]), package),)
-    if project.table:
-        return (Edit("dependency", e.facts.here.full("pyproject.toml"), package),)
-    return ()
+    file = e.facts.here.full(lists[0]) if lists else ""
+    if not file and project.table:
+        table = e.facts.here.full("pyproject.toml")
+        return tuple(Edit("dependency", table, name) for name in packages)
+    if not file and len(packages) > 1 and project.setup_py is None:
+        file = e.facts.here.full("requirements.txt")
+    return tuple(Edit("append", file, name) for name in packages) if file else ()
+
+
+def _forgotten_list(e: Evidence) -> Cause | None:
+    """The list of packages exists, but only on this computer."""
+
+    path = e.facts.here.full("requirements.txt")
+    absent = e.facts.absent([path]) if e.part.language == "python" else None
+    if absent is None or absent.reason != "left out" or not e.misses:
+        return None
+    rule = absent.rule
+    details = (
+        (f"{rule.file or 'Your global git ignore file'} excludes it: {rule.pattern}",)
+        if rule is not None
+        else ("It exists on this computer only, so nobody else knows which packages to install.",)
+    )
+    manager = _python_repair(e, f"-r {path}")
+    return Cause(
+        "not-committed",
+        f"{path} is not in git.",
+        details=details,
+        fix=(f"git add {'-f ' if rule else ''}{path}",),
+        subject=path,
+        repairs=(Repair("files", (absent.actual,)), *manager),
+    )
+
+
+def _told(e: Evidence, package: str, module: str = "") -> tuple[str, str] | None:
+    """The package as a document tells people to install it, and the document."""
+
+    for file, text in e.facts.documents.items():
+        for one in installs_in(text, file):
+            for name in one.packages:
+                fits = module and provides(name, module)
+                if fits or normalized(re.split(r"[\[<>=!~@]", name)[0]) == normalized(package):
+                    return (package if one.tool == "conda" else name), file
+    return None
 
 
 def _undeclared(e: Evidence) -> Cause | None:
+    waiting: list[Cause] = []
+    others: list[Cause] = []
+    # One cause may name several packages.
+    known = {name for kind, names in e.known if kind == "undeclared" for name in names.split(", ")}
     for miss in e.misses:
-        absent = e.facts.absent(candidates(miss, e.part.folder, e.project))
+        absent = e.facts.absent(e.candidates(miss))
         if absent is not None and absent.reason in {"left out", "case", "submodule"}:
             # It belongs to the project, so no package can provide it.
             continue
         reader = _READERS.get(miss.kind)
         cause = reader(e, miss) if reader is not None else None
-        if cause is not None and cause.key not in e.known:
-            return cause
-    return None
+        if cause is None or cause.key in e.known:
+            continue
+        if cause.id != "undeclared":
+            others.append(cause)
+        elif cause.subject not in known:
+            waiting.append(cause)
+    if len(waiting) > 1 and e.step.name == "imports":
+        return _several(e, waiting)
+    return next(iter([*waiting, *others]), None)
+
+
+def _several(e: Evidence, causes: list[Cause]) -> Cause:
+    """Every package that nobody declared, as one thing to do."""
+
+    names = [cause.subject for cause in causes]
+    project = Project(e.facts.here)
+    if project.declared():
+        headline = f"The project imports {listed(names)}, but does not declare them."
+    else:
+        headline = f"Nothing says which packages the project needs: {listed(names)}."
+    users: dict[str, list[str]] = {}
+    for cause in causes:
+        file = re.sub(r":\d+$| cell \[\d+\]$", "", cause.where)
+        users.setdefault(file, []).append(cause.subject)
+    details = [f"{file} imports {listed(own)}." for file, own in users.items() if file]
+    if len(users) == 1:
+        details = [f"{file} imports them." for file in users if file]
+    return Cause(
+        "undeclared",
+        headline,
+        details=tuple(details[:4]),
+        fix=(_python_fix(e, *names, test=False),),
+        edits=_python_edits(e, *names, test=False),
+        where=causes[0].where,
+        subject=", ".join(names),
+        repairs=_python_repair(e, *names),
+    )
+
+
+# Names that people give to their own files.  PyPI has packages with these names too, and
+# none of them is what the project means.
+_OWN_NAMES: Final[frozenset[str]] = frozenset(
+    """api app base bot classes client common config configs configuration const constants core
+    database db definitions forms func funcs function functions game globals helper helpers lib
+    libs local logger main misc model models module modules my_module mylib params parameters
+    player preprocess preprocessing routes schema schemas script scripts secret secrets_ server
+    service services settings src test tests tool tools train trainer util utilities utility utils
+    utils2 variables views window""".split()
+)
+
+
+def _own_module(e: Evidence, miss: Miss, reason: str) -> Cause:
+    where = e.where(miss)
+    top = miss.name.split(".", 1)[0]
+    return Cause(
+        "missing-file",
+        f"{where or 'The project'} imports {miss.name}, {reason}.",
+        details=("It may be a file that only its author has.",),
+        fix=(f"Add {top}.py to the project, or say in the README where it comes from.",),
+        where=where,
+        subject=top,
+    )
 
 
 def _undeclared_python(e: Evidence, miss: Miss) -> Cause | None:
@@ -674,13 +796,52 @@ def _undeclared_python(e: Evidence, miss: Miss) -> Cause | None:
         return _windows_module(e, miss) if top in _WINDOWS_MODULES else None
     if top in _WINDOWS_MODULES:
         return _windows_module(e, miss)
+    if top in HOSTS:
+        where = e.where(miss)
+        return Cause(
+            "other-program",
+            f"{where or 'The project'} imports {top}, which only {HOSTS[top]} has.",
+            "room",
+            where=where,
+            subject=top,
+        )
     folder = e.facts.here
     if any(folder.has(f"{root}{top}{end}") for root in ("", "src/") for end in ("", ".py")):
         return None
-    package = package_for(top)
+    root = root_of(miss.name)
+    if root == miss.name and "." not in root:
+        # "No module named 'google'" does not say which of its packages is needed.
+        root = next((name for name in e.imports.outside if name.startswith(f"{root}.")), root)
+    package = package_for(root)
     declared = Project(folder).declared()
     where = e.where(miss)
     place = declared.get(normalized(package)) or declared.get(normalized(top))
+    if not place:
+        if package in e.added and "." in miss.name:
+            inner = miss.name.split(".", 1)[1]
+            return _own_module(e, miss, f"but the package {package} on PyPI has no {inner}")
+        if package in e.unknown:
+            return _own_module(e, miss, "which is neither in the project nor on PyPI")
+        if top.lower() in _OWN_NAMES:
+            return _own_module(e, miss, "which is not in the project")
+    verb = "imports" if _imports_itself(e, root, where) else "needs"
+    return _python_package(e, package, root, place, where, f"{where or 'A dependency'} {verb}")
+
+
+def _imports_itself(e: Evidence, module: str, where: str) -> bool:
+    """Whether the project imports a module, and not only one of its libraries."""
+
+    path, _, number = where.rpartition(":")
+    lines = (e.facts.tree.text(path) or "").splitlines() if number.isdigit() else []
+    line = lines[int(number) - 1] if lines and int(number) <= len(lines) else module
+    return module in e.imports.outside or module.split(".")[0] in line
+
+
+def _python_package(
+    e: Evidence, package: str, module: str, place: str | None, where: str, user: str
+) -> Cause | None:
+    """A package that is not installed: nobody declares it, or only a document names it."""
+
     test = bool(re.search(r"(?:^|/)(?:tests?|conftest)", where))
     if place and re.search(r"extra$|group$|\.txt$|tox\.ini", place):
         return Cause(
@@ -693,16 +854,170 @@ def _undeclared_python(e: Evidence, miss: Miss) -> Cause | None:
         )
     if place:
         return None
-    user = where or "A dependency"
+    told = _told(e, package, module)
+    if told is not None and told[0] not in e.added:
+        name, file = told
+        return Cause(
+            "not-installed",
+            f"{user} {module}, and only {file} tells people to install it.",
+            "known",
+            where=where,
+            subject=package,
+            repairs=_python_repair(e, f'"{name}"' if re.search(r"[^\w.-]", name) else name),
+        )
     return Cause(
         "undeclared",
-        f"{user} imports {top}, but the project does not declare it.",
-        details=() if normalized(package) == normalized(top) else (f"Its package is {package}.",),
-        fix=(_python_fix(e, package, test=test),),
+        f"{user} {module}, but the project does not declare it.",
+        details=()
+        if normalized(package) == normalized(module)
+        else (f"Its package is {package}.",),
+        fix=(_python_fix(e, f'"{package}"' if "[" in package else package, test=test),),
         edits=_python_edits(e, package, test=test),
         where=where,
         subject=package,
         repairs=_python_repair(e, package),
+    )
+
+
+def _undeclared_program(e: Evidence, miss: Miss) -> Cause | None:
+    """A program that a package would bring, such as uvicorn or nodemon."""
+
+    if e.part.language == "node":
+        return _node_program(e, miss.name)
+    package = package_of_program(miss.name) if e.part.language == "python" else None
+    if package is None:
+        return None
+    declared = Project(e.facts.here).declared()
+    place = declared.get(normalized(package.split("[")[0]))
+    source = e.facts.here.full(e.step.source) if e.facts.here.has(e.step.source) else ""
+    user = "The program is started with" if e.step.name == "start" else f"{source or 'It'} runs"
+    return _python_package(e, package, miss.name, place, "", user)
+
+
+def _node_program(e: Evidence, name: str) -> Cause | None:
+    package = package_of_script(name)
+    manifest = e.facts.here.full("package.json")
+    if package is None or manifest not in e.facts.tree.entries:
+        return None
+    here = e.facts.here.json("package.json")
+    if package in dependencies(here) or package in dependencies(
+        Folder(e.facts.tree).json("package.json")
+    ):
+        return None
+    its = "it" if package == name else f"its package {package}"
+    told = _told(e, package)
+    return Cause(
+        "not-installed" if told else "undeclared",
+        f"{manifest} runs {name}, and only {told[1]} tells people to install it."
+        if told
+        else f"{manifest} runs {name}, but does not list {its}.",
+        "known" if told else "project",
+        details=() if told else ("It works for you because you installed it globally.",),
+        fix=(_node_install(e, package, dev=True),),
+        where=manifest,
+        subject=package,
+        repairs=_node_repair(e, package),
+    )
+
+
+# What libraries say when another package is needed for one of their functions.
+_HINTS: Final = re.compile(
+    "|".join(
+        (
+            r"[Uu]se pip or conda to install (?:the )?(?P<a>[\w.-]+?)(?: package)?\.?(?:\s|$)",
+            r"requires? (?:the )?[\"'`]?(?P<b>[\w.-]+)[\"'`]?(?: package)? to be installed",
+            r"requires the (?P<c>\w+) library but it was not found",
+            r"requires (?P<d>[\w.-]+?)(?:[<>=~!]+[\w.]+)? but it is not installed",
+            r"because (?P<e>Pillow) is not installed",
+            r"Error loading (?P<f>psycopg2|MySQLdb)",
+            r"(?P<g>\w+) (?:is required for plotting|needs to be installed)",
+            r"pip3? install (?:(?:-U|--upgrade|--user) )?[\"'`]?"
+            r"(?P<h>[A-Za-z][\w.-]*(?:\[[\w,-]+\])?)",
+        )
+    )
+)
+_HINT_NAMES: Final[dict[str, str]] = {
+    "MySQLdb": "mysqlclient",
+    "psycopg2": "psycopg2-binary",
+    "PyTorch": "torch",
+}
+
+
+def _optional(e: Evidence) -> Cause | None:
+    """A library that says which other package it needs."""
+
+    if e.part.language != "python" or e.partly:
+        return None
+    declared = Project(e.facts.here).declared()
+    for error in re.finditer(
+        r"^(?:E +)?(?:[\w.]+\.)?(?:\w*(?:Error|Exception|NotInstalled)|ImproperlyConfigured)\b",
+        e.output,
+        re.MULTILINE,
+    ):
+        match = _HINTS.search(e.output, error.start(), error.start() + 900)
+        if match is None:
+            continue
+        said = next(value for value in match.groups() if value)
+        package = _HINT_NAMES.get(said, PACKAGE_NAMES.get(said, said))
+        plain = normalized(package.split("[")[0])
+        if plain in {"pip", "setuptools", "requirements-txt"} or plain in map(normalized, e.added):
+            continue
+        where = e.at(error.start())
+        if normalized(package) in map(normalized, e.unknown):
+            continue
+        place = declared.get(plain) if "[" not in package else None
+        cause = _python_package(
+            e, package, package, place, where, f"{where or 'A dependency'} needs"
+        )
+        if cause is not None and cause.key not in e.known:
+            return cause
+    return None
+
+
+def _wrong_package(e: Evidence, miss: Miss) -> Cause | None:
+    """The package that was added has the right name and the wrong content."""
+
+    package, _, name = miss.name.rpartition(".")
+    if package_for(package.split(".", 1)[0]) not in e.added:
+        return None
+    return _own_module(e, miss, f"but the package {package} on PyPI has no {name}")
+
+
+def _language_data(e: Evidence) -> Cause | None:
+    """Models and word lists that spaCy, NLTK and TextBlob download separately."""
+
+    match = re.search(
+        r"Can't find model '(?P<spacy>[a-z]{2}_\w+)'|"
+        r"Resource \W*(?:\[\d+m)?(?P<nltk>[\w-]+)\S* not found\.\s+Please use the NLTK|"
+        r"(?P<textblob>MissingCorpusError)|python -m textblob\.download_corpora",
+        e.output,
+    )
+    if match is None:
+        return None
+    if match["spacy"]:
+        what, command = f"the spaCy model {match['spacy']}", f"spacy download {match['spacy']}"
+        said = e.facts.documented("spacy download", match["spacy"])
+    elif match["nltk"]:
+        what, command = f"the NLTK data {match['nltk']}", f"nltk.downloader {match['nltk']}"
+        said = e.facts.documented("nltk.download", "nltk.downloader")
+    else:
+        what, command = "the word lists of TextBlob", "textblob.download_corpora"
+        said = e.facts.documented("textblob.download_corpora")
+    where = e.at(match.start())
+    runner = re.match(r"(?:uv|poetry|pdm|pipenv) run ", e.step.command)
+    run = f"{runner[0] if runner else ''}python -m {command}"
+    if e.part.manager == "uv" and match["spacy"]:
+        # spaCy installs its models with pip, which uv leaves out.
+        run = f"uv pip install pip && {run}"
+    rest = f"as {said} says" if said else "and nothing tells people to download it"
+    return Cause(
+        "language-data",
+        f"{where or 'It'} needs {what}, {rest}.",
+        "known" if said else "project",
+        fix=(f"Mention it in the README: python -m {command}",),
+        where=where,
+        subject=what,
+        repairs=(Repair("run", (run,)),),
     )
 
 
@@ -748,22 +1063,30 @@ def _undeclared_node(e: Evidence, miss: Miss) -> Cause | None:
     }
     if package in declared or package in own or not where:
         return None
-    manager = manager_of(e.facts.here)[0]
     dev = bool(re.search(r"(?:^|/)(?:tests?|__tests__|spec)/|\.(?:test|spec|config)\.", where))
-    flag = {"npm": " --save-dev", "yarn": " --dev", "pnpm": " --save-dev", "bun": " --dev"}
-    verb = "install" if manager == "npm" else "add"
-    fix = f"{manager} {verb}{flag[manager] if dev else ''} {package}"
     return Cause(
         "undeclared",
         f"{where} imports {package}, but package.json does not list it.",
         details=("It may work for you because another package happened to install it.",),
-        fix=(fix,),
+        fix=(_node_install(e, package, dev=dev),),
         where=where,
         subject=package,
-        repairs=(Repair("run", (f"npm install --no-save --no-package-lock {package}",)),)
-        if manager == "npm"
-        else (Repair("run", (f"{manager} {verb} {package}",)),),
+        repairs=_node_repair(e, package),
     )
+
+
+def _node_install(e: Evidence, package: str, *, dev: bool) -> str:
+    manager = manager_of(e.facts.here)[0]
+    flag = {"npm": " --save-dev", "yarn": " --dev", "pnpm": " --save-dev", "bun": " --dev"}
+    verb = "install" if manager == "npm" else "add"
+    return f"{manager} {verb}{flag[manager] if dev else ''} {package}"
+
+
+def _node_repair(e: Evidence, package: str) -> tuple[Repair, ...]:
+    manager = manager_of(e.facts.here)[0]
+    if manager == "npm":
+        return (Repair("run", (f"npm install --no-save --no-package-lock {package}",)),)
+    return (Repair("run", (f"{manager} add {package}",)),)
 
 
 _NODE_MODULES: Final[frozenset[str]] = frozenset(
@@ -847,7 +1170,9 @@ def _undeclared_ruby(e: Evidence, miss: Miss) -> Cause | None:
 
 _READERS: Final[dict[str, Callable[[Evidence, Miss], Cause | None]]] = {
     "python": _undeclared_python,
+    "python-name": _wrong_package,
     "node": _undeclared_node,
+    "program": _undeclared_program,
     "go": _undeclared_go,
     "rust": _undeclared_rust,
     "java": _undeclared_java,
@@ -919,6 +1244,15 @@ def _system(e: Evidence) -> Cause | None:
     return None
 
 
+def program_cause(e: Evidence, name: str, user: str) -> Cause | None:
+    """A program that one of the project's own files starts and nobody mentions."""
+
+    package = program_package(name)
+    if package is None:
+        return None
+    return _system_cause(e, Miss("program", name, 0, user), f"the program {name}", package)
+
+
 def _system_cause(e: Evidence, miss: Miss, what: str, package: str) -> Cause:
     repairs = () if e.local else (Repair("packages", (package,)),)
     where = e.where(miss)
@@ -969,7 +1303,24 @@ def _no_version(e: Evidence) -> Cause | None:
         spot = next(
             (f"{path}:{n}" for path, n, line in _requirement_lines(e) if line.startswith(name)), ""
         )
+        spot = spot or _in_document(e, name)
         asks = f"{spot} asks for {want}" if spot else f"The project asks for {want}"
+        right = PACKAGE_NAMES.get(name)
+        if have in {"none", ""} and right:
+            path, _, line = spot.rpartition(":")
+            listed_ = path.endswith(".txt")
+            command = f"sed -i '{line}s/{re.escape(name)}/{right}/' {path}"
+            return Cause(
+                "wrong-name",
+                f"{asks}, but the package is called {right}.",
+                fix=(f"Write {right} instead of {name}.",),
+                where=spot,
+                subject=name,
+                repairs=(Repair("project", (command,)),) if listed_ else (),
+                edits=(Edit("replace", path, want.replace(name, right), int(line), want),)
+                if listed_
+                else (),
+            )
         if have in {"none", ""}:
             return Cause(
                 "private-package",
@@ -997,6 +1348,16 @@ def _no_version(e: Evidence) -> Cause | None:
             subject=match["want"],
         )
     return None
+
+
+def _in_document(e: Evidence, name: str) -> str:
+    """The line of a document whose install command names this package."""
+
+    for file, text in e.facts.documents.items():
+        for one in installs_in(text, file):
+            if any(re.match(rf"{re.escape(name)}(?![\w.-])", item) for item in one.packages):
+                return f"{one.file}:{one.line}"
+    return ""
 
 
 def _old_pin(e: Evidence) -> Cause | None:
@@ -1135,7 +1496,10 @@ RULES: Final = (
     _private,
     _runtime,
     _drift,
+    _language_data,
+    _forgotten_list,
     _undeclared,
+    _optional,
     _go_sum,
     _system,
     _no_version,
@@ -1143,4 +1507,4 @@ RULES: Final = (
     _old_pin,
 )
 
-__all__ = ["RULES", "compile_error"]
+__all__ = ["RULES", "compile_error", "program_cause"]

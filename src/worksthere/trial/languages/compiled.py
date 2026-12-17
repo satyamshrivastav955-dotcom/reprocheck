@@ -9,7 +9,19 @@ from typing import Final
 from ... import versions
 from ..plan import Part, Step
 from ..tree import Folder
-from .base import BASE_IMAGE, HOME, Language, forced, make_targets
+from .base import BASE_IMAGE, HOME, Language, forced, make_targets, start
+
+# Programs that open a window or take over the terminal cannot show anything here.
+_WINDOW: Final = re.compile(
+    r"fyne\.io|gioui\.org|/ebiten|go-gl/|raylib|charmbracelet/bubbletea|rivo/tview|"
+    r"\b(?:bevy|winit|eframe|egui|iced|gtk4?|tauri|macroquad|ggez|piston\w*|slint|minifb|sdl[23]|"
+    r"ratatui|crossterm|termion|cursive)\b|"
+    r"Avalonia|MonoGame|Silk\.NET|Terminal\.Gui|OpenTK|"
+    r"javax\.swing|java\.awt|javafx|com\.badlogic|"
+    r"[<\"](?:SDL\d?|GL|GLFW|X11|gtk|ncurses|curses|conio|windows|allegro5?|SFML|graphics)[./]",
+    re.IGNORECASE,
+)
+
 
 # --- Go --------------------------------------------------------------------------------
 
@@ -40,6 +52,10 @@ def go(folder: Folder, hint: str = "") -> Part | None:
         if not programs:
             return None
         part.steps.append(Step("build", f"go vet {' '.join(programs[:20])}", programs[0]))
+        if len(_go_programs(folder, programs)) == 1:
+            part.steps.append(
+                start(f"go run {' '.join(programs[:20])}", programs[0], advisory=True)
+            )
         return part
     if not folder.has("vendor") and folder.first("go.sum"):
         part.steps.append(Step("install", "go mod download", "go.mod"))
@@ -47,7 +63,31 @@ def go(folder: Folder, hint: str = "") -> Part | None:
     part.steps.append(Step("build", f"go build {everything}", "go.mod"))
     if folder.match("*_test.go"):
         part.steps.append(Step("test", f"go test {everything}", "test files"))
+        return part
+    programs = _go_programs(folder, folder.match("*.go"))
+    if folder.first("go.mod") and len({posixpath.dirname(path) for path in programs}) == 1:
+        where = posixpath.dirname(programs[0])
+        command = f"go run ./{where}" if where else "go run ."
+        part.steps.append(start(command, programs[0], advisory=True))
     return part
+
+
+# Programs in these folders help the project's own developers.
+_HELPERS: Final = re.compile(r"(?:^|/)(?:examples?|_?tools?|scripts?|internal)/")
+
+
+def _go_programs(folder: Folder, files: list[str]) -> list[str]:
+    """Files with a ``main`` function that can be started here."""
+
+    found = []
+    for path in files:
+        text = folder.text(path) or ""
+        if _WINDOW.search(text):
+            return []
+        if re.search(r"^package main\b", text, re.M) and re.search(r"^func main\(\)", text, re.M):
+            if path.startswith("cmd/") or not _HELPERS.search(path):
+                found.append(path)
+    return found
 
 
 GO: Final = Language("go", "Go", ("go.mod", "go.work"), (".go",), go, loose=True)
@@ -90,6 +130,9 @@ def rust(folder: Folder, hint: str = "") -> Part | None:
     part.steps.append(Step("build", f"cargo build{workspace}", "Cargo.toml"))
     if _rust_tests(folder):
         part.steps.append(Step("test", f"cargo test{workspace}", "Cargo.toml"))
+    elif folder.first("src/main.rs") and not folder.match("src/bin/*") and "[[bin]]" not in text:
+        if not _WINDOW.search(text):
+            part.steps.append(start("cargo run", "src/main.rs", advisory=True))
     return part
 
 
@@ -251,7 +294,8 @@ def _plain_java(folder: Folder) -> Part | None:
         image=f"eclipse-temurin:{versions.DEFAULT_JAVA}-jdk",
         programs=("javac",),
     )
-    jars = " -cp " + "\"$(find . -name '*.jar' | tr '\\n' ':')\"" if folder.match("*.jar") else ""
+    found = "$(find . -name '*.jar' | tr '\\n' ':')" if folder.match("*.jar") else ""
+    jars = f' -cp "{found}"' if found else ""
     part.steps.append(
         Step(
             "build",
@@ -261,7 +305,28 @@ def _plain_java(folder: Folder) -> Part | None:
             shown=f"javac, {len(files)} file{'s' if len(files) != 1 else ''}",
         )
     )
+    programs = _java_programs(folder, files)
+    if len(programs) == 1:
+        path = f'"/tmp/classes:{found}"' if found else "/tmp/classes"
+        shown = f"java {programs[0]}"
+        command = f"java -cp {path} {programs[0]}"
+        part.steps.append(start(command, files[0], shown, advisory=True))
     return part
+
+
+def _java_programs(folder: Folder, files: list[str]) -> list[str]:
+    """Classes with a ``main`` method that can be started without arguments."""
+
+    found = []
+    for path in files:
+        text = folder.text(path) or ""
+        if _WINDOW.search(text):
+            return []
+        if re.search(r"\bstatic\s+(?:final\s+)?void\s+main\s*\(", text):
+            package = re.search(r"^\s*package\s+([\w.]+)\s*;", text, re.MULTILINE)
+            name = posixpath.basename(path).removesuffix(".java")
+            found.append(f"{package[1]}.{name}" if package else name)
+    return found
 
 
 JAVA: Final = Language(
@@ -329,7 +394,15 @@ def dotnet(folder: Folder, hint: str = "") -> Part | None:
     ]
     if re.search(r"Microsoft\.NET\.Test\.Sdk|xunit|nunit|MSTest|TUnit", text):
         part.steps.append(Step("test", f"dotnet test{what} --no-build", "test projects"))
+        return part
+    programs = [path for path in projects if _PROGRAM.search(folder.text(path) or "")]
+    if len(programs) == 1 and not _WINDOW.search(text):
+        named = f" --project {programs[0]}" if "/" in programs[0] or len(projects) > 1 else ""
+        part.steps.append(start(f"dotnet run --no-build{named}", programs[0], advisory=True))
     return part
+
+
+_PROGRAM: Final = re.compile(r"<OutputType>\s*(?:Win)?Exe|Sdk\.(?:Web|Worker)\b", re.IGNORECASE)
 
 
 def _main_project(folder: Folder, projects: list[str]) -> str:
@@ -434,6 +507,10 @@ def _plain_c(folder: Folder, part: Part) -> Part | None:
     if len(mains) == 1:
         command = f"{compiler} -o /tmp/program {' '.join(files)}{libraries}"
         part.steps.append(Step("build", command, mains[0], shown=f"{compiler} {' '.join(files)}"))
+        texts = [folder.text(path) or "" for path in files]
+        plain = re.search(r"\bmain\s*\(\s*(?:void)?\s*\)", folder.text(mains[0]) or "")
+        if plain and not any(_WINDOW.search(text) for text in texts):
+            part.steps.append(start("/tmp/program", mains[0], "the program", advisory=True))
         return part
     each = " && ".join(
         f"{compiler} -o /tmp/{posixpath.basename(name)}.out {name}{libraries}"

@@ -8,9 +8,8 @@ from typing import Any, Final
 from ... import versions
 from ..plan import Part, Step, variables
 from ..tree import Folder
-from .base import HOME, Language, forced, readme_version
+from .base import HOME, Language, forced, readme_version, start
 
-START_SECONDS: Final[float] = 15.0
 # "npm init" writes this script; it means that there are no tests.
 _NO_TESTS: Final = re.compile(r"no test specified|^\s*(?:echo\b[^&|;]*|exit \d|true|:)\s*$")
 _BROWSER: Final = re.compile(
@@ -26,6 +25,51 @@ def _scripts(package: dict[str, Any]) -> dict[str, str]:
     if not isinstance(table, dict):
         return {}
     return {name: text for name, text in table.items() if isinstance(text, str)}
+
+
+# Programs whose package has another name.
+_PROGRAM_PACKAGES: Final[dict[str, str]] = {
+    "astro": "astro",
+    "babel": "@babel/cli",
+    "babel-node": "@babel/node",
+    "cap": "@capacitor/cli",
+    "craco": "@craco/craco",
+    "dotenv": "dotenv-cli",
+    "eleventy": "@11ty/eleventy",
+    "firebase": "firebase-tools",
+    "graphql-codegen": "@graphql-codegen/cli",
+    "grunt": "grunt-cli",
+    "gulp": "gulp-cli",
+    "nest": "@nestjs/cli",
+    "netlify": "netlify-cli",
+    "ng": "@angular/cli",
+    "playwright": "@playwright/test",
+    "react-router": "@react-router/dev",
+    "remix": "@remix-run/dev",
+    "run-p": "npm-run-all",
+    "run-s": "npm-run-all",
+    "sequelize": "sequelize-cli",
+    "svelte-kit": "@sveltejs/kit",
+    "swc": "@swc/cli",
+    "tailwindcss": "@tailwindcss/cli",
+    "tsc": "typescript",
+    "vue-cli-service": "@vue/cli-service",
+    "webpack": "webpack-cli",
+    "webpack-dev-server": "webpack-dev-server",
+}
+_PROGRAMS: Final[frozenset[str]] = frozenset(
+    """ava c8 concurrently copyfiles cross-env cypress drizzle-kit electron electron-builder env-cmd
+    esbuild eslint expo gatsby http-server husky jasmine jest json-server karma knex lerna
+    live-server mocha next nodemon npm-run-all nuxt nx nyc parcel pm2 prettier prisma react-scripts
+    rimraf rollup sass serve serverless shx storybook stylelint tap ts-node ts-node-dev tsup tsx
+    turbo typeorm typedoc vite vitest wait-on wrangler zx""".split()
+)
+
+
+def package_of_script(name: str) -> str | None:
+    """The package on npm that brings a program, when it is a known one."""
+
+    return _PROGRAM_PACKAGES.get(name) or (name if name in _PROGRAMS else None)
 
 
 def dependencies(package: dict[str, Any]) -> dict[str, str]:
@@ -63,7 +107,11 @@ def manager_of(folder: Folder) -> tuple[str, str]:
         return named
     if present:
         return present[0], ""
-    return ("pnpm", "") if folder.first("pnpm-workspace.yaml") else ("npm", "")
+    if folder.first("pnpm-workspace.yaml"):
+        return "pnpm", ""
+    # "bun init" adds the types, but the lockfile only comes with the first package.
+    bun = {"@types/bun", "bun-types"} & set(dependencies(folder.json("package.json")))
+    return ("bun" if bun or folder.first("bunfig.toml") else "npm"), ""
 
 
 def _pnpm_for(folder: Folder) -> str:
@@ -98,8 +146,11 @@ def _install(folder: Folder, manager: str, version: str) -> tuple[Step, list[str
             fallback="yarn install --no-immutable" if modern else "yarn install",
             warning="yarn.lock is out of date. Run: yarn install" if locked else "",
         )
-        corepack = "npm install --global --silent --force corepack@latest && corepack enable"
-        return step, [corepack] if modern else []
+        if modern:
+            corepack = "npm install --global --silent --force corepack@latest && corepack enable"
+            return step, [corepack]
+        # The images of Node 26 and later no longer contain it.
+        return step, ["command -v yarn > /dev/null || npm install --global --silent yarn"]
     if manager == "bun":
         locked = folder.first("bun.lock", "bun.lockb")
         step = Step(
@@ -179,9 +230,12 @@ def recipe(folder: Folder, hint: str = "") -> Part | None:
         _plain(folder, part)
         return part
     step, prepare = _install(folder, manager, wanted)
-    if dependencies(package) or folder.first("package-lock.json", "yarn.lock", "pnpm-lock.yaml"):
+    locks = ("package-lock.json", "yarn.lock", "pnpm-lock.yaml", "bun.lock", "bun.lockb")
+    # An install also links the members of a workspace.
+    workspace = "workspaces" in package or folder.first("pnpm-workspace.yaml")
+    if dependencies(package) or workspace or folder.first(*locks):
         part.steps.append(step)
-        part.prepare += prepare
+    part.prepare += prepare
     scripts = _scripts(package)
     if "build" in scripts and not _WATCHING.search(scripts["build"]):
         part.steps.append(Step("build", _run(manager, "build"), "package.json"))
@@ -204,9 +258,13 @@ def _add_tests(folder: Folder, part: Part, scripts: dict[str, str], manager: str
         part.steps.append(Step("test", command, "package.json", env=ci))
     elif usable:
         part.notes.append("The tests need a browser, so they were not run.")
-    elif not scripts and folder.match("*.test.js", "*.test.mjs", "test/*.js"):
-        text = " ".join(folder.text(name) or "" for name in folder.match("*.test.js", "test/*.js"))
-        if "node:test" in text:
+    elif not names:
+        # Both Node and Bun find their own tests without a script.
+        files = folder.match("*.test.[jt]s", "*.test.[jt]sx", "*.test.mjs", "test/*.[jt]s")
+        text = " ".join(folder.text(name) or "" for name in files[:200])
+        if re.search(r"['\"]bun:test['\"]", text) and manager == "bun":
+            part.steps.append(Step("test", "bun test", "test files", env=ci))
+        elif re.search(r"['\"]node:test['\"]", text) and not scripts:
             part.steps.append(Step("test", "node --test", "test files", env=ci))
 
 
@@ -218,23 +276,22 @@ def _add_start(
         part.steps.append(Step("build", "npx tsc --noEmit", "tsconfig.json"))
     name = next((name for name in ("start", "dev", "serve") if name in scripts), None)
     if name is not None and not re.search(r"\belectron\b|\bexpo\b|react-native", scripts[name]):
-        part.steps.append(
-            Step(
-                "start",
-                _run(manager, name),
-                "package.json",
-                limit=START_SECONDS,
-                stays_up=True,
-            )
-        )
+        part.steps.append(start(_run(manager, name), "package.json"))
         return
-    main = package.get("main")
+    main = package.get("main") or package.get("module")
     entry = main if isinstance(main, str) and folder.first(main) else None
     entry = entry or folder.first("index.js", "server.js", "app.js", "main.js", "src/index.js")
-    if entry and not typed:
-        part.steps.append(
-            Step("start", f"node {entry}", "package.json", limit=START_SECONDS, stays_up=True)
-        )
+    if manager == "bun":
+        # Bun runs TypeScript as it is.
+        entry = entry or folder.first("index.ts", "src/index.ts", "index.tsx")
+    runner = "bun run" if manager == "bun" else "node"
+    if entry and (manager == "bun" or not typed):
+        part.steps.append(start(f"{runner} {entry}", "package.json"))
+        return
+    own = package.get("bin")
+    program = next(iter(own.values()), None) if isinstance(own, dict) else own
+    if isinstance(program, str) and folder.first(program):
+        part.steps.append(start(f"{runner} {program} --help", "package.json", advisory=True))
 
 
 def _plain(folder: Folder, part: Part) -> None:
@@ -245,7 +302,7 @@ def _plain(folder: Folder, part: Part) -> None:
         scripts[0] if len(scripts) == 1 else None
     )
     if entry:
-        part.steps.append(Step("start", f"node {entry}", entry, limit=START_SECONDS, stays_up=True))
+        part.steps.append(start(f"node {entry}", entry))
     elif scripts:
         part.steps.append(Step("check", f"node --check {scripts[0]}", scripts[0]))
 
@@ -282,4 +339,4 @@ LANGUAGE: Final = Language(
     loose=True,
 )
 
-__all__ = ["LANGUAGE", "dependencies", "manager_of", "recipe"]
+__all__ = ["LANGUAGE", "dependencies", "manager_of", "package_of_script", "recipe"]

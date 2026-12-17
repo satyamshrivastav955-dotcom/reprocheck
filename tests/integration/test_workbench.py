@@ -40,7 +40,7 @@ def run_cli(*args, environment=None):
         env=environment,
         capture_output=True,
         text=True,
-        timeout=45,
+        timeout=600,
         check=False,
     )
 

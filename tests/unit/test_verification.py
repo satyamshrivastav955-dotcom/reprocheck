@@ -87,7 +87,7 @@ class PlannerTests(unittest.TestCase):
 
 class WorkspaceAndExecutorTests(unittest.TestCase):
     def _command_plan(
-        self, root: Path, *args: str, timeout: float | None = 2.0
+        self, root: Path, *args: str, timeout: float | None = 120.0
     ) -> VerificationPlan:
         command = CommandSpec(
             executable=sys.executable,

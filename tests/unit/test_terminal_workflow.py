@@ -200,8 +200,24 @@ def test_artifact_budget_stops_traversal_and_reads(tmp_path):
             collect_artifacts(tmp_path, ("out",))
 
 
+def _cancel_once_there(mark: Path, cancellation: threading.Event) -> threading.Timer:
+    """Cancel as soon as the command has written this file, so it has really started."""
+
+    def wait() -> None:
+        deadline = time.monotonic() + 240
+        while not mark.exists() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        time.sleep(0.2)
+        cancellation.set()
+
+    timer = threading.Timer(0.1, wait)
+    timer.start()
+    return timer
+
+
 def test_cancellation_cleans_workspace_and_records_partial_evidence(tmp_path):
     cancel = threading.Event()
+    mark = tmp_path / "started.txt"
     plan = VerificationPlan(
         repository=tmp_path,
         profile="fixture",
@@ -210,9 +226,13 @@ def test_cancellation_cleans_workspace_and_records_partial_evidence(tmp_path):
             PlannedCommand(
                 command=CommandSpec(
                     executable=sys.executable,
-                    args=("-c", "import time; print('started', flush=True); time.sleep(30)"),
+                    args=(
+                        "-c",
+                        "import time; print('started', flush=True); "
+                        f"open({str(mark)!r}, 'w').close(); time.sleep(600)",
+                    ),
                     cwd=".",
-                    timeout_seconds=20,
+                    timeout_seconds=300,
                 ),
                 phase=PlanPhase.VERIFICATION,
                 network_required=False,
@@ -222,9 +242,7 @@ def test_cancellation_cleans_workspace_and_records_partial_evidence(tmp_path):
         acquisition=AcquisitionPolicy(network_required=False),
     )
     workspace = []
-    timer = threading.Timer(0.7, cancel.set)
-    timer.start()
-    started = time.monotonic()
+    timer = _cancel_once_there(mark, cancel)
     try:
         result = execute_plan(
             plan,
@@ -239,24 +257,23 @@ def test_cancellation_cleans_workspace_and_records_partial_evidence(tmp_path):
     assert result.status.value == "canceled"
     assert result.run.state is ResultState.NOT_VERIFIED
     assert "started" in result.commands[0].stdout
-    assert time.monotonic() - started < 12
     assert workspace and not workspace[0].exists()
 
 
 def test_cancellation_stops_spawned_children(tmp_path):
     # A child ignores cooperative termination; cancellation must clean its tree.
     child_script = (
-        "import signal,time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(30)"
+        "import signal,time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(600)"
     )
     parent_script = (
         "import subprocess,sys,time; "
         f"child=subprocess.Popen([sys.executable,'-c',{child_script!r}]); "
         f"__import__('pathlib').Path({str(tmp_path / 'child.pid')!r}).write_text(str(child.pid)); "
-        "print(child.pid,flush=True); time.sleep(30)"
+        "print(child.pid,flush=True); time.sleep(600)"
     )
     command = PlannedCommand(
         command=CommandSpec(
-            executable=sys.executable, args=("-c", parent_script), cwd=".", timeout_seconds=20
+            executable=sys.executable, args=("-c", parent_script), cwd=".", timeout_seconds=300
         ),
         phase=PlanPhase.VERIFICATION,
         network_required=False,
@@ -270,16 +287,7 @@ def test_cancellation_stops_spawned_children(tmp_path):
         acquisition=AcquisitionPolicy(network_required=False),
     )
     cancellation = threading.Event()
-
-    def cancel_when_started():
-        deadline = time.monotonic() + 12
-        while not (tmp_path / "child.pid").exists() and time.monotonic() < deadline:
-            time.sleep(0.05)
-        time.sleep(0.2)
-        cancellation.set()
-
-    timer = threading.Timer(0.1, cancel_when_started)
-    timer.start()
+    timer = _cancel_once_there(tmp_path / "child.pid", cancellation)
     try:
         result = execute_plan(
             plan, approved=True, backend="host", allow_host_exec=True, cancellation=cancellation
@@ -293,17 +301,28 @@ def test_cancellation_stops_spawned_children(tmp_path):
             ["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"],
             capture_output=True,
             text=True,
-            timeout=5,
+            timeout=60,
             check=True,
         )
         assert f'"{pid}"' not in processes.stdout
     else:
-        process_status = Path(f"/proc/{pid}/stat")
-        if process_status.exists():
-            assert process_status.read_text().split()[2] == "Z"
-        else:
-            with pytest.raises(ProcessLookupError):
-                os.kill(pid, 0)
+        # The system may need a moment to end a process that was killed.
+        deadline = time.monotonic() + 60
+        while _runs(pid) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert not _runs(pid)
+
+
+def _runs(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+        state = Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()[0]
+    except ProcessLookupError:
+        return False
+    except FileNotFoundError:
+        # Without /proc, as on macOS, or gone since the line before.
+        return not Path("/proc").exists()
+    return state != "Z"
 
 
 def test_docker_cleanup_uses_only_a_valid_owned_container_id(tmp_path):

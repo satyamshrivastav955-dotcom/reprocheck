@@ -27,12 +27,15 @@ from ..source import (
     resolve_link,
     select_source,
 )
+from . import notebooks
 from .envfile import secret_names
 
 if TYPE_CHECKING:
     import tarfile
 
 TEXT_LIMIT: Final[int] = 2 * 1024 * 1024
+# A notebook also holds its pictures.
+NOTEBOOK_LIMIT: Final[int] = 64 * 1024 * 1024
 # The person inside the container.  An unusual number never clashes with an image's own.
 CONTAINER_USER: Final[int] = 1234
 
@@ -119,13 +122,42 @@ class Tree:
 
         key = ("text", path)
         if key not in self._documents:
-            self._documents[key] = self._read_text(path)
+            self._documents[key] = self._read_text(path, TEXT_LIMIT)
         value = self._documents[key]
         return value if isinstance(value, str) else None
 
-    def _read_text(self, path: str) -> str | None:
+    def notebook(self, path: str) -> notebooks.Notebook | None:
+        """The code of a Jupyter notebook, or ``None`` when it is not a valid one."""
+
+        key = ("notebook", path)
+        if key not in self._documents:
+            try:
+                value = notebooks.read(self._read_text(path, NOTEBOOK_LIMIT) or "")
+            except (ValueError, KeyError, TypeError, RecursionError):
+                value = None
+            self._documents[key] = value
+        found = self._documents[key]
+        return found if isinstance(found, notebooks.Notebook) else None
+
+    def code(self, path: str) -> str | None:
+        """What a person wrote in a file: of a notebook, only the code in its cells."""
+
+        if not path.endswith(".ipynb"):
+            return self.text(path)
+        found = self.notebook(path)
+        return found.code if found is not None else None
+
+    def spot(self, path: str, line: int) -> str:
+        """A place as people look it up; ``line`` counts in :meth:`code`."""
+
+        found = self.notebook(path) if path.endswith(".ipynb") else None
+        if found is not None:
+            return f"{path} cell [{found.cell(line)}]"
+        return f"{path}:{line}"
+
+    def _read_text(self, path: str, limit: int) -> str | None:
         real = self.follow(path)
-        if real is None or self.entries[real].size > TEXT_LIMIT:
+        if real is None or self.entries[real].size > limit:
             return None
         try:
             data = self.read(real)

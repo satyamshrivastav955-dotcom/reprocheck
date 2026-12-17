@@ -1,0 +1,1926 @@
+=== python and web
+--- requirements.txt
+six
+--- test_a.py
+def test_a():
+    pass
+--- web/package.json
+{"name":"w","scripts":{"test":"node --test"}}
+--- plan
+Python 3.12 · pip in ghcr.io/astral-sh/uv:python3.12-bookworm
+tool: python -m venv /home/dev/venv
+install: pip install -r requirements.txt
+install: pip install pytest
+test: pytest
+warning: pytest is not declared. Add it to the project's development dependencies.
+apart: web
+
+=== python command
+--- pyproject.toml
+[build-system]
+requires=['hatchling']
+build-backend='hatchling.build'
+[project]
+name='todo'
+version='1'
+dependencies=['click']
+[project.scripts]
+other='todo:b'
+todo='todo:a'
+--- todo/__init__.py
+import click
+--- plan
+Python 3.12 · pip in ghcr.io/astral-sh/uv:python3.12-bookworm
+tool: python -m venv /home/dev/venv
+install: pip install -e .
+imports: find-modules click
+start: todo --help (may stay up, only a hint)
+
+=== python command cfg
+--- setup.cfg
+[metadata]
+name = todo
+[options.entry_points]
+console_scripts =
+    todo = todo:main
+--- todo/__init__.py
+--- plan
+Python 3.12 · pip in ghcr.io/astral-sh/uv:python3.12-bookworm
+tool: python -m venv /home/dev/venv
+install: pip install -e .
+start: todo --help (may stay up, only a hint)
+
+=== python command poetry
+--- pyproject.toml
+[build-system]
+requires=['poetry-core']
+build-backend='poetry.core.masonry.api'
+[tool.poetry]
+name='todo'
+version='1'
+[tool.poetry.scripts]
+todo='todo:a'
+--- todo/__init__.py
+--- plan
+Python 3.12 · poetry in ghcr.io/astral-sh/uv:python3.12-bookworm
+tool: uv tool install --quiet poetry
+install: poetry install
+start: poetry run todo --help (may stay up, only a hint)
+
+=== python command setup
+--- setup.py
+from setuptools import setup
+setup(name='todo', entry_points={'console_scripts': ['todo=todo:main', 'x = todo:x']})
+--- todo/__init__.py
+--- plan
+Python 3.12 · pip in ghcr.io/astral-sh/uv:python3.12-bookworm
+tool: python -m venv /home/dev/venv
+install: pip install -e .
+start: todo --help (may stay up, only a hint)
+
+=== python conda
+--- environment.yml
+name: x
+channels: [conda-forge]
+dependencies:
+  - python=3.11
+  - numpy
+  - pip:
+    - six
+--- test_a.py
+def test_a():
+    pass
+--- plan
+Python 3.11 · conda in ghcr.io/astral-sh/uv:python3.11-bookworm
+root: install micromamba
+install: micromamba create -y -q -p /home/dev/env -f environment.yml
+install: uv pip install pytest
+test: pytest
+warning: pytest is not declared. Add it to the project's development dependencies.
+
+=== python django
+--- manage.py
+import os
+os.environ.setdefault('DJANGO_SETTINGS_MODULE','s.settings')
+--- requirements.txt
+django
+--- s/settings.py
+--- s/tests.py
+from django.test import TestCase
+class A(TestCase):
+    def test_a(self): pass
+--- plan
+Python 3.12 · pip in ghcr.io/astral-sh/uv:python3.12-bookworm
+tool: python -m venv /home/dev/venv
+install: pip install -r requirements.txt
+test: python manage.py test --noinput
+
+=== python extras
+--- pyproject.toml
+[project]
+name='x'
+version='1'
+[project.optional-dependencies]
+test=['pytest','pytest-asyncio']
+docs=['sphinx']
+--- x/__init__.py
+--- tests/test_a.py
+def test_a():
+    pass
+--- plan
+Python 3.12 · uv in ghcr.io/astral-sh/uv:python3.12-bookworm
+install: uv sync --extra test
+test: uv run pytest
+
+=== python fastapi
+--- requirements.txt
+fastapi
+uvicorn
+--- main.py
+from fastapi import FastAPI
+app = FastAPI()
+--- plan
+Python 3.12 · pip in ghcr.io/astral-sh/uv:python3.12-bookworm
+tool: python -m venv /home/dev/venv
+install: pip install -r requirements.txt
+imports: find-modules fastapi
+start: uvicorn main:app (may stay up)
+
+=== python flask server
+--- requirements.txt
+flask
+--- app.py
+from flask import Flask
+app = Flask(__name__)
+if __name__ == '__main__':
+    app.run()
+--- plan
+Python 3.12 · pip in ghcr.io/astral-sh/uv:python3.12-bookworm
+tool: python -m venv /home/dev/venv
+install: pip install -r requirements.txt
+imports: find-modules flask
+start: python app.py (may stay up)
+
+=== python hatch
+--- pyproject.toml
+[build-system]
+requires=['hatchling']
+build-backend='hatchling.build'
+[project]
+name='x'
+version='1'
+[tool.hatch.envs.default]
+dependencies=['pytest']
+[tool.hatch.envs.default.scripts]
+test='pytest'
+--- x/__init__.py
+--- tests/test_a.py
+def test_a():
+    pass
+--- plan
+Python 3.12 · hatch in ghcr.io/astral-sh/uv:python3.12-bookworm
+tool: uv tool install --quiet hatch
+test: hatch run test
+
+=== python input
+--- main.py
+name = input()
+--- plan
+Python 3.12 · pip in ghcr.io/astral-sh/uv:python3.12-bookworm
+tool: python -m venv /home/dev/venv
+start: python main.py (may stay up)
+
+=== python notebook
+--- requirements.txt
+numpy
+--- analysis.ipynb
+{"cells": [{"cell_type":"code","source":["1+1"],"metadata":{},"outputs":[],"execution_count":null}], "metadata":{}, "nbformat":4,"nbformat_minor":5}
+--- plan
+Python 3.12 · pip in ghcr.io/astral-sh/uv:python3.12-bookworm
+tool: python -m venv /home/dev/venv
+install: pip install -r requirements.txt
+set up: pip install nbclient ipykernel ipywidgets
+notebook: jupyter execute --kernel_name=python3 analysis.ipynb (may stay up)
+
+=== python nox
+--- noxfile.py
+import nox
+@nox.session
+def tests(session):
+    session.install('pytest')
+    session.run('pytest')
+--- setup.py
+from setuptools import setup
+setup(name='x')
+--- tests/test_a.py
+def test_a():
+    pass
+--- plan
+Python 3.12 · pip in ghcr.io/astral-sh/uv:python3.12-bookworm
+tool: python -m venv /home/dev/venv
+install: pip install -e .
+install: pip install pytest
+test: pytest
+warning: pytest is not declared. Add it to the project's development dependencies.
+
+=== python package main
+--- tool/__init__.py
+--- tool/__main__.py
+print(1)
+--- plan
+Python 3.12 · pip in ghcr.io/astral-sh/uv:python3.12-bookworm
+tool: python -m venv /home/dev/venv
+start: python -m tool (may stay up)
+
+=== python pdm
+--- pyproject.toml
+[project]
+name='x'
+version='1'
+[dependency-groups]
+test=['pytest']
+--- pdm.lock
+--- tests/test_a.py
+def test_a():
+    pass
+--- plan
+Python 3.12 · pdm in ghcr.io/astral-sh/uv:python3.12-bookworm
+tool: uv tool install --quiet pdm
+install: pdm install --frozen-lockfile -G test (or: pdm install -G test)
+test: pdm run pytest
+
+=== python pipenv
+--- Pipfile
+[packages]
+six='*'
+[dev-packages]
+pytest='*'
+[requires]
+python_version='3.11'
+--- Pipfile.lock
+{}
+--- test_a.py
+def test_a():
+    pass
+--- plan
+Python 3.11 · pipenv in ghcr.io/astral-sh/uv:python3.11-bookworm
+tool: uv tool install --quiet pipenv
+install: pipenv sync --dev (or: pipenv install --dev)
+test: pipenv run pytest
+
+=== python poetry
+--- pyproject.toml
+[tool.poetry]
+name='x'
+version='1'
+[tool.poetry.dependencies]
+python='^3.10'
+[tool.poetry.group.dev.dependencies]
+pytest='*'
+--- poetry.lock
+--- tests/test_a.py
+def test_a():
+    pass
+--- plan
+Python 3.12 · poetry in ghcr.io/astral-sh/uv:python3.12-bookworm
+tool: uv tool install --quiet poetry
+install: poetry install (or: poetry lock && poetry install)
+test: poetry run pytest
+
+=== python pygame
+--- requirements.txt
+pygame
+--- game.py
+import pygame
+pygame.init()
+--- plan
+Python 3.12 · pip in ghcr.io/astral-sh/uv:python3.12-bookworm
+tool: python -m venv /home/dev/venv
+install: pip install -r requirements.txt
+imports: find-modules pygame
+
+=== python requirements
+--- requirements.txt
+flask==3.0.0
+--- app.py
+import flask
+--- test_app.py
+def test_a():
+    pass
+--- plan
+Python 3.12 · pip in ghcr.io/astral-sh/uv:python3.12-bookworm
+tool: python -m venv /home/dev/venv
+install: pip install -r requirements.txt
+install: pip install pytest
+test: pytest
+warning: pytest is not declared. Add it to the project's development dependencies.
+
+=== python requirements for tests
+--- requirements.txt
+six
+--- requirements-dev.txt
+-r requirements.txt
+pytest
+black
+--- tests/test_a.py
+def test_a():
+    pass
+--- plan
+Python 3.12 · pip in ghcr.io/astral-sh/uv:python3.12-bookworm
+tool: python -m venv /home/dev/venv
+install: pip install -r requirements.txt
+install: pip install -r requirements-dev.txt
+test: pytest
+
+=== python script only
+--- main.py
+print('hello')
+--- plan
+Python 3.12 · pip in ghcr.io/astral-sh/uv:python3.12-bookworm
+tool: python -m venv /home/dev/venv
+start: python main.py (may stay up)
+
+=== python scripts folder
+--- scripts/a.py
+import requests
+--- plan
+Python 3.12 · pip in ghcr.io/astral-sh/uv:python3.12-bookworm
+tool: python -m venv /home/dev/venv
+imports: find-modules requests
+
+=== python setup py
+--- setup.py
+from setuptools import setup
+setup(name='x', python_requires='>=3.8')
+--- x.py
+--- test_x.py
+def test_a():
+    pass
+--- plan
+Python 3.12 · pip in ghcr.io/astral-sh/uv:python3.12-bookworm
+tool: python -m venv /home/dev/venv
+install: pip install -e .
+install: pip install pytest
+test: pytest
+warning: pytest is not declared. Add it to the project's development dependencies.
+
+=== python streamlit
+--- requirements.txt
+streamlit
+--- app.py
+import streamlit as st
+st.title('x')
+--- plan
+Python 3.12 · pip in ghcr.io/astral-sh/uv:python3.12-bookworm
+tool: python -m venv /home/dev/venv
+install: pip install -r requirements.txt
+imports: find-modules streamlit
+start: streamlit run app.py --server.headless true (may stay up)
+
+=== python tkinter
+--- main.py
+import tkinter
+tkinter.Tk().mainloop()
+--- plan
+Python 3.12 · pip in ghcr.io/astral-sh/uv:python3.12-bookworm
+tool: python -m venv /home/dev/venv
+imports: python -m compileall -q .
+
+=== python tox
+--- tox.ini
+[tox]
+envlist=py312
+[testenv]
+deps=pytest
+commands=pytest
+--- setup.py
+from setuptools import setup
+setup(name='x')
+--- tests/test_a.py
+def test_a():
+    pass
+--- plan
+Python 3.12 · tox in ghcr.io/astral-sh/uv:python3.12-bookworm
+tool: uv tool install --quiet tox --with tox-uv
+test: tox run -e py
+
+=== python two scripts
+--- a.py
+print(1)
+--- b.py
+print(2)
+--- plan
+Python 3.12 · pip in ghcr.io/astral-sh/uv:python3.12-bookworm
+tool: python -m venv /home/dev/venv
+imports: python -m compileall -q .
+
+=== python unittest
+--- calc.py
+--- tests/test_calc.py
+import unittest
+class A(unittest.TestCase):
+    def test_a(self): pass
+--- tests/__init__.py
+--- plan
+Python 3.12 · pip in ghcr.io/astral-sh/uv:python3.12-bookworm
+tool: python -m venv /home/dev/venv
+test: python -m unittest discover -s tests -t .
+
+=== python uv lock
+--- pyproject.toml
+[project]
+name='x'
+version='1'
+requires-python='>=3.11'
+dependencies=['six']
+[dependency-groups]
+dev=['pytest']
+--- uv.lock
+version = 1
+--- tests/test_a.py
+def test_a():
+    pass
+--- plan
+Python 3.12 · uv in ghcr.io/astral-sh/uv:python3.12-bookworm
+install: uv sync --locked (or: uv sync)
+test: uv run pytest
+
+=== library
+--- pyproject.toml
+[build-system]
+requires=['hatchling']
+build-backend='hatchling.build'
+[project]
+name='x'
+version='1'
+--- x/__init__.py
+--- x/a.py
+--- noxfile.py
+import nox
+--- plan
+Python 3.12 · pip in ghcr.io/astral-sh/uv:python3.12-bookworm
+tool: python -m venv /home/dev/venv
+install: pip install -e .
+imports: python -c "import x" (only a hint)
+
+=== src library
+--- pyproject.toml
+[build-system]
+requires=['hatchling']
+build-backend='hatchling.build'
+[project]
+name='x'
+version='1'
+dependencies=['six']
+--- src/x/__init__.py
+import six
+--- tests/__init__.py
+--- plan
+Python 3.12 · pip in ghcr.io/astral-sh/uv:python3.12-bookworm
+tool: python -m venv /home/dev/venv
+install: pip install -e .
+imports: find-modules six
+imports: python -c "import x" (only a hint)
+
+=== poetry app
+--- pyproject.toml
+[tool.poetry]
+name='x'
+version='1'
+package-mode=false
+[build-system]
+requires=['poetry-core']
+build-backend='poetry.core.masonry.api'
+--- x/__init__.py
+--- plan
+Python 3.12 · poetry in ghcr.io/astral-sh/uv:python3.12-bookworm
+tool: uv tool install --quiet poetry
+install: poetry install
+imports: poetry run python -m compileall -q .
+
+=== one module
+--- setup.py
+from setuptools import setup
+setup(name='x', py_modules=['x'])
+--- x.py
+--- plan
+Python 3.12 · pip in ghcr.io/astral-sh/uv:python3.12-bookworm
+tool: python -m venv /home/dev/venv
+install: pip install -e .
+imports: python -m compileall -q .
+
+=== setup only
+--- setup.py
+import setuptools
+setuptools.setup(name='x')
+--- x/__init__.py
+--- conftest.py
+import pytest
+--- plan
+Python 3.12 · pip in ghcr.io/astral-sh/uv:python3.12-bookworm
+tool: python -m venv /home/dev/venv
+install: pip install -e .
+install: pip install pytest
+test: pytest
+warning: pytest is not declared. Add it to the project's development dependencies.
+
+=== blender
+--- addon.py
+import bpy
+import os
+--- plan
+Python 3.12 · pip in ghcr.io/astral-sh/uv:python3.12-bookworm
+tool: python -m venv /home/dev/venv
+imports: python -m compileall -q .
+note: addon.py runs only in Blender, so it was not started.
+
+=== ros
+--- node.py
+import rospy
+import numpy
+--- requirements.txt
+numpy
+--- plan
+Python 3.12 · pip in ghcr.io/astral-sh/uv:python3.12-bookworm
+tool: python -m venv /home/dev/venv
+install: pip install -r requirements.txt
+imports: find-modules numpy
+note: node.py runs only in ROS, so it was not started.
+
+=== node bin
+--- cli.js
+console.log(1)
+--- package.json
+{
+  "name": "x",
+  "bin": {
+    "x": "./cli.js"
+  }
+}
+--- plan
+Node 22 · npm in node:22-bookworm
+start: node ./cli.js --help (may stay up, only a hint)
+
+=== node bun
+--- package.json
+{
+  "name": "x",
+  "scripts": {
+    "test": "bun test"
+  }
+}
+--- bun.lock
+{}
+--- a.test.ts
+--- plan
+Node 22 · bun in node:22-bookworm
+root: npm install --global --silent bun@latest
+install: bun install --frozen-lockfile (or: bun install)
+test: bun run test
+
+=== node engines
+--- package.json
+{
+  "name": "x",
+  "engines": {
+    "node": ">=20 <21"
+  },
+  "scripts": {
+    "test": "node --test"
+  }
+}
+--- plan
+Node 20 · npm in node:20-bookworm
+test: npm test
+
+=== node lint only
+--- package.json
+{
+  "name": "x",
+  "scripts": {
+    "lint": "eslint ."
+  },
+  "devDependencies": {
+    "eslint": "9"
+  }
+}
+--- plan
+Node 22 · npm in node:22-bookworm
+install: npm install
+
+=== node loose
+--- index.js
+console.log(1)
+--- plan
+Node 22 in node:22-bookworm
+start: node index.js (may stay up)
+
+=== node named
+--- package.json
+{
+  "scripts": {
+    "verify": "node x.js"
+  }
+}
+--- x.js
+--- .github/workflows/ci.yml
+on: push
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run unit tests
+        run: npm run verify
+--- plan
+Node 22 · npm in node:22-bookworm
+test: npm run verify
+
+=== node npm
+--- package.json
+{
+  "name": "shop",
+  "version": "1.0.0",
+  "scripts": {
+    "test": "jest",
+    "build": "tsc"
+  },
+  "devDependencies": {
+    "jest": "^29"
+  }
+}
+--- package-lock.json
+{"lockfileVersion": 3}
+--- a.test.js
+--- plan
+Node 22 · npm in node:22-bookworm
+install: npm ci (or: npm install)
+build: npm run build
+test: npm test
+
+=== node npm no lock
+--- package.json
+{
+  "name": "shop",
+  "version": "1.0.0",
+  "scripts": {
+    "test": "jest",
+    "build": "tsc"
+  },
+  "devDependencies": {
+    "jest": "^29"
+  }
+}
+--- a.test.js
+--- plan
+Node 22 · npm in node:22-bookworm
+install: npm install
+build: npm run build
+test: npm test
+
+=== node nvmrc
+--- package.json
+{
+  "name": "x",
+  "scripts": {
+    "test": "node --test"
+  }
+}
+--- .nvmrc
+v18.20.4
+--- plan
+Node 18 · npm in node:18-bookworm
+test: npm test
+
+=== node placeholder test
+--- package.json
+{
+  "name": "x",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  }
+}
+--- index.js
+console.log(1)
+--- plan
+Node 22 · npm in node:22-bookworm
+start: node index.js (may stay up)
+
+=== node pnpm
+--- package.json
+{
+  "name": "shop",
+  "version": "1.0.0",
+  "scripts": {
+    "test": "jest",
+    "build": "tsc"
+  },
+  "devDependencies": {
+    "jest": "^29"
+  }
+}
+--- pnpm-lock.yaml
+lockfileVersion: '9.0'
+--- a.test.js
+--- plan
+Node 22 · pnpm in node:22-bookworm
+root: npm install --global --silent pnpm@10
+install: pnpm install --frozen-lockfile (or: pnpm install --no-frozen-lockfile)
+build: pnpm run build
+test: pnpm test
+
+=== node react scripts
+--- package.json
+{
+  "name": "x",
+  "scripts": {
+    "test": "react-scripts test",
+    "build": "react-scripts build"
+  },
+  "dependencies": {
+    "react-scripts": "5"
+  }
+}
+--- src/App.test.js
+--- plan
+Node 22 · npm in node:22-bookworm
+install: npm install
+build: npm run build
+test: npm test
+
+=== node server
+--- package.json
+{
+  "name": "x",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4"
+  }
+}
+--- server.js
+require('express')().listen(3000)
+--- plan
+Node 22 · npm in node:22-bookworm
+install: npm install
+start: npm start (may stay up)
+
+=== node typescript only
+--- package.json
+{
+  "name": "x",
+  "scripts": {
+    "build": "tsc"
+  },
+  "devDependencies": {
+    "typescript": "5"
+  }
+}
+--- package-lock.json
+{"lockfileVersion": 3}
+--- src/a.ts
+--- plan
+Node 22 · npm in node:22-bookworm
+install: npm ci (or: npm install)
+build: npm run build
+
+=== node vite
+--- package.json
+{
+  "name": "x",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "devDependencies": {
+    "vite": "6"
+  }
+}
+--- index.html
+--- plan
+Node 22 · npm in node:22-bookworm
+install: npm install
+build: npm run build
+
+=== node watch
+--- package.json
+{
+  "name": "x",
+  "scripts": {
+    "test": "vitest"
+  },
+  "devDependencies": {
+    "vitest": "3"
+  }
+}
+--- a.test.ts
+--- plan
+Node 22 · npm in node:22-bookworm
+install: npm install
+test: npm test
+
+=== node workspaces
+--- package.json
+{
+  "name": "x",
+  "private": true,
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "test": "npm test --workspaces"
+  }
+}
+--- packages/a/package.json
+{"name":"a","scripts":{"test":"node --test"}}
+--- plan
+Node 22 · npm in node:22-bookworm
+install: npm install
+test: npm test
+
+=== node yarn berry
+--- package.json
+{
+  "packageManager": "yarn@4.5.0",
+  "name": "shop",
+  "version": "1.0.0",
+  "scripts": {
+    "test": "jest",
+    "build": "tsc"
+  },
+  "devDependencies": {
+    "jest": "^29"
+  }
+}
+--- yarn.lock
+__metadata:
+  version: 8
+--- a.test.js
+--- plan
+Node 22 · yarn in node:22-bookworm
+root: npm install --global --silent --force corepack@latest && corepack enable
+install: yarn install --immutable (or: yarn install --no-immutable)
+build: yarn run build
+test: yarn test
+
+=== node yarn classic
+--- package.json
+{
+  "name": "shop",
+  "version": "1.0.0",
+  "scripts": {
+    "test": "jest",
+    "build": "tsc"
+  },
+  "devDependencies": {
+    "jest": "^29"
+  }
+}
+--- yarn.lock
+# yarn lockfile v1
+--- a.test.js
+--- plan
+Node 22 · yarn in node:22-bookworm
+root: command -v yarn > /dev/null || npm install --global --silent yarn
+install: yarn install --frozen-lockfile (or: yarn install)
+build: yarn run build
+test: yarn test
+
+=== bun loose
+--- index.ts
+console.log(1)
+--- package.json
+{
+  "name": "x",
+  "module": "index.ts",
+  "devDependencies": {
+    "@types/bun": "latest"
+  }
+}
+--- plan
+Node 22 · bun in node:22-bookworm
+root: npm install --global --silent bun@latest
+install: bun install
+start: bun run index.ts (may stay up)
+
+=== go
+--- go.mod
+module example.com/x
+
+go 1.22
+--- main.go
+package main
+func main() {}
+--- x_test.go
+package main
+--- plan
+Go 1.22 · modules in golang:1.22-bookworm
+build: go build ./...
+test: go test ./...
+
+=== go commands
+--- go.mod
+module example.com/x
+
+go 1.24
+--- x.go
+package x
+--- cmd/tool/main.go
+package main
+
+func main() {}
+--- plan
+Go 1.24 · modules in golang:1.24-bookworm
+build: go build ./...
+start: go run ./cmd/tool (may stay up, only a hint)
+
+=== go helper
+--- go.mod
+module example.com/x
+
+go 1.24
+--- x.go
+package x
+--- tools/gen/main.go
+package main
+
+func main() {}
+--- plan
+Go 1.24 · modules in golang:1.24-bookworm
+build: go build ./...
+
+=== go loose
+--- main.go
+package main
+
+func main() {}
+--- plan
+Go 1.27 in golang:1.27-bookworm
+build: go vet main.go
+start: go run main.go (may stay up, only a hint)
+
+=== go loose window
+--- main.go
+package main
+
+import "fyne.io/fyne/v2/app"
+
+func main() { app.New().Run() }
+--- go.mod
+module x
+
+go 1.24
+--- plan
+Go 1.24 · modules in golang:1.24-bookworm
+build: go build ./...
+
+=== go no tests
+--- go.mod
+module example.com/x
+
+go 1.24
+--- main.go
+package main
+func main() {}
+--- plan
+Go 1.24 · modules in golang:1.24-bookworm
+build: go build ./...
+start: go run . (may stay up, only a hint)
+
+=== go two commands
+--- go.mod
+module example.com/x
+
+go 1.24
+--- cmd/a/main.go
+package main
+
+func main() {}
+--- cmd/b/main.go
+package main
+
+func main() {}
+--- plan
+Go 1.24 · modules in golang:1.24-bookworm
+build: go build ./...
+
+=== rust
+--- Cargo.toml
+[package]
+name='x'
+version='0.1.0'
+edition='2021'
+rust-version='1.75'
+--- Cargo.lock
+version = 3
+--- src/main.rs
+fn main() {}
+--- plan
+Rust stable · cargo in rust:1-bookworm
+install: cargo fetch --locked (or: cargo fetch)
+build: cargo build
+start: cargo run (may stay up, only a hint)
+
+=== rust toolchain
+--- Cargo.toml
+[package]
+name='x'
+version='0.1.0'
+--- rust-toolchain.toml
+[toolchain]
+channel = '1.80.0'
+--- src/lib.rs
+--- plan
+Rust 1.80.0 · cargo in rust:1-bookworm
+install: cargo fetch
+build: cargo build
+
+=== rust window
+--- Cargo.toml
+[package]
+name='x'
+version='0.1.0'
+[dependencies]
+eframe = '0.29'
+--- src/main.rs
+fn main() {}
+--- plan
+Rust stable · cargo in rust:1-bookworm
+install: cargo fetch
+build: cargo build
+
+=== rust workspace
+--- Cargo.toml
+[workspace]
+members = ['a', 'b']
+--- a/Cargo.toml
+[package]
+name='a'
+version='0.1.0'
+--- a/src/lib.rs
+#[cfg(test)]
+mod tests { #[test] fn a() {} }
+--- b/Cargo.toml
+[package]
+name='b'
+version='0.1.0'
+--- b/src/main.rs
+fn main() {}
+--- plan
+Rust stable · cargo in rust:1-bookworm
+install: cargo fetch
+build: cargo build --workspace
+test: cargo test --workspace
+
+=== java gradle
+--- build.gradle.kts
+plugins { java }
+java { toolchain { languageVersion = JavaLanguageVersion.of(21) } }
+--- gradlew
+#!/bin/sh
+--- gradle/wrapper/gradle-wrapper.properties
+distributionUrl=https\://services.gradle.org/distributions/gradle-8.10-bin.zip
+--- gradle/wrapper/gradle-wrapper.jar
+x
+--- src/main/java/A.java
+--- plan
+Java 21 · Gradle in gradle:jdk21
+build: ./gradlew --no-daemon --console=plain assemble
+
+=== java loose
+--- Main.java
+public class Main {
+  public static void main(String[] args) {}
+}
+--- plan
+Java 21 in eclipse-temurin:21-jdk
+build: find . -name '*.java' > /tmp/sources && javac -d /tmp/classes @/tmp/sources
+start: java -cp /tmp/classes Main (may stay up, only a hint)
+
+=== java loose swing
+--- Main.java
+import javax.swing.*;
+public class Main {
+  public static void main(String[] args) { new JFrame(); }
+}
+--- plan
+Java 21 in eclipse-temurin:21-jdk
+build: find . -name '*.java' > /tmp/sources && javac -d /tmp/classes @/tmp/sources
+
+=== java loose two
+--- A.java
+class A { public static void main(String[] a) {} }
+--- B.java
+class B { public static void main(String[] a) {} }
+--- plan
+Java 21 in eclipse-temurin:21-jdk
+build: find . -name '*.java' > /tmp/sources && javac -d /tmp/classes @/tmp/sources
+
+=== java maven
+--- pom.xml
+<project><properties><maven.compiler.release>17</maven.compiler.release></properties></project>
+--- src/main/java/A.java
+--- plan
+Java 21 · Maven in maven:3.9-eclipse-temurin-21
+build: mvn -B -ntp package -DskipTests
+
+=== java maven wrapper
+--- pom.xml
+<project/>
+--- mvnw
+#!/bin/sh
+--- .mvn/wrapper/maven-wrapper.properties
+distributionUrl=x
+--- src/main/java/A.java
+--- plan
+Java 21 · Maven in maven:3.9-eclipse-temurin-21
+build: ./mvnw -B -ntp package -DskipTests
+
+=== kotlin gradle
+--- build.gradle.kts
+plugins { kotlin("jvm") version "2.0.0" }
+--- settings.gradle.kts
+--- src/main/kotlin/A.kt
+--- src/test/kotlin/ATest.kt
+--- plan
+Java 21 · Gradle in gradle:jdk21
+build: gradle --no-daemon --console=plain assemble
+test: gradle --no-daemon --console=plain test
+
+=== scala
+--- build.sbt
+--- src/main/scala/A.scala
+--- src/test/scala/ATest.scala
+--- plan
+Scala · sbt in sbtscala/scala-sbt:eclipse-temurin-21.0.8_9_1.11.7_3.3.7
+build: sbt compile
+test: sbt test
+
+=== dotnet
+--- App.csproj
+<Project Sdk="Microsoft.NET.Sdk">
+<PropertyGroup>
+<OutputType>Exe</OutputType>
+<TargetFramework>net8.0</TargetFramework>
+</PropertyGroup>
+</Project>
+--- Program.cs
+--- plan
+.NET 10 · NuGet in mcr.microsoft.com/dotnet/sdk:10.0
+install: dotnet restore
+build: dotnet build --no-restore
+start: dotnet run --no-build (may stay up, only a hint)
+
+=== dotnet solution
+--- All.sln
+--- src/App/App.csproj
+<Project Sdk="Microsoft.NET.Sdk">
+<PropertyGroup>
+<TargetFramework>net9.0</TargetFramework>
+</PropertyGroup>
+</Project>
+--- test/App.Tests/App.Tests.csproj
+<Project Sdk="Microsoft.NET.Sdk">
+<PropertyGroup>
+<TargetFramework>net9.0</TargetFramework>
+</PropertyGroup>
+<ItemGroup>
+<PackageReference Include="Microsoft.NET.Test.Sdk"/>
+</ItemGroup>
+</Project>
+--- plan
+.NET 10 · NuGet in mcr.microsoft.com/dotnet/sdk:10.0
+install: dotnet restore
+build: dotnet build --no-restore
+test: dotnet test --no-build
+
+=== dotnet two
+--- src/Calc/Calc.csproj
+<Project Sdk="Microsoft.NET.Sdk">
+<PropertyGroup>
+<TargetFramework>net8.0</TargetFramework>
+</PropertyGroup>
+</Project>
+--- tests/Calc.Tests/Calc.Tests.csproj
+<Project Sdk="Microsoft.NET.Sdk">
+<PropertyGroup>
+<TargetFramework>net8.0</TargetFramework>
+</PropertyGroup>
+<ItemGroup>
+<PackageReference Include="xunit"/>
+<ProjectReference Include="..\..\src\Calc\Calc.csproj" />
+</ItemGroup>
+</Project>
+--- plan
+tests/Calc.Tests: .NET 10 · NuGet in mcr.microsoft.com/dotnet/sdk:10.0
+install: dotnet restore
+build: dotnet build --no-restore
+test: dotnet test --no-build
+
+=== c arguments
+--- main.c
+int main(int argc, char **argv) { return argc < 2; }
+--- plan
+C in buildpack-deps:bookworm
+build: gcc -o /tmp/program main.c -lm -pthread
+
+=== c autotools
+--- configure.ac
+AC_INIT([x],[1])
+--- Makefile.am
+bin_PROGRAMS=x
+--- main.c
+--- plan
+C · Autotools in buildpack-deps:bookworm
+apt: autoconf automake libtool pkg-config gettext autopoint
+build: autoreconf --install --force
+build: ./configure
+build: make -j"$(nproc)"
+test: make check
+
+=== c cmake
+--- CMakeLists.txt
+cmake_minimum_required(VERSION 3.16)
+project(x C)
+enable_testing()
+add_executable(x main.c)
+add_test(NAME x COMMAND x)
+--- main.c
+--- plan
+C · CMake in buildpack-deps:bookworm
+apt: cmake ninja-build
+build: cmake -S . -B build
+build: cmake --build build --parallel
+test: ctest --test-dir build
+
+=== c make
+--- Makefile
+all: app
+app: main.c
+	cc -o app main.c
+test: app
+	./app
+--- main.c
+int main(void){return 0;}
+--- plan
+C · Make in buildpack-deps:bookworm
+build: make
+test: make test
+
+=== c meson
+--- meson.build
+project('x','c')
+executable('x','main.c')
+--- main.c
+--- plan
+C · Meson in buildpack-deps:bookworm
+apt: meson ninja-build
+build: meson setup build
+build: meson compile -C build
+test: meson test -C build
+
+=== c one
+--- main.c
+#include "calc.h"
+int main(void) { return 0; }
+--- calc.c
+int add(int a, int b) { return a + b; }
+--- calc.h
+int add(int, int);
+--- plan
+C in buildpack-deps:bookworm
+build: gcc -o /tmp/program main.c calc.c -lm -pthread
+start: /tmp/program (may stay up, only a hint)
+
+=== c single files
+--- a.c
+int main(void){return 0;}
+--- b.c
+int main(void){return 0;}
+--- plan
+C in buildpack-deps:bookworm
+build: gcc -o /tmp/a.c.out a.c -lm -pthread && gcc -o /tmp/b.c.out b.c -lm -pthread
+
+=== cpp one
+--- main.cpp
+int main() { return 0; }
+--- plan
+C++ in buildpack-deps:bookworm
+build: g++ -o /tmp/program main.cpp -lm -pthread
+start: /tmp/program (may stay up, only a hint)
+
+=== php
+--- composer.json
+{"require":{"php":">=8.2","ext-gd":"*"},"scripts":{"test":"phpunit"},"require-dev":{"phpunit/phpunit":"^11"}}
+--- composer.lock
+{}
+--- phpunit.xml
+<phpunit/>
+--- plan
+PHP 8.4 · Composer in php:8.4-cli
+apt: git unzip
+root: install-php-extensions @composer gd
+install: composer install --no-progress (or: composer update --no-progress)
+test: composer test
+
+=== php laravel
+--- composer.json
+{"require":{"php":"^8.2","laravel/framework":"^11"}}
+--- artisan
+#!/usr/bin/env php
+--- .env.example
+APP_KEY=
+--- phpunit.xml
+<phpunit/>
+--- tests/ATest.php
+--- plan
+PHP 8.4 · Composer in php:8.4-cli
+apt: git unzip
+root: install-php-extensions @composer
+install: composer install --no-progress
+setup: cp .env.example .env && php artisan key:generate
+test: php artisan test
+
+=== ruby
+--- Gemfile
+source 'https://rubygems.org'
+ruby '3.3.0'
+gem 'rspec'
+--- Gemfile.lock
+--- spec/a_spec.rb
+--- plan
+Ruby 3.3 · Bundler in ruby:3.3-bookworm
+install: bundle install
+test: bundle exec rspec
+
+=== ruby minitest
+--- Gemfile
+source 'https://rubygems.org'
+gem 'rake'
+--- Rakefile
+require 'rake/testtask'
+Rake::TestTask.new
+--- test/test_a.rb
+--- plan
+Ruby 3.4 · Bundler in ruby:3.4-bookworm
+install: bundle install
+test: bundle exec rake test
+
+=== ruby rails
+--- Gemfile
+source 'https://rubygems.org'
+gem 'rails'
+gem 'sqlite3'
+--- Gemfile.lock
+--- bin/rails
+#!/usr/bin/env ruby
+--- test/a_test.rb
+--- config/application.rb
+--- plan
+Ruby 3.4 · Bundler in ruby:3.4-bookworm
+install: bundle install
+test: bin/rails test
+
+=== swift
+--- Package.swift
+// swift-tools-version:5.9
+--- Sources/x/main.swift
+--- Tests/xTests/x.swift
+--- plan
+Swift · SwiftPM in swift:6.2
+install: swift package resolve
+build: swift build
+test: swift test
+
+=== elixir
+--- mix.exs
+defmodule X.MixProject do
+end
+--- test/x_test.exs
+--- plan
+Elixir · Mix in elixir:1.19
+tool: mix local.hex --force && mix local.rebar --force
+install: mix deps.get
+build: mix compile
+test: mix test
+
+=== dart
+--- pubspec.yaml
+name: x
+environment:
+  sdk: ^3.0.0
+--- test/a_test.dart
+--- plan
+Dart · pub in dart:stable
+install: dart pub get
+test: dart test
+
+=== flutter
+--- pubspec.yaml
+name: x
+dependencies:
+  flutter:
+    sdk: flutter
+--- test/a_test.dart
+--- plan
+Dart · pub in dart:stable
+refused: It is a Flutter app, and the Flutter SDK is not available here.
+install: dart pub get
+test: dart test
+
+=== deno
+--- deno.json
+{}
+--- main.ts
+--- main_test.ts
+--- plan
+Deno 2 in denoland/deno:debian
+test: deno test --allow-all
+
+=== haskell
+--- x.cabal
+name: x
+--- Main.hs
+--- plan
+Haskell · Cabal in haskell:9
+install: cabal update && cabal build all --only-dependencies --enable-tests
+build: cabal build all --enable-tests
+
+=== zig
+--- build.zig
+--- src/main.zig
+--- plan
+nothing recognised
+
+=== r
+--- analysis.R
+x <- 1
+--- plan
+nothing recognised
+
+=== pages
+--- index.html
+<p>x</p>
+--- plan
+Web pages
+files: 1 page
+
+=== makefile only
+--- Makefile
+all:
+	echo x
+check:
+	echo y
+--- plan
+Make in buildpack-deps:bookworm
+build: make
+test: make check
+
+=== dockerfile only
+--- Dockerfile
+FROM alpine
+--- a.txt
+--- plan
+Dockerfile
+build: docker build .
+
+=== just
+--- justfile
+test:
+  echo x
+--- plan
+nothing recognised
+
+=== script named test
+--- check.sh
+#!/bin/sh
+--- .github/workflows/ci.yml
+on: push
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test
+        run: ./check.sh
+--- plan
+Workflow in buildpack-deps:bookworm
+test: ./check.sh
+
+=== script not named
+--- check.sh
+#!/bin/sh
+--- .github/workflows/ci.yml
+on: push
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Style
+        run: ./check.sh
+--- plan
+nothing recognised
+
+=== bats
+--- a.bats
+--- .github/workflows/ci.yml
+on: push
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run tests
+        run: bats a.bats
+--- plan
+Workflow in buildpack-deps:bookworm
+test: bats a.bats
+
+=== bats apt
+--- a.bats
+--- .github/workflows/ci.yml
+on: push
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get install -y bats
+      - name: Unit tests
+        run: |
+          export X=1
+          bats a.bats
+--- plan
+Workflow in buildpack-deps:bookworm
+apt: bats
+test: export X=1; bats a.bats
+
+=== lint tests
+--- a.sh
+--- .github/workflows/ci.yml
+on: push
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Lint tests
+        run: bats a.bats
+--- plan
+nothing recognised
+
+=== workflow
+--- requirements.txt
+six
+--- test_a.py
+def test_a():
+    pass
+--- .github/workflows/ci.yml
+on: push
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.11'}
+      - run: pip install -r requirements.txt pytest
+      - run: ruff check
+      - run: pytest -q
+--- plan
+Python 3.11 · pip in ghcr.io/astral-sh/uv:python3.11-bookworm
+tool: python -m venv /home/dev/venv
+install: pip install -r requirements.txt pytest
+test: pytest -q
+else: pip install -r requirements.txt ; pip install pytest ; pytest
+
+=== workflow services
+--- requirements.txt
+psycopg2
+pytest
+--- test_a.py
+def test_a():
+    pass
+--- .github/workflows/ci.yml
+on: push
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      db:
+        image: postgres:16
+        env: {POSTGRES_PASSWORD: x}
+        ports: ['5432:5432']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: sudo apt-get update && sudo apt-get install -y libpq-dev
+      - run: pip install -r requirements.txt
+      - run: pytest
+        env: {DATABASE_URL: 'postgres://postgres:x@localhost/postgres'}
+--- plan
+Python 3.12 · pip in ghcr.io/astral-sh/uv:python3.12-bookworm
+apt: libpq-dev
+service: postgres:16
+tool: python -m venv /home/dev/venv
+install: pip install -r requirements.txt
+test: pytest
+else: pip install -r requirements.txt ; pytest
+
+=== settings only an image
+--- worksthere.toml
+[check]
+image = "ubuntu:24.04"
+test = "./run.sh"
+--- run.sh
+#!/bin/sh
+--- plan
+ubuntu:24.04 in ubuntu:24.04
+test: ./run.sh
+
+=== settings only the test
+--- worksthere.toml
+[check]
+test = "pytest -m quick"
+--- requirements.txt
+pytest
+--- test_a.py
+def test_a():
+    pass
+--- plan
+Python 3.12 · pip in ghcr.io/astral-sh/uv:python3.12-bookworm
+tool: python -m venv /home/dev/venv
+install: pip install -r requirements.txt
+test: pytest -m quick
+
+=== settings replace everything
+--- worksthere.toml
+[check]
+language = "python"
+packages = ["libpq-dev"]
+services = ["postgres:16"]
+install = "pip install -r requirements.txt"
+test = ["pytest -q", "./smoke.sh"]
+timeout = 600
+
+[check.env]
+MODE = "test"
+--- requirements.txt
+pytest
+--- test_a.py
+def test_a():
+    pass
+--- plan
+Python 3.12 · pip in ghcr.io/astral-sh/uv:python3.12-bookworm
+apt: libpq-dev
+service: postgres:16
+tool: python -m venv /home/dev/venv
+install: pip install -r requirements.txt
+test: pytest -q
+test: ./smoke.sh
+
+=== nothing
+--- README.md
+# hello
+--- plan
+nothing recognised
+
+=== tools package json
+--- requirements.txt
+six
+--- test_a.py
+def test_a():
+    pass
+--- package.json
+{
+  "private": true,
+  "devDependencies": {
+    "prettier": "3"
+  }
+}
+--- plan
+Python 3.12 · pip in ghcr.io/astral-sh/uv:python3.12-bookworm
+tool: python -m venv /home/dev/venv
+install: pip install -r requirements.txt
+install: pip install pytest
+test: pytest
+warning: pytest is not declared. Add it to the project's development dependencies.
+
+=== two projects side by side
+--- api/requirements.txt
+six
+--- api/test_a.py
+def test_a():
+    pass
+--- web/package.json
+{"name":"w","scripts":{"test":"node --test"}}
+--- README.md
+--- plan
+api: Python 3.12 · pip in ghcr.io/astral-sh/uv:python3.12-bookworm
+tool: python -m venv /home/dev/venv
+install: pip install -r requirements.txt
+install: pip install pytest
+test: pytest
+warning: pytest is not declared. Add it to the project's development dependencies.
+web: Node 22 · npm in node:22-bookworm
+test: npm test
+
+=== python packages only in the readme
+--- app.py
+import cv2, numpy, openpyxl
+print("ok")
+--- README.md
+# Detector
+
+1. Install Python 3.11
+2. Run `pip install opencv-python==4.10.0.84 numpy`
+
+```bash
+$ pip3 install openpyxl   # to read tables
+$ pip install black
+$ python app.py
+```
+--- plan
+Python 3.11 · pip in ghcr.io/astral-sh/uv:python3.11-bookworm
+tool: python -m venv /home/dev/venv
+install: pip install "opencv-python==4.10.0.84" numpy openpyxl
+imports: find-modules cv2 numpy openpyxl
+start: python app.py (may stay up)
+note: Only README.md says which packages to install. With a requirements.txt, one command would install them all.
+
+=== python packages in the readme with a server of their own
+--- main.py
+import torch
+print(torch.zeros(2))
+--- README.md
+    pip install torch --index-url https://download.pytorch.org/whl/cpu
+    pip install torch==2.5.0+cu121 -f https://download.pytorch.org/whl/torch_stable.html
+--- plan
+Python 3.12 · pip in ghcr.io/astral-sh/uv:python3.12-bookworm
+tool: python -m venv /home/dev/venv
+install: pip install torch --index-url https://download.pytorch.org/whl/cpu
+imports: find-modules torch
+start: python main.py (may stay up)
+note: Only README.md says which packages to install. With a requirements.txt, one command would install them all.
+
+=== python list with another name
+--- req.txt
+flask
+--- app.py
+import flask
+--- README.md
+Type `pip install -r req.txt`
+--- plan
+Python 3.12 · pip in ghcr.io/astral-sh/uv:python3.12-bookworm
+tool: python -m venv /home/dev/venv
+install: pip install -r req.txt
+imports: find-modules flask
+start: python app.py (may stay up)
+
+=== python list that is not there
+--- app.py
+import flask
+--- README.md
+Type `pip install -r requirements.txt`
+--- plan
+Python 3.12 · pip in ghcr.io/astral-sh/uv:python3.12-bookworm
+tool: python -m venv /home/dev/venv
+imports: find-modules flask
+start: python app.py (may stay up)
+warning: README.md tells people to install requirements.txt, but there is no such file.
+
+=== python program of the readme
+--- requirements.txt
+requests
+--- fetch_prices.py
+import requests
+--- src/dashboard/show.py
+import requests
+--- README.md
+```
+python fetch_prices.py
+python -m src.dashboard.show --port 8000
+```
+--- plan
+Python 3.12 · pip in ghcr.io/astral-sh/uv:python3.12-bookworm
+tool: python -m venv /home/dev/venv
+install: pip install -r requirements.txt
+imports: find-modules requests
+start: python -m src.dashboard.show --port 8000 (may stay up)
+
+=== python example with a file that people bring
+--- detect.py
+import argparse
+--- helpers.py
+X = 1
+--- other.py
+X = 2
+--- README.md
+Try it: `python detect.py --image cat.jpg`
+--- plan
+Python 3.12 · pip in ghcr.io/astral-sh/uv:python3.12-bookworm
+tool: python -m venv /home/dev/venv
+start: python detect.py (may stay up)
+
+=== python streamlit in the readme
+--- requirements.txt
+streamlit
+--- Home.py
+import streamlit as st
+--- clean.py
+import csv
+--- README.md
+Start with `streamlit run Home.py`
+--- plan
+Python 3.12 · pip in ghcr.io/astral-sh/uv:python3.12-bookworm
+tool: python -m venv /home/dev/venv
+install: pip install -r requirements.txt
+imports: find-modules streamlit
+start: streamlit run Home.py --server.headless true (may stay up)
+
+=== python server in a package
+--- requirements.txt
+fastapi
+uvicorn
+--- api/__init__.py
+--- api/server.py
+from fastapi import FastAPI
+app = FastAPI()
+--- README.md
+    uvicorn api.server:app --reload --port 9000
+--- plan
+Python 3.12 · pip in ghcr.io/astral-sh/uv:python3.12-bookworm
+tool: python -m venv /home/dev/venv
+install: pip install -r requirements.txt
+imports: find-modules fastapi
+start: uvicorn api.server:app --port 9000 (may stay up)
+
+=== python library whose readme shows an example
+--- pyproject.toml
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+[project]
+name = "shapes"
+version = "1"
+--- shapes/__init__.py
+def area(): return 1
+--- examples/demo.py
+import shapes
+--- README.md
+    pip install shapes
+    python examples/demo.py
+--- plan
+Python 3.12 · pip in ghcr.io/astral-sh/uv:python3.12-bookworm
+tool: python -m venv /home/dev/venv
+install: pip install -e .
+imports: python -c "import shapes" (only a hint)
+
+=== python folder of a larger project
+--- package.json
+{"name": "web", "scripts": {"test": "node --test"}}
+--- web.test.js
+x
+--- server/api.py
+from flask import Flask
+app = Flask(__name__)
+app.run()
+--- README.md
+```
+cd server
+pip install flask
+python api.py
+```
+--- plan
+Node 22 · npm in node:22-bookworm
+test: npm test
+
+=== python program beside a website, both without a file at the top
+--- frontend/package.json
+{"name": "web", "scripts": {"test": "node --test"}}
+--- frontend/web.test.js
+x
+--- backend/app.py
+from flask import Flask
+app = Flask(__name__)
+app.run()
+--- backend/tools/seed.py
+print(1)
+--- README.md
+cd backend
+pip install flask
+python app.py
+--- plan
+frontend: Node 22 · npm in node:22-bookworm
+test: npm test
+backend: Python 3.12 · pip in ghcr.io/astral-sh/uv:python3.12-bookworm
+tool: python -m venv /home/dev/venv
+install: pip install flask
+imports: find-modules flask
+start: python app.py (may stay up)
+note: Only README.md says which packages to install. With a requirements.txt, one command would install them all.

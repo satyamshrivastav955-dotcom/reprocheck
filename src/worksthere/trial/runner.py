@@ -18,10 +18,11 @@ from .. import versions
 from .causes import Cause, Evidence, Repair, diagnose, essence, failed_tests
 from .counts import Counts, count_tests, junit
 from .facts import Facts
-from .languages.base import plural
+from .languages.base import listed, plural
 from .localtools import settle
 from .plan import Part, Plan, Step
 from .planner import Options, make_plan, project_folder
+from .pyimports import normalized
 from .review import Review, ignores_case
 from .rooms import ContainerRoom, Engine, LocalRoom, Outcome, Room, RoomError
 from .store import cache_folder
@@ -227,6 +228,10 @@ class _Attempt:
         self.env: dict[str, str] = {}
         self.path = list(part.path)
         self.known: dict[tuple[str, str], Cause] = {}
+        # Python packages that were added, those PyPI does not have, and how to list them all.
+        self.added: set[str] = set()
+        self.unknown: set[str] = set()
+        self.freeze = ""
         self.no_tests = False
         self._updated = False
         self._example_used = False
@@ -251,11 +256,13 @@ class _Attempt:
                 self._block(Cause("room", str(error), "room", (error.hint,) if error.hint else ()))
                 return self.report
             for step in self._steps():
-                if not self._step(step):
+                # Every notebook stands alone, so one that fails does not stop the others.
+                if not self._step(step) and step.name != "notebook":
                     break
             else:
                 if self.settings.twice and isinstance(self.room, ContainerRoom):
                     self.report.outputs = outputs(self.room, self.part.folder)
+                self._add_versions()
         finally:
             self.room.close()
         self._judge()
@@ -265,18 +272,31 @@ class _Attempt:
         if not self.settings.local:
             return self.part.steps
         kept = []
+        notebooks = self.part.named("notebook")
         for step in self.part.steps:
+            if step.name in {"notebook", "set up"}:
+                continue
             if not step.stays_up:
                 kept.append(step)
                 continue
             self.report.not_started = step.command
+            how = f' To start it as well: worksthere --local --run "{step.command}"'
             self.report.notes.append(
-                "The program was not started, to keep this computer safe. To start it as well: "
-                f'worksthere --local --run "{step.command}"'
+                "The program was not started, to keep this computer safe."
+                + ("" if step.shown else how)
             )
             check = _syntax_check(self.part, step)
             if check is not None:
                 kept.append(check)
+        if notebooks:
+            first = notebooks[0].source
+            self.report.not_started = self.report.not_started or f"jupyter execute {first}"
+            several = len(notebooks) > 1
+            self.report.notes.append(
+                f"The notebook{'s were' if several else ' was'} not run, to keep this computer "
+                f"safe. To run {'one' if several else 'it'} as well: "
+                f'worksthere --local --run "jupyter execute {first}"'
+            )
         return kept
 
     def _record(self, result: Result) -> None:
@@ -454,6 +474,9 @@ class _Attempt:
                 break
             self._remember(cause)
             if repairs >= _MAX_REPAIRS or not self._repair(cause, step):
+                if cause.key not in self.known:
+                    # The repair showed that this was not the whole truth.
+                    continue
                 break
             repairs += 1
             blamed = blamed or cause.fault == "project"
@@ -478,7 +501,9 @@ class _Attempt:
         )
         if not good and step.advisory:
             result.status = "skipped"
-            self.report.warnings.append(f"{step.text} fails.")
+            lines = essence(outcome.output, 1)
+            why = f": {lines[0]}" if lines else f" with code {outcome.code}."
+            self.report.warnings.append(f"{step.text} ends with an error{why}")
             self._record(result)
             return True
         self._record(result)
@@ -490,7 +515,7 @@ class _Attempt:
         if outcome.ok:
             return True
         if step.stays_up:
-            return outcome.timed_out or _waits(outcome.output)
+            return outcome.timed_out or _waits(step, outcome.output)
         return step.name == "test" and _found_no_tests(outcome)
 
     def _counts(self, step: Step, outcome: Outcome) -> Counts | None:
@@ -523,8 +548,18 @@ class _Attempt:
         if step.name == "test" and _found_no_tests(outcome):
             return "no tests found"
         if step.stays_up and outcome.timed_out:
+            if step.name == "notebook":
+                self.report.notes.append(
+                    f"{step.source} was still running after {step.limit:.0f} seconds, so its last "
+                    "cells were not checked. Allow more time with --timeout."
+                )
             return f"still running after {step.limit:.0f} s"
         if step.stays_up and not outcome.ok:
+            if step.name == "notebook":
+                self.report.notes.append(
+                    f"{step.source} asks for typed input, so the cells after it were not checked."
+                )
+                return "asks for input"
             return "starts, then asks for input"
         return ""
 
@@ -585,6 +620,8 @@ class _Attempt:
             counts,
             self.settings.local,
             set(self.known),
+            frozenset(self.added),
+            frozenset(self.unknown),
         )
         return diagnose(evidence)
 
@@ -620,8 +657,12 @@ class _Attempt:
             version = self._python_for(*repair.values)
             if version is None:
                 return False
+            # The restart takes along what is known, so only the better explanation stays.
+            self.known.pop(cause.key, None)
             self._remember(_needs_python(cause, repair.values, version))
             raise _Restart("python", version)
+        if repair.kind == "install":
+            return self._add_packages(cause, *repair.values)
         if repair.kind in {"run", "project"}:
             if self.settings.local and self._windows and repair.kind == "project":
                 return False
@@ -638,6 +679,55 @@ class _Attempt:
                 for command in repair.values
             )
         return False
+
+    def _add_packages(self, cause: Cause, command: str, *names: str) -> bool:
+        """Install Python packages, and notice when PyPI has none of that name."""
+
+        def install(*some: str) -> Outcome:
+            return self.room.run(
+                f"{command} {' '.join(some)}",
+                folder=self.part.folder,
+                env=self.env,
+                path=self.path,
+                limit=900,
+                listen=self.watch.line,
+                tick=self.watch.tick,
+            )
+
+        self.freeze = command.replace("install", "freeze")
+        first = install(*names)
+        for name in names:
+            outcome = first if first.ok or len(names) == 1 else install(name)
+            if outcome.ok:
+                self.added.add(name)
+            elif _NOT_ON_PYPI.search(outcome.output):
+                self.unknown.add(name)
+            else:
+                return False
+        if self.unknown.isdisjoint(names):
+            return True
+        del self.known[cause.key]
+        return False
+
+    def _add_versions(self) -> None:
+        """Say with which versions of the missing packages everything worked."""
+
+        added = [key for key, cause in self.known.items() if cause.id == "undeclared"]
+        if not added or not self.freeze:
+            return
+        outcome = self.room.run(
+            self.freeze, folder=self.part.folder, env=self.env, path=self.path, limit=60
+        )
+        versions_ = dict(re.findall(r"^([\w.-]+)==(\S+)$", outcome.output, re.MULTILINE))
+        exact = {normalized(name): version for name, version in versions_.items()}
+        for key in added:
+            cause = self.known[key]
+            names = [name for name in cause.subject.split(", ") if normalized(name) in exact]
+            if names:
+                shown = listed([f"{name} {exact[normalized(name)]}" for name in names])
+                self.known[key] = replace(
+                    cause, details=(*cause.details, f"It worked with {shown}.")
+                )
 
     def _add_screen(self, repair: Repair) -> bool:
         """An invisible screen for programs that insist on opening a window."""
@@ -726,8 +816,15 @@ _WAITS: Final = re.compile(
     r"EOFError|^usage: |^Usage: |the following arguments are required|"
     r"(?:Missing|Expected|Too few) (?:argument|command|option)|"
     r"sys\.argv\[\d\][^\n]*\n(?:[^\n]*\n)*?IndexError|NoSuchElementException: No line found|"
-    r"Inappropriate ioctl for device|(?:Input|stdin) is not a (?:terminal|tty)",
+    r"^Usage of |required arguments were not provided|No such device or address|"
+    r"Inappropriate ioctl for device|(?:Input|stdin) is not a (?:terminal|tty)|not a terminal|"
+    r"Error opening terminal",
     re.MULTILINE | re.IGNORECASE,
+)
+# pip and uv, when no package has this name at all.
+_NOT_ON_PYPI: Final = re.compile(
+    r"\(from versions: none\)|was not found in the package registry|"
+    r"Invalid requirement|not found on PyPI"
 )
 _WHEELS: Final = (
     "import json,re,sys,urllib.request as u;"
@@ -738,7 +835,9 @@ _WHEELS: Final = (
 )
 
 
-def _waits(output: str) -> bool:
+def _waits(step: Step, output: str) -> bool:
+    if step.name == "notebook":
+        return "StdinNotImplementedError" in output
     return bool(_WAITS.search(output))
 
 
@@ -784,10 +883,6 @@ _ONLY_HERE: Final[frozenset[str]] = frozenset(
 )
 
 
-def _listed(words: list[str]) -> str:
-    return words[0] if len(words) == 1 else f"{', '.join(words[:-1])} and {words[-1]}"
-
-
 def judge(tree: Tree, report: PartReport) -> None:
     """Choose the verdict and say it in one sentence."""
 
@@ -805,14 +900,14 @@ def judge(tree: Tree, report: PartReport) -> None:
         if only_here:
             report.headline = "Works here, fails for everyone else."
         elif failed is not None:
-            report.headline = f"{thing} {_CANNOT.get(failed.name, 'does not work')}."
+            report.headline = f"{thing} {_cannot(failed, report)}."
         else:
             report.headline = f"{thing} does not work without changes."
         return
     assert failed is not None
     counts = report.counts
     tests = counts is not None and counts.failed > 0
-    before = f"{thing} {_listed(does)}" if does else ""
+    before = f"{thing} {listed(does)}" if does else ""
     if tests and counts is not None:
         some = f"{counts.failed:,} of {plural(counts.total, 'test')}"
         verb = "fails" if counts.failed == 1 else "fail"
@@ -831,16 +926,34 @@ def judge(tree: Tree, report: PartReport) -> None:
         report.headline = f"{what} failed, and the reason is not clear."
 
 
+def _cannot(failed: Result, report: PartReport) -> str:
+    if failed.name != "notebook":
+        return _CANNOT.get(failed.name, "does not work")
+    all_ = [result.status for result in report.results if result.name == "notebook"]
+    if len(all_) == 1:
+        return "cannot run its notebook"
+    return f"cannot run {all_.count('failed')} of its {len(all_)} notebooks"
+
+
 def _works(thing: str, does: list[str], report: PartReport) -> str:
     passed = report.passed
     if "test" in passed and not report.no_tests:
         here = " on this computer" if report.room == "local" else ""
-        return f"{thing} {_listed([*does, 'passes its tests'])}{here}."
+        return f"{thing} {listed([*does, 'passes its tests'])}{here}."
     if "start" in passed:
-        return f"{thing} {_listed([*does, 'starts'])}. It has no tests."
+        does = [*does, "starts"]
+    notebooks = sum(result.name == "notebook" for result in report.results)
+    if notebooks:
+        which = "notebook" if notebooks == 1 else f"{notebooks} notebooks"
+        return f"{thing} {listed([*does, f'runs its {which}'])}."
+    if "start" in passed:
+        return f"{thing} {listed(does)}. It has no tests."
     if "files" in passed:
         return "Every file that the pages use is there."
     rest = "It has no tests" + (", and it was not started." if report.not_started else ".")
+    if report.not_started.startswith("jupyter "):
+        many = len(report.part.named("notebook")) > 1
+        rest = "Its notebooks were not run." if many else "Its notebook was not run."
     if "imports" in passed:
         if does:
             return f"{thing} installs, and everything it imports is there. {rest}"
@@ -848,7 +961,7 @@ def _works(thing: str, does: list[str], report: PartReport) -> str:
     if "check" in passed and not report.not_started:
         return "Every file is valid. Nothing was run, because there are no tests."
     if does:
-        return f"{thing} {_listed(does)}. {rest}"
+        return f"{thing} {listed(does)}. {rest}"
     if "check" in passed:
         return f"Every file is valid. {rest}"
     return f"{thing} was copied, and there was nothing to run."
@@ -905,7 +1018,8 @@ _FINAL: Final[frozenset[str]] = frozenset(
 def _progress(report: PartReport) -> tuple[int, int, int]:
     rank = {Verdict.WORKS: 2, Verdict.BROKEN: 1, Verdict.UNKNOWN: 0}[report.verdict]
     passed = report.counts.passed if report.counts is not None else 0
-    return rank, len(report.passed & {"install", "build", "test", "start"}), passed
+    good = report.passed & {"install", "build", "test", "start", "notebook"}
+    return rank, len(good), passed
 
 
 def check_part(tree: Tree, part: Part, settings: Settings, watch: Watch) -> PartReport:
@@ -1064,7 +1178,7 @@ def not_checked(folders: list[str]) -> str:
     names = [*folders[:5], *([f"{len(folders) - 5} more"] if len(folders) > 5 else [])]
     if len(folders) == 1:
         return f"{names[0]} has a project of its own. To check it, name that folder."
-    return f"{_listed(names)} have projects of their own. To check one, name its folder."
+    return f"{listed(names)} have projects of their own. To check one, name its folder."
 
 
 def _about_folder(tree: FolderTree) -> list[str]:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -38,7 +39,25 @@ class Case:
     options: dict[str, object] = field(default_factory=dict)
 
 
+# A program with neither tests nor a list of its packages.
+LOOSE = {"main.py": "import numpy as np\nimport cv2\nfrom google.cloud import storage\n"}
 TRACE = 'Traceback (most recent call last):\n  File "$PROJECT/{file}", line {line}, in <module>\n'
+FLASK = {"app.py": "import flask\n"}
+FASTAPI = {
+    "requirements.txt": "fastapi\n",
+    "main.py": "from fastapi import FastAPI\napp = FastAPI()\n",
+}
+MODEL = {
+    "requirements.txt": "joblib\n",
+    "app.py": "import joblib\nmodel = joblib.load('model.pkl')\n",
+}
+NO_MODEL = (
+    TRACE.format(file="app.py", line=2)
+    + "FileNotFoundError: [Errno 2] No such file or directory: 'model.pkl'"
+)
+TRAINING = (
+    "import joblib\n\nif __name__ == '__main__':\n    joblib.dump([1], open('model.pkl', 'wb'))\n"
+)
 
 CASES = {
     # 1. a file that was not committed
@@ -214,6 +233,101 @@ CASES = {
         "src/main.rs:1 uses rand, but Cargo.toml does not list it.",
         "cargo add rand",
         step="build",
+    ),
+    "nothing declares any package": Case(
+        LOOSE,
+        "ModuleNotFoundError: No module named 'numpy'\nModuleNotFoundError: No module named 'cv2'\n"
+        "ModuleNotFoundError: No module named 'google'\n",
+        "undeclared",
+        "Nothing says which packages the project needs: "
+        "numpy, opencv-python and google-cloud-storage.",
+        "Write them into a file named requirements.txt, one per line.",
+        step="imports",
+        details=("main.py imports them.",),
+    ),
+    "several packages undeclared": Case(
+        {"requirements.txt": "flask\n", "a.py": "import numpy\n", "main.py": "import yaml\n"},
+        "ModuleNotFoundError: No module named 'numpy'\n"
+        "ModuleNotFoundError: No module named 'yaml'\n",
+        "undeclared",
+        "The project imports numpy and PyYAML, but does not declare them.",
+        "Add numpy and PyYAML to requirements.txt.",
+        step="imports",
+        details=("a.py imports numpy.", "main.py imports PyYAML."),
+    ),
+    "several packages undeclared in pyproject.toml": Case(
+        {
+            "pyproject.toml": '[project]\nname = "a"\nversion = "1"\ndependencies = ["rich"]\n'
+            '[build-system]\nrequires = ["hatchling"]\nbuild-backend = "hatchling.build"\n',
+            "a/__init__.py": "import numpy\nimport yaml\n",
+        },
+        "ModuleNotFoundError: No module named 'numpy'\n"
+        "ModuleNotFoundError: No module named 'yaml'\n",
+        "undeclared",
+        "The project imports numpy and PyYAML, but does not declare them.",
+        'Add "numpy" and "PyYAML" to dependencies in pyproject.toml.',
+        step="imports",
+    ),
+    "one of several google packages": Case(
+        {**PY, "app.py": "from google.cloud import storage\n"},
+        TRACE.format(file="app.py", line=1) + "ModuleNotFoundError: No module named 'google'",
+        "undeclared",
+        "app.py:1 imports google.cloud.storage, but the project does not declare it.",
+        "Add google-cloud-storage to requirements.txt.",
+    ),
+    "own file that nobody else has": Case(
+        {**PY, "app.py": "import utils\n"},
+        TRACE.format(file="app.py", line=1) + "ModuleNotFoundError: No module named 'utils'",
+        "missing-file",
+        "app.py:1 imports utils, which is not in the project.",
+        "Add utils.py to the project, or say in the README where it comes from.",
+        details=("It may be a file that only its author has.",),
+    ),
+    "name without a package": Case(
+        {**PY, "app.py": "import frobnicate\n"},
+        TRACE.format(file="app.py", line=1) + "ModuleNotFoundError: No module named 'frobnicate'",
+        "missing-file",
+        "app.py:1 imports frobnicate, which is neither in the project nor on PyPI.",
+        "Add frobnicate.py to the project, or say in the README where it comes from.",
+        options={"unknown": ("frobnicate",)},
+    ),
+    "another package with the same name": Case(
+        {**PY, "app.py": "from plotter.lines import draw\n"},
+        TRACE.format(file="app.py", line=1)
+        + "ModuleNotFoundError: No module named 'plotter.lines'",
+        "missing-file",
+        "app.py:1 imports plotter.lines, but the package plotter on PyPI has no lines.",
+        options={"added": ("plotter",)},
+    ),
+    "another package without the function": Case(
+        {**PY, "app.py": "from plotter import draw\n"},
+        TRACE.format(file="app.py", line=1)
+        + "ImportError: cannot import name 'draw' from 'plotter' "
+        "(/home/dev/venv/lib/python3.12/site-packages/plotter/__init__.py)",
+        "missing-file",
+        "app.py:1 imports plotter.draw, but the package plotter on PyPI has no draw.",
+        options={"added": ("plotter",)},
+    ),
+    "language model that comes separately": Case(
+        {**PY, "requirements.txt": "spacy\npytest\n"},
+        TRACE.format(file="app.py", line=3)
+        + "OSError: [E050] Can't find model 'en_core_web_sm'. It doesn't seem to be a Python "
+        "package or a valid path to a data directory.\n",
+        "language-data",
+        "app.py:3 needs the spaCy model en_core_web_sm, and nothing tells people to download it.",
+        "Mention it in the README: python -m spacy download en_core_web_sm",
+    ),
+    "word list that the README explains": Case(
+        {**PY, "README.md": "First run `nltk.download('punkt')`.\n"},
+        TRACE.format(file="app.py", line=3)
+        + "LookupError: \n"
+        + "*" * 70
+        + "\n  Resource punkt not found.\n"
+        "  Please use the NLTK Downloader to obtain the resource:\n\n  >>> import nltk\n"
+        "  >>> nltk.download('punkt')\n",
+        "language-data",
+        "app.py:3 needs the NLTK data punkt, as README.md says.",
+        fault="known",
     ),
     # 3. an environment variable
     "variable nobody mentions": Case(
@@ -437,6 +551,24 @@ CASES = {
         command="./run.sh",
         executable=("run.sh",),
     ),
+    "windows line endings, since bash 5.2": Case(
+        {**PY, "run.sh": "#!/bin/bash\r\necho\r\n"},
+        "bash: line 2: ./run.sh: cannot execute: required file not found\n",
+        "line-endings",
+        "run.sh has Windows line endings, so Linux and macOS cannot run it.",
+        "git add --renormalize .",
+        command="./run.sh",
+        executable=("run.sh",),
+    ),
+    "script for a shell that is not there": Case(
+        {**PY, "run.sh": "#!/bin/zsh\necho\n"},
+        "bash: line 2: ./run.sh: cannot execute: required file not found\n",
+        "system-package",
+        "run.sh needs the program zsh, and nothing tells people to install it.",
+        "Mention it in the README: sudo apt install zsh",
+        command="./run.sh",
+        executable=("run.sh",),
+    ),
     "script without permission": Case(
         {**PY, "run.sh": "#!/bin/sh\necho\n"},
         "bash: line 2: ./run.sh: Permission denied\n",
@@ -444,6 +576,8 @@ CASES = {
         "run.sh is not marked as a program, so Linux and macOS refuse to run it.",
         "git update-index --chmod=+x run.sh",
         command="./run.sh",
+        # In somebody else's project, git is the only place to change it.
+        options={"own": False},
     ),
     "requirements written by conda": Case(
         {**PY, "requirements.txt": "numpy @ file:///C:/ci/numpy_1/work\npytest\n"},
@@ -480,6 +614,13 @@ CASES = {
         "python-two",
         "app.py:4 is written for Python 2, which has been retired since 2020.",
     ),
+    "python two in an import": Case(
+        {"main.py": "import os\nimport urllib2\n", "a.py": ""},
+        "ModuleNotFoundError: No module named 'urllib2'\n",
+        "python-two",
+        "main.py:2 is written for Python 2, which has been retired since 2020.",
+        step="imports",
+    ),
     "peer dependencies": Case(
         JS,
         "npm error code ERESOLVE\nnpm error ERESOLVE unable to resolve dependency tree\n"
@@ -505,6 +646,28 @@ CASES = {
         step="install",
         fault="room",
     ),
+    "module of another program": Case(
+        {**PY, "app.py": "import bpy\n"},
+        TRACE.format(file="app.py", line=1) + "ModuleNotFoundError: No module named 'bpy'",
+        "other-program",
+        "app.py:1 imports bpy, which only Blender has.",
+        fault="room",
+    ),
+    "camera": Case(
+        PY,
+        "[ WARN:0@0.012] global cap_v4l.cpp:999 open VIDEOIO(V4L2:/dev/video0): "
+        "can't open camera by index\ncv2.error: OpenCV(4.12.0) (-215:Assertion failed)\n",
+        "device",
+        "It needs a camera, which the clean room does not have.",
+        fault="room",
+    ),
+    "raspberry pi": Case(
+        PY,
+        "RuntimeError: This module can only be run on a Raspberry Pi!\n",
+        "device",
+        "It needs a Raspberry Pi, which the clean room does not have.",
+        fault="room",
+    ),
     "graphics card": Case(
         PY,
         "RuntimeError: Found no NVIDIA driver on your system.\n",
@@ -522,6 +685,222 @@ CASES = {
 }
 
 
+CASES |= {
+    # packages that only a document names, or that a library asks for
+    "package that only the README names": Case(
+        {**FLASK, "README.md": "1. `pip install flask`\n2. `python app.py`\n"},
+        "ModuleNotFoundError: No module named 'flask'",
+        "not-installed",
+        "app.py:1 imports flask, and only README.md tells people to install it.",
+        step="imports",
+        fault="known",
+    ),
+    "package with another name in the README": Case(
+        {
+            "bot.py": "import telegram\n",
+            "README.md": "```\npip install python-telegram-bot==21\n```",
+        },
+        "ModuleNotFoundError: No module named 'telegram'",
+        "not-installed",
+        "bot.py:1 imports telegram, and only README.md tells people to install it.",
+        step="imports",
+        fault="known",
+    ),
+    "list of packages left out": Case(
+        FLASK,
+        "ModuleNotFoundError: No module named 'flask'",
+        "not-committed",
+        "requirements.txt is not in git.",
+        "git add requirements.txt",
+        step="imports",
+        left_out=("requirements.txt",),
+    ),
+    "wrong name in a list": Case(
+        {"requirements.txt": "numpy\ncv2\n", "app.py": "import cv2\n"},
+        "ERROR: Could not find a version that satisfies the requirement cv2 (from versions: none)",
+        "wrong-name",
+        "requirements.txt:2 asks for cv2, but the package is called opencv-python.",
+        "Write opencv-python instead of cv2.",
+        step="install",
+    ),
+    "wrong name in the README": Case(
+        {"app.py": "import cv2\n", "README.md": "Install it:\n\n    pip install cv2\n"},
+        "ERROR: Could not find a version that satisfies the requirement cv2 (from versions: none)",
+        "wrong-name",
+        "README.md:3 asks for cv2, but the package is called opencv-python.",
+        step="install",
+    ),
+    "server that nobody declares": Case(
+        FASTAPI,
+        "bash: line 2: uvicorn: command not found",
+        "undeclared",
+        "The program is started with uvicorn, but the project does not declare it.",
+        "Add uvicorn to requirements.txt.",
+        step="start",
+    ),
+    "server that the README names": Case(
+        {**FASTAPI, "README.md": "`pip install fastapi uvicorn`, then `uvicorn main:app`"},
+        "bash: line 2: uvicorn: command not found",
+        "not-installed",
+        "The program is started with uvicorn, and only README.md tells people to install it.",
+        step="start",
+        fault="known",
+    ),
+    "program of a make target": Case(
+        {**FASTAPI, "Makefile": "test:\n\tpytest\n"},
+        "make: pytest: No such file or directory\nmake: *** [Makefile:2: test] Error 127",
+        "undeclared",
+        "Makefile runs pytest, but the project does not declare it.",
+        "Add pytest to requirements.txt.",
+    ),
+    "program of a package.json script": Case(
+        {"package.json": '{"scripts": {"start": "nodemon app.js"}, "dependencies": {"a": "1"}}'},
+        "> nodemon app.js\n\nsh: 1: nodemon: not found\nnpm error code 127",
+        "undeclared",
+        "package.json runs nodemon, but does not list it.",
+        "npm install --save-dev nodemon",
+        step="start",
+    ),
+    "compiler that is installed globally": Case(
+        {
+            "package.json": '{"scripts": {"build": "tsc"}, "dependencies": {"a": "1"}}',
+            "README.md": "Once: `npm install -g typescript`",
+        },
+        "sh: 1: tsc: not found",
+        "not-installed",
+        "package.json runs tsc, and only README.md tells people to install it.",
+        step="build",
+        fault="known",
+    ),
+    "optional package of pandas": Case(
+        {"requirements.txt": "pandas\n", "app.py": "import pandas\npandas.read_excel('a.xlsx')\n"},
+        TRACE.format(file="app.py", line=2)
+        + "ImportError: Missing optional dependency 'openpyxl'.  "
+        "Use pip or conda to install openpyxl.",
+        "undeclared",
+        "app.py:2 needs openpyxl, but the project does not declare it.",
+        "Add openpyxl to requirements.txt.",
+        step="start",
+    ),
+    "optional package of FastAPI": Case(
+        FASTAPI,
+        TRACE.format(file="main.py", line=2)
+        + 'RuntimeError: Form data requires "python-multipart" to be installed. \n'
+        'You can install "python-multipart" with: \n\npip install python-multipart\n',
+        "undeclared",
+        "main.py:2 needs python-multipart, but the project does not declare it.",
+        step="start",
+    ),
+    "optional package of a test client": Case(
+        PY,
+        "E   RuntimeError: The starlette.testclient module requires the httpx package to be "
+        "installed.\nE   You can install this with:\nE       $ pip install httpx\n",
+        "undeclared",
+        "A dependency needs httpx, but the project does not declare it.",
+    ),
+    "optional package of Django": Case(
+        PY,
+        "django.core.management.base.SystemCheckError: SystemCheckError: System check identified "
+        "some issues:\n\nERRORS:\nblog.Post.image: (fields.E210) Cannot use ImageField because "
+        "Pillow is not installed.\n\tHINT: Get Pillow at https://pypi.org/project/Pillow/ or run "
+        'command "python -m pip install Pillow".\n',
+        "undeclared",
+        "A dependency needs Pillow, but the project does not declare it.",
+    ),
+    "database driver of Django": Case(
+        PY,
+        "django.core.exceptions.ImproperlyConfigured: Error loading MySQLdb module.\n"
+        "Did you install mysqlclient?",
+        "undeclared",
+        "A dependency needs mysqlclient, but the project does not declare it.",
+    ),
+    "extra of pydantic": Case(
+        PY,
+        "ImportError: email-validator is not installed, run `pip install 'pydantic[email]'`",
+        "undeclared",
+        "A dependency needs pydantic[email], but the project does not declare it.",
+        "Add pydantic[email] to requirements.txt.",
+    ),
+    "extra of gymnasium": Case(
+        PY,
+        "gymnasium.error.DependencyNotInstalled: pygame is not installed, run "
+        '`pip install "gymnasium[classic-control]"`',
+        "undeclared",
+        "A dependency needs gymnasium[classic-control], but the project does not declare it.",
+    ),
+    "optional package of plotly": Case(
+        PY,
+        "ValueError: Mime type rendering requires nbformat>=4.2.0 but it is not installed",
+        "undeclared",
+        "A dependency needs nbformat, but the project does not declare it.",
+    ),
+    # files that something else makes, or that people download
+    "model that another program creates": Case(
+        {**MODEL, "train.py": TRAINING},
+        NO_MODEL,
+        "run-first",
+        "app.py:2 needs model.pkl, which train.py creates.",
+        "Say in the README that people start train.py first, or add model.pkl.",
+        step="start",
+        details=("Nothing tells people to start train.py first.",),
+    ),
+    "model that the README tells people to create": Case(
+        {**MODEL, "train.py": TRAINING, "README.md": "First `python train.py`."},
+        NO_MODEL,
+        "run-first",
+        "app.py:2 needs model.pkl, which train.py creates.",
+        step="start",
+        fault="known",
+    ),
+    "path of the model in another file": Case(
+        {
+            **MODEL,
+            "config.py": "MODEL = 'model.pkl'\n",
+            "train.py": "import config, joblib\njoblib.dump([1], config.MODEL)\n",
+        },
+        NO_MODEL,
+        "run-first",
+        "app.py:2 needs model.pkl, which train.py creates.",
+        step="start",
+    ),
+    "model that only a function would create": Case(
+        {**MODEL, "store.py": "import joblib\ndef save(m):\n    joblib.dump(m, 'model.pkl')\n"},
+        NO_MODEL,
+        "missing-file",
+        "app.py:2 needs model.pkl, which is not in the project.",
+        step="start",
+    ),
+    "model to download": Case(
+        {**MODEL, "README.md": "Download model.pkl from https://example.com/m and put it here."},
+        NO_MODEL,
+        "missing-file",
+        "app.py:2 needs model.pkl, which README.md tells people to get first.",
+        step="start",
+        fault="room",
+    ),
+    "data set to download, excluded by git": Case(
+        {
+            **MODEL,
+            ".gitignore": "*.pkl\n",
+            "README.md": "Download the weights:\nhttps://example.com/weights\n",
+        },
+        NO_MODEL,
+        "missing-file",
+        "app.py:2 needs model.pkl, which README.md tells people to get first.",
+        step="start",
+        fault="room",
+    ),
+    "model that the README only lists": Case(
+        {**MODEL, "README.md": "```\n|- app.py\n|- model.pkl\n```\n"},
+        NO_MODEL,
+        "missing-file",
+        "app.py:2 needs model.pkl, which is not in the project.",
+        "Add model.pkl, or explain in the README where to get it.",
+        step="start",
+    ),
+}
+
+
 @pytest.mark.parametrize("name", CASES)
 def test_the_reason_is_found(name: str) -> None:
     case = CASES[name]
@@ -533,6 +912,7 @@ def test_the_reason_is_found(name: str) -> None:
         left_out=case.left_out,
         executable=case.executable,
         submodules=case.submodules,
+        **case.options,  # type: ignore[arg-type]
     )
 
     assert cause is not None
@@ -573,6 +953,21 @@ def test_an_ordinary_test_failure_is_not_explained_away(name: str) -> None:
     files, output = HEALTHY[name]
 
     assert explain(files, output, step="test") is None
+
+
+@pytest.mark.parametrize(
+    ("system", "fix"),
+    [("linux", "chmod +x run.sh"), ("win32", "git update-index --chmod=+x run.sh")],
+)
+def test_how_a_script_is_marked_depends_on_the_system(
+    monkeypatch: pytest.MonkeyPatch, system: str, fix: str
+) -> None:
+    monkeypatch.setattr(sys, "platform", system)
+    output = "bash: line 2: ./run.sh: Permission denied\n"
+
+    cause = explain({**PY, "run.sh": "#!/bin/sh\n"}, output, command="./run.sh")
+
+    assert cause is not None and cause.fix == (fix,)
 
 
 def test_a_cause_that_was_repaired_is_not_reported_again() -> None:

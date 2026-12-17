@@ -14,7 +14,7 @@ from worksthere.trial.rooms import ContainerRoom, Engine, Outcome
 from worksthere.trial.runner import Report, Settings, Verdict, Watch, check
 from worksthere.trial.tree import FolderTree, Tree
 
-from .trial_projects import MemoryTree, make_repo
+from .trial_projects import MemoryTree, make_repo, notebook
 
 ENGINE = Engine("docker", "Docker")
 Answer = str | tuple[int, str] | Callable[["ScriptedRoom"], Outcome]
@@ -283,6 +283,160 @@ def test_a_workflow_that_cannot_be_followed_gives_way_to_the_projects_files(
 
     assert part.verdict is Verdict.WORKS
     assert any("could not be followed" in text for text in watch.said)
+
+
+# --- packages that nobody declared -----------------------------------------------------
+
+LOOSE = {"main.py": "import numpy\nimport yaml\n"}
+UNDECLARED = (
+    1,
+    "ModuleNotFoundError: No module named 'numpy'\nModuleNotFoundError: No module named 'yaml'\n",
+)
+
+
+def test_undeclared_packages_are_one_problem(scripted: Callable[..., Report]) -> None:
+    answers = {
+        "pip freeze": [(0, "numpy==2.4.0\nPyYAML==6.0.3\nsix==1.17.0\n")],
+        "numpy yaml": [UNDECLARED, OK],
+    }
+
+    part = scripted(MemoryTree(LOOSE), answers).parts[0]
+
+    assert part.verdict is Verdict.BROKEN and part.verified
+    assert [cause.headline for cause in part.causes] == [
+        "Nothing says which packages the project needs: numpy and PyYAML."
+    ]
+    assert part.causes[0].details == (
+        "main.py imports them.",
+        "It worked with numpy 2.4.0 and PyYAML 6.0.3.",
+    )
+    assert "pip install numpy PyYAML" in ScriptedRoom.rooms[0].commands
+
+
+def test_a_name_that_pypi_does_not_have_is_no_package(scripted: Callable[..., Report]) -> None:
+    files = {"main.py": "import numpy\nimport frobnicate\n"}
+    first = (
+        1,
+        "ModuleNotFoundError: No module named 'numpy'\n"
+        "ModuleNotFoundError: No module named 'frobnicate'\n",
+    )
+    nothing = "ERROR: No matching distribution found for frobnicate (from versions: none)\n"
+    answers = {
+        "pip install numpy frobnicate": [(1, nothing)],
+        "pip install frobnicate": [(1, nothing)],
+        " frobnicate numpy": [first],
+    }
+
+    part = scripted(MemoryTree(files), answers).parts[0]
+
+    assert part.verdict is Verdict.BROKEN and not part.verified
+    assert [cause.headline for cause in part.causes] == [
+        "main.py:1 imports numpy, but the project does not declare it.",
+        "main.py:2 imports frobnicate, which is neither in the project nor on PyPI.",
+    ]
+
+
+# --- notebooks and programs ------------------------------------------------------------
+
+STOPS = (
+    1,
+    "nbclient.exceptions.CellExecutionError: An error occurred while executing the following "
+    "cell:\n------------------\nprices['total']\n------------------\n\n\n"
+    "KeyError                                  Traceback (most recent call last)\n"
+    "Cell In[1], line 1\n----> 1 prices['total']\n\nKeyError: 'total'\n",
+)
+
+
+def test_one_broken_notebook_does_not_stop_the_others(scripted: Callable[..., Report]) -> None:
+    files = {f"{name}.ipynb": notebook("prices = {}") for name in "abc"}
+    watch = Recorder()
+
+    part = scripted(MemoryTree(files), {" b.ipynb": [STOPS]}, watch).parts[0]
+
+    assert part.verdict is Verdict.BROKEN
+    assert part.headline == "A fresh clone cannot run 1 of its 3 notebooks."
+    assert [cause.headline for cause in part.causes] == [
+        "b.ipynb cell [1] stops with KeyError: 'total'"
+    ]
+    assert [status for name, status in watch.steps if name == "notebook"] == ["ok", "failed", "ok"]
+
+
+def test_notebooks_that_run_to_the_end_work(scripted: Callable[..., Report]) -> None:
+    files = {"requirements.txt": "numpy\n", "a.ipynb": notebook("import numpy")}
+
+    part = scripted(MemoryTree(files), {}).parts[0]
+
+    assert part.verdict is Verdict.WORKS
+    assert part.headline == "A fresh clone installs and runs its notebook."
+
+
+def test_a_notebook_that_cannot_end_here_is_no_problem(scripted: Callable[..., Report]) -> None:
+    files = {"a.ipynb": notebook("train()"), "b.ipynb": notebook("input()")}
+    asks = "StdinNotImplementedError: raw_input was called, but this frontend does not support\n"
+
+    part = scripted(MemoryTree(files), {" a.ipynb": [(-1, "")], " b.ipynb": [(1, asks)]}).parts[0]
+
+    assert part.verdict is Verdict.WORKS
+    assert part.notes == [
+        "a.ipynb was still running after 300 seconds, so its last cells were not checked. "
+        "Allow more time with --timeout.",
+        "b.ipynb asks for typed input, so the cells after it were not checked.",
+    ]
+
+
+GO = {"go.mod": "module example.com/a\n\ngo 1.24\n", "main.go": "package main\nfunc main() {}\n"}
+
+
+def test_a_program_that_only_starts_works(scripted: Callable[..., Report]) -> None:
+    part = scripted(MemoryTree(GO), {}).parts[0]
+
+    assert part.headline == "A fresh clone builds and starts. It has no tests."
+
+
+def test_a_strange_end_of_a_program_is_only_a_warning(scripted: Callable[..., Report]) -> None:
+    ends = (1, "panic: the moon is not full\n")
+
+    part = scripted(MemoryTree(GO), {"go run": [ends]}).parts[0]
+
+    assert part.verdict is Verdict.WORKS
+    assert part.warnings == ["go run . ends with an error: panic: the moon is not full"]
+    assert part.headline == "A fresh clone builds. It has no tests."
+
+
+def test_a_program_that_ends_for_a_known_reason_is_broken(
+    scripted: Callable[..., Report], tmp_path: Path
+) -> None:
+    files = {**GO, "main.go": 'package main\nfunc main() { os.Open("words.txt") }\n'}
+    root = make_repo(tmp_path / "app", {**files, ".gitignore": "words.txt\n"}, {"words.txt": "a\n"})
+    ends = (1, "panic: open words.txt: no such file or directory\n")
+
+    part = scripted(FolderTree(root), {"go run": [ends, OK]}).parts[0]
+
+    assert part.verdict is Verdict.BROKEN and part.verified
+    assert [cause.id for cause in part.causes] == ["not-committed"]
+
+
+def test_a_new_room_keeps_only_the_better_explanation(scripted: Callable[..., Report]) -> None:
+    files = {**PY, "requirements.txt": "torch==1.9.0\npytest\n"}
+    refused = (
+        1,
+        "ERROR: Could not find a version that satisfies the requirement torch==1.9.0 "
+        "(from versions: 2.2.0, 2.2.1, 2.3.0)\nERROR: No matching distribution found\n",
+    )
+    answers = {
+        "pip install -r": [refused, OK],
+        "pypi.org": [(0, "6 7 8 9\n")],
+        "pytest": [PASSED],
+    }
+
+    part = scripted(MemoryTree(files), answers).parts[0]
+
+    assert [cause.headline for cause in part.causes] == [
+        "requirements.txt:1 asks for torch 1.9.0, which exists only for Python 3.9 and older."
+    ]
+    assert part.causes[0].fix == ("echo 3.9 > .python-version",)
+    assert part.verified
+    assert [room.image.split("python")[1][:4] for room in ScriptedRoom.rooms] == ["3.12", "3.9-"]
 
 
 def test_changes_that_are_not_committed_are_mentioned(

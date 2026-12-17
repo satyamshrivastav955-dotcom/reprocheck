@@ -6,10 +6,12 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from ..plan import Part
+from ..plan import Part, Step
 from ..tree import Folder
 
 HOME = "/home/dev"
+# A program that is still running after so many seconds has started.
+START_SECONDS = 15.0
 # Checked by hand against the registries on 2026-12-24.
 BASE_IMAGE = "buildpack-deps:bookworm"
 
@@ -51,8 +53,32 @@ def readme_version(folder: Folder, name: str, number: str) -> str | None:
     return match[2] if match and not match[1] and not match[3] else None
 
 
+def start(command: str, source: str, shown: str = "", *, advisory: bool = False) -> Step:
+    """Start a program and see whether it stays up or ends well.
+
+    A compiler has already accepted an ``advisory`` one.  When it ends with an error that
+    nothing explains, it may only have wanted arguments, so that decides nothing.
+    """
+
+    return Step(
+        "start",
+        command,
+        source,
+        shown=shown,
+        limit=START_SECONDS,
+        stays_up=True,
+        advisory=advisory,
+    )
+
+
 def plural(count: int, word: str) -> str:
     return f"{count:,} {word}" + ("" if count == 1 else "s")
+
+
+def listed(words: list[str]) -> str:
+    """``a``, ``a and b`` or ``a, b and c``."""
+
+    return words[0] if len(words) == 1 else f"{', '.join(words[:-1])} and {words[-1]}"
 
 
 def make_targets(folder: Folder) -> list[str]:
@@ -66,8 +92,11 @@ __all__ = [
     "BASE_IMAGE",
     "HOME",
     "Language",
+    "START_SECONDS",
     "forced",
+    "listed",
     "make_targets",
     "plural",
     "readme_version",
+    "start",
 ]
