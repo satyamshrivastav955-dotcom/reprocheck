@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "worksthere"
-version = "0.1.0"
-description = "Evidence-backed reproducibility audits and clean-room verification for software repositories."
+dynamic = ["version"]
+description = "Does this project work on somebody else's computer? One command checks it in a clean container and says what is missing."
 readme = "README.md"
 requires-python = ">=3.12"
 license = { file = "LICENSE" }
@@ -17,7 +17,7 @@ terminal = ["rich>=14,<15", "prompt-toolkit>=3.0.52,<4"]
 mcp = ["mcp>=2.3,<3"]
 
 [project.scripts]
-worksthere = "worksthere.cli:main"
+worksthere = "worksthere.main:main"
 worksthere-mcp = "worksthere.mcp_server:main"
 
 [dependency-groups]
@@ -32,6 +32,9 @@ dev = [
   "prompt-toolkit>=3.0.52,<4",
   "mcp>=2.3,<3",
 ]
+
+[tool.hatch.version]
+path = "src/worksthere/_version.py"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/worksthere"]

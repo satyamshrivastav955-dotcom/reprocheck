@@ -1,0 +1,162 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/satyamshrivastav955-dotcom/worksthere/schemas/check-v1.json",
+  "title": "WorksThere check v1",
+  "description": "What `worksthere --json` prints: the verdict for each checked project, every command that ran, and what the project should change.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "tool", "verdict", "exit_code", "projects"],
+  "properties": {
+    "schema_version": { "const": "worksthere-check-v1" },
+    "tool": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "version"],
+      "properties": { "name": { "type": "string" }, "version": { "type": "string" } }
+    },
+    "verdict": {
+      "$ref": "#/$defs/verdict",
+      "description": "The worst verdict of all projects."
+    },
+    "exit_code": { "enum": [0, 1, 3] },
+    "projects": { "type": "array", "items": { "$ref": "#/$defs/project" } }
+  },
+  "$defs": {
+    "verdict": {
+      "enum": ["works", "broken", "unknown"],
+      "description": "works: a fresh copy did everything that was tried. broken: other people will see a failure. unknown: this check cannot say; do not read it as broken."
+    },
+    "project": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "title", "target", "kind", "commit", "files", "room", "verdict", "problem", "seconds",
+        "parts", "notes", "not_checked"
+      ],
+      "properties": {
+        "title": { "type": "string" },
+        "target": { "type": "string", "description": "What was asked for: a folder, an archive or a link." },
+        "kind": {
+          "enum": ["git", "folder", "zip", "link", ""],
+          "description": "git: the files git tracks. folder: a folder without git."
+        },
+        "commit": { "type": ["string", "null"] },
+        "files": { "type": "integer", "minimum": 0 },
+        "room": { "type": "string", "description": "Docker, Podman or this computer." },
+        "verdict": { "$ref": "#/$defs/verdict" },
+        "problem": { "type": "string", "description": "Why the project could not be opened, or empty." },
+        "seconds": { "type": "number", "minimum": 0 },
+        "parts": { "type": "array", "items": { "$ref": "#/$defs/part" } },
+        "notes": { "$ref": "#/$defs/texts" },
+        "not_checked": { "$ref": "#/$defs/texts" }
+      }
+    },
+    "part": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "folder", "language", "runtime", "manager", "image", "room", "source", "verdict",
+        "headline", "steps", "causes", "fixes_verified", "blocked_by", "failed_tests", "errors",
+        "warnings", "notes"
+      ],
+      "properties": {
+        "folder": { "type": "string" },
+        "language": { "type": "string" },
+        "runtime": { "type": "string" },
+        "manager": { "type": "string" },
+        "image": { "type": "string" },
+        "room": { "enum": ["container", "local", "none"] },
+        "source": { "type": "string", "description": "The file that the commands were taken from." },
+        "verdict": { "$ref": "#/$defs/verdict" },
+        "headline": { "type": "string" },
+        "steps": { "type": "array", "items": { "$ref": "#/$defs/step" } },
+        "causes": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/cause" },
+          "description": "What the project should change, in the order it was found."
+        },
+        "fixes_verified": {
+          "type": "boolean",
+          "description": "All fixes were applied to the clean copy, and then every step passed."
+        },
+        "blocked_by": {
+          "anyOf": [{ "$ref": "#/$defs/cause" }, { "type": "null" }],
+          "description": "Why the check could not finish, when that is not the project's fault."
+        },
+        "failed_tests": { "$ref": "#/$defs/texts" },
+        "errors": {
+          "$ref": "#/$defs/texts",
+          "description": "The real error lines, when nothing explains the failure."
+        },
+        "warnings": { "$ref": "#/$defs/texts" },
+        "notes": { "$ref": "#/$defs/texts" }
+      }
+    },
+    "step": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name", "command", "status", "seconds", "exit_code", "folder", "source", "note", "tests"
+      ],
+      "properties": {
+        "name": { "type": "string" },
+        "command": { "type": "string" },
+        "status": {
+          "enum": ["ok", "fixed", "failed", "skipped"],
+          "description": "fixed: it passes only with the suggested changes."
+        },
+        "seconds": { "type": "number", "minimum": 0 },
+        "exit_code": { "type": "integer" },
+        "folder": { "type": "string" },
+        "source": { "type": "string" },
+        "note": { "type": "string" },
+        "tests": {
+          "anyOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["passed", "failed", "skipped"],
+              "properties": {
+                "passed": { "type": "integer", "minimum": 0 },
+                "failed": { "type": "integer", "minimum": 0 },
+                "skipped": { "type": "integer", "minimum": 0 }
+              }
+            }
+          ]
+        },
+        "output": { "type": "string", "description": "The end of a failed step's output." }
+      }
+    },
+    "cause": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "message", "details", "fix", "edits", "file", "line", "subject"],
+      "properties": {
+        "id": { "type": "string", "description": "A stable name such as not-committed or undeclared." },
+        "message": { "type": "string" },
+        "details": { "$ref": "#/$defs/texts" },
+        "fix": { "$ref": "#/$defs/texts" },
+        "edits": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["action", "file", "text", "line", "old"],
+            "properties": {
+              "action": { "enum": ["append", "replace", "delete", "write", "dependency"] },
+              "file": { "type": "string" },
+              "text": { "type": "string" },
+              "line": { "type": "integer", "minimum": 0 },
+              "old": { "type": "string" }
+            }
+          }
+        },
+        "file": { "type": ["string", "null"] },
+        "line": { "type": ["integer", "null"] },
+        "subject": { "type": "string" }
+      }
+    },
+    "texts": { "type": "array", "items": { "type": "string" } }
+  }
+}

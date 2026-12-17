@@ -6,6 +6,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
+from worksthere import __version__
 from worksthere.cli import main, scan_repository
 from worksthere.reporting import render_json
 from worksthere.welcome import render_welcome
@@ -19,7 +20,7 @@ class CliTests(unittest.TestCase):
             exit_code = main([])
 
         self.assertEqual(exit_code, 0)
-        self.assertIn("worksthere 0.1.0", output.getvalue())
+        self.assertIn(f"worksthere {__version__}", output.getvalue())
         self.assertIn("Python build reproducibility", output.getvalue())
         self.assertIn("GET STARTED", output.getvalue())
         self.assertIn("worksthere scan .", output.getvalue())
@@ -85,7 +86,7 @@ class CliTests(unittest.TestCase):
         version = io.StringIO()
         with redirect_stdout(version):
             main(["--version"])
-        self.assertEqual(version.getvalue(), "worksthere 0.1.0\n")
+        self.assertEqual(version.getvalue(), f"worksthere {__version__}\n")
         self.assertNotIn("START HERE", version.getvalue())
 
     def test_no_color_disables_welcome_ansi_for_a_tty(self) -> None:
@@ -166,7 +167,7 @@ class CliTests(unittest.TestCase):
         with redirect_stdout(version):
             version_exit = main(["--version"])
         self.assertEqual(version_exit, 0)
-        self.assertEqual(version.getvalue(), "worksthere 0.1.0\n")
+        self.assertEqual(version.getvalue(), f"worksthere {__version__}\n")
 
     def test_verify_preview_requires_approval_without_execution_receipt(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:

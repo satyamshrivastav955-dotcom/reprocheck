@@ -11,7 +11,6 @@ from __future__ import annotations
 import json
 import re
 import tomllib
-import xml.etree.ElementTree as ElementTree
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Any, Final, Protocol
@@ -342,6 +341,8 @@ def _java_pin(files: Files) -> tuple[str, int] | None:
 
 
 def _pom_level(files: Files) -> int | None:
+    import xml.etree.ElementTree as ElementTree
+
     text = files.text("pom.xml")
     if text is None or "<!ENTITY" in text:
         return None
