@@ -12,7 +12,7 @@ import pytest
 from worksthere.trial.archive import ArchiveError, ArchiveTree
 from worksthere.trial.remote import CommitTree, Link, parse_link
 from worksthere.trial.targets import TargetError, open_target
-from worksthere.trial.tree import FolderTree, Shipment, write_tar
+from worksthere.trial.tree import FolderTree, write_tar
 
 from .trial_projects import git, make_repo
 
@@ -212,19 +212,21 @@ def test_the_stream_holds_exactly_the_project(tmp_path: Path) -> None:
     output = io.BytesIO()
     tree = FolderTree(root)
 
-    count = write_tar(tree, output, Shipment("/home/dev/app"))
+    count = write_tar(tree, output)
     tree.close()
 
     output.seek(0)
     with tarfile.open(fileobj=output) as archive:
         members = {info.name: info for info in archive}
-        assert archive.extractfile("home/dev/app/src/a.py").read() == b"1\n"  # type: ignore[union-attr]
-    files = {name for name, info in members.items() if info.isfile() and "/.git/" not in name}
-    assert files == {f"home/dev/app/{name}" for name in ("src/a.py", "run.sh", ".gitignore")}
+        assert archive.extractfile("src/a.py").read() == b"1\n"  # type: ignore[union-attr]
+    files = {name for name, info in members.items() if info.isfile() and ".git/" not in name}
+    assert files == {"src/a.py", "run.sh", ".gitignore"}
     assert count == 3
-    assert members["home/dev/app/run.sh"].mode == 0o755
+    assert members["run.sh"].mode == 0o755
     assert {info.uid for info in members.values()} == {1234}
-    assert "home/dev/app/.git/HEAD" in members
+    assert ".git/HEAD" in members
+    # An entry above the project would make tar touch a folder of the system.
+    assert not [name for name in members if name.startswith(("/", "..", "home")) or name == "."]
 
 
 def test_the_copied_git_folder_holds_no_settings_of_this_computer(tmp_path: Path) -> None:

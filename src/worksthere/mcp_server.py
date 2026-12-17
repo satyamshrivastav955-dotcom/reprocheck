@@ -1,18 +1,17 @@
-"""An MCP server that lets a coding agent ask "does this repository reproduce?".
+"""An MCP server that lets a coding agent ask "does this work on somebody else's computer?".
 
-The intended loop for an agent that is about to claim a project builds, or that its
-change left the build intact:
+An agent works in a folder full of files that nobody else has.  Before it says that a
+project works, ``check_project`` copies only what git would give to other people into a
+clean container, installs, builds and tests there, and names what is missing.
 
-1. ``plan_reproducibility_check``  read-only: what would run, in which image, and the
-   ``contract_digest`` that binds that exact plan;
-2. ``verify_reproducibility``      runs two independent clean Docker runs of that exact
-   plan and returns a ``worksthere-result-v1`` verdict;
-3. ``read_reproducibility_result`` re-reads or exports a saved receipt.
+The person who starts the server decides what it may do; an agent cannot change that:
 
-Execution is off unless the person who launched the server passed ``--allow-execution``;
-an agent cannot grant itself that.  Even then the plan runs only in the Docker sandbox,
-only for the digest it was shown, and only inside the allowed ``--root`` directories.
-Only a ``reproducible`` verdict supports the claim; ``drift`` means do not make it.
+* folders outside ``--root`` (by default the current one) cannot be read;
+* projects run in a container, and only with ``--allow-local`` also on this computer;
+* somebody else's project, given as a link, is refused without ``--allow-links``.
+
+``--compare-builds`` adds the tools for comparing two builds bit by bit.  They run
+nothing without ``--allow-execution`` and only the plan whose digest was shown.
 
 Install with ``pip install "worksthere[mcp]"`` and start with ``worksthere-mcp``.
 """
@@ -24,14 +23,36 @@ import asyncio
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Sequence
+from typing import TYPE_CHECKING, Any, Sequence
 
 from . import __version__
 
+if TYPE_CHECKING:
+    from mcp.server import MCPServer
+
 INSTRUCTIONS = """\
-WorksThere verifies that two independent clean runs of a project produce identical build
-artifacts. Use it before you claim a project builds reproducibly, or that your change did
-not make the build nondeterministic.
+WorksThere answers one question: does this project work on somebody else's computer?
+
+Use it before you say that a project works, and after you added a file, an import, a
+dependency, a variable or a system library. Your own test run uses files and packages that
+other people do not have; this check uses only what git would give them.
+
+1. check_project(path) installs, builds and tests the project in a clean container. It can
+   take minutes. plan_check(path) shows what would run, and runs nothing.
+2. Read the verdict:
+   works    A clean copy installs, builds and passes its tests, as the headline says.
+   broken   Other people cannot use it as it is. Each entry of causes has a message and a
+            fix. With fixes_verified true, all steps passed after exactly these changes.
+            Without causes, look at failed_tests and errors: the tests themselves fail.
+   unknown  Nothing was learned about the project; blocked_by or errors say why. Tell the
+            user that. Do not report it as working or as broken.
+3. After you changed something, check again. read_log(path) has the complete output.
+Changes that are not committed count, but new files count only after git add.
+"""
+
+COMPARE_INSTRUCTIONS = """
+The tools about reproducibility compare two builds bit by bit. Use them only when the user
+asks whether a build is reproducible.
 
 1. Call plan_reproducibility_check(path). It runs nothing. Read the commands, image and
    artifacts, and keep contract_digest.
@@ -217,8 +238,89 @@ def read_payload(path: Path, output_format: str, repository: Path | None) -> dic
         raise ToolFailure(str(error)) from error
 
 
-def build_server(*, allow_execution: bool = False, roots: Sequence[Path] = ()) -> Any:
-    """Create the MCP server; ``allow_execution`` is decided by the operator, not the agent."""
+# --- does it work somewhere else? ------------------------------------------------------
+
+
+def _session(target: str, *options: str) -> Any:
+    from .trial.command import open_session
+
+    return open_session([target, "--json", "--yes", *options])
+
+
+def _target(target: str, roots: Sequence[Path], links: bool) -> str:
+    """The project to look at, when the person allows it."""
+
+    from .trial.targets import is_link, repository_of
+
+    if is_link(target):
+        if not links:
+            raise ToolFailure(
+                "Somebody else's project is not allowed here. The user can start this server "
+                "with --allow-links; you cannot."
+            )
+        return target
+    try:
+        path = _inside(Path(target), roots)
+        if path.is_dir():
+            # The check reads the whole repository that the folder belongs to.
+            _inside(repository_of(path), roots)
+    except OSError:
+        raise ToolFailure(f"{target} does not exist") from None
+    return str(path)
+
+
+def plan_check_payload(target: str) -> dict[str, Any]:
+    from .trial.command import Refusal
+
+    try:
+        return dict(_session(target).describe(target))
+    except Refusal as refusal:
+        raise ToolFailure(" ".join(filter(None, (str(refusal), refusal.hint)))) from None
+
+
+def check_payload(
+    target: str,
+    run: Sequence[str] = (),
+    env: dict[str, str] | None = None,
+    timeout: float | None = None,
+    twice: bool = False,
+    local: bool = False,
+) -> dict[str, Any]:
+    from .trial.command import Refusal
+    from .trial.report import as_dict
+
+    options = [part for command in run for part in ("--run", command)]
+    options += [
+        part for name, value in (env or {}).items() for part in ("--env", f"{name}={value}")
+    ]
+    options += ["--timeout", str(timeout)] if timeout else []
+    options += ["--twice"] if twice else []
+    options += ["--local"] if local else []
+    try:
+        report = _session(target, *options).check(target)
+    except Refusal as refusal:
+        raise ToolFailure(" ".join(filter(None, (str(refusal), refusal.hint)))) from None
+    return as_dict([report])
+
+
+def log_payload(target: str, lines: int) -> str:
+    from .trial.store import load
+
+    saved = load(target)
+    if saved is None:
+        raise ToolFailure("this project was not checked yet; call check_project first")
+    return "\n".join(saved.log.splitlines()[-max(1, min(lines, 5000)) :])
+
+
+def build_server(
+    *,
+    roots: Sequence[Path] = (),
+    allow_local: bool = False,
+    allow_links: bool = False,
+    compare_builds: bool = False,
+    allow_execution: bool = False,
+) -> Any:
+    """Create the MCP server; the operator decides what it may do, not the agent."""
 
     try:
         from mcp.server import MCPServer
@@ -231,9 +333,71 @@ def build_server(*, allow_execution: bool = False, roots: Sequence[Path] = ()) -
     allowed = _roots(roots or [Path.cwd()])
     server = MCPServer(
         "worksthere",
-        instructions=INSTRUCTIONS,
+        instructions=INSTRUCTIONS + (COMPARE_INSTRUCTIONS if compare_builds else ""),
         version=__version__,
     )
+
+    @server.tool(
+        annotations=ToolAnnotations(
+            title="Check whether a project works on somebody else's computer",
+            read_only_hint=False,
+            destructive_hint=False,
+            idempotent_hint=True,
+            open_world_hint=True,
+        )
+    )
+    async def check_project(
+        path: str,
+        run: list[str] | None = None,
+        env: dict[str, str] | None = None,
+        timeout: float | None = None,
+        twice: bool = False,
+        local: bool = False,
+    ) -> dict[str, Any]:
+        """Install, build and test a clean copy of a project; say what other people miss.
+
+        path: the project's folder, or a zip file. The copy has only what git would give to
+        other people; the project itself is not changed. run: commands to use instead of
+        the project's own tests. env: variables the project needs, such as a test key.
+        timeout: seconds for each step (1200). twice: also build a second time and compare.
+        local: run on this computer in an empty folder, for computers without a container
+        engine; only when the user allowed it. Takes from seconds to many minutes.
+        """
+
+        if local and not allow_local:
+            raise ToolFailure(
+                "Running on this computer is not allowed. The user can start this server with "
+                "--allow-local; you cannot."
+            )
+        target = _target(path, allowed, allow_links)
+        return await asyncio.to_thread(
+            check_payload, target, run or [], env or {}, timeout, twice, local
+        )
+
+    @server.tool(annotations=ToolAnnotations(title="Show what a check would run", **READ_ONLY))
+    def plan_check(path: str) -> dict[str, Any]:
+        """Show the commands, the image and where each command comes from. Runs nothing."""
+
+        return plan_check_payload(_target(path, allowed, allow_links))
+
+    @server.tool(annotations=ToolAnnotations(title="Read the log of the last check", **READ_ONLY))
+    def read_log(path: str, lines: int = 200) -> str:
+        """The last lines of everything that the project's commands printed."""
+
+        return log_payload(_target(path, allowed, allow_links), lines)
+
+    if compare_builds:
+        _add_comparison(server, allowed, allow_execution)
+    return server
+
+
+# --- are two builds the same? ----------------------------------------------------------
+
+
+def _add_comparison(
+    server: MCPServer[Any], allowed: tuple[Path, ...], allow_execution: bool
+) -> None:
+    from mcp.types import ToolAnnotations
 
     @server.tool(annotations=ToolAnnotations(title="List verification profiles", **READ_ONLY))
     def list_profiles() -> list[dict[str, Any]]:
@@ -317,8 +481,6 @@ def build_server(*, allow_execution: bool = False, roots: Sequence[Path] = ()) -
             _inside(Path(repository), allowed) if repository else None,
         )
 
-    return server
-
 
 def main(argv: Sequence[str] | None = None) -> int:
     from .verification.engine import refuse_planted_programs
@@ -326,12 +488,27 @@ def main(argv: Sequence[str] | None = None) -> int:
     refuse_planted_programs()
     parser = argparse.ArgumentParser(
         prog="worksthere-mcp",
-        description="WorksThere MCP server (stdio). Plans are read-only; execution is opt-in.",
+        description="Lets a coding agent check whether a project works on other computers.",
+    )
+    parser.add_argument(
+        "--allow-local",
+        action="store_true",
+        help="let checks run on this computer too, not only in a container",
+    )
+    parser.add_argument(
+        "--allow-links",
+        action="store_true",
+        help="let checks download and run somebody else's project, in a container",
+    )
+    parser.add_argument(
+        "--compare-builds",
+        action="store_true",
+        help="add the tools that compare two builds bit by bit",
     )
     parser.add_argument(
         "--allow-execution",
         action="store_true",
-        help="let verify_reproducibility run Docker experiments (default: plan-only)",
+        help="let --compare-builds run its builds instead of only planning them",
     )
     parser.add_argument(
         "--root",
@@ -343,14 +520,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--version", action="version", version=f"worksthere-mcp {__version__}")
     arguments = parser.parse_args(argv)
     server = build_server(
-        allow_execution=arguments.allow_execution,
         roots=[Path(item) for item in arguments.root],
+        allow_local=arguments.allow_local,
+        allow_links=arguments.allow_links,
+        compare_builds=arguments.compare_builds,
+        allow_execution=arguments.allow_execution,
     )
-    print(
-        "worksthere-mcp: execution "
-        + ("ENABLED (docker only)" if arguments.allow_execution else "disabled (plan-only)"),
-        file=sys.stderr,
-    )
+    places = ["containers", *(["this computer"] if arguments.allow_local else [])]
+    print(f"worksthere-mcp: checks run in {' and on '.join(places)}", file=sys.stderr)
     server.run()
     return 0
 

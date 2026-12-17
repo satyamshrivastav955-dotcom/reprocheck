@@ -9,6 +9,7 @@ from typing import Any, Final
 
 from .._version import __version__
 from .causes import Cause
+from .plan import Plan
 from .runner import PartReport, Report, Result, Verdict
 
 SCHEMA: Final[str] = "worksthere-check-v1"
@@ -122,6 +123,41 @@ def project(report: Report) -> dict[str, Any]:
     }
 
 
+def plan_as_dict(title: str, argument: str, plan: Plan) -> dict[str, Any]:
+    """What would run, and which file said so."""
+
+    return {
+        "title": title,
+        "target": argument,
+        "nothing_was_run": True,
+        "parts": [
+            {
+                "folder": part.folder,
+                "language": part.language,
+                "runtime": part.runtime,
+                "manager": part.manager,
+                "image": part.image,
+                "packages": part.packages,
+                "services": [service.image for service in part.services],
+                "steps": [
+                    {
+                        "name": step.name,
+                        "command": step.command or step.text,
+                        "folder": step.folder,
+                        "source": step.source,
+                    }
+                    for step in part.steps
+                ],
+                "problem": part.refusal,
+                "notes": part.notes,
+            }
+            for part in plan.parts
+        ],
+        "notes": plan.notes,
+        "not_checked": plan.others,
+    }
+
+
 def as_dict(reports: list[Report]) -> dict[str, Any]:
     """The stable shape described by ``schemas/check-v1.json``."""
 
@@ -167,6 +203,8 @@ def as_log(report: Report) -> str:
             if result.output.strip():
                 lines += ["", result.output.strip("\n")]
         lines += ["", _rule("result"), f"{WORDS[part.verdict]}: {part.headline}"]
+        if part.blocked is not None:
+            lines += [*part.blocked.details, *(f"Fix: {fix}" for fix in part.blocked.fix)]
         for cause in part.causes:
             lines += ["", cause.headline, *cause.details]
             lines += [f"Fix: {fix}" for fix in cause.fix]

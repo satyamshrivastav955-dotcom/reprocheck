@@ -1040,8 +1040,15 @@ def check(
             "With Docker or Podman installed, they are."
         )
     if plan.others:
-        report.notes.append(f"Not checked: {_listed(plan.others[:6])}.")
+        report.notes.append(not_checked(plan.others))
     return report
+
+
+def not_checked(folders: list[str]) -> str:
+    names = [*folders[:5], *([f"{len(folders) - 5} more"] if len(folders) > 5 else [])]
+    if len(folders) == 1:
+        return f"{names[0]} has a project of its own. To check it, name that folder."
+    return f"{_listed(names)} have projects of their own. To check one, name its folder."
 
 
 def _about_folder(tree: FolderTree) -> list[str]:
@@ -1073,4 +1080,5 @@ __all__ = [
     "check",
     "check_part",
     "judge",
+    "not_checked",
 ]

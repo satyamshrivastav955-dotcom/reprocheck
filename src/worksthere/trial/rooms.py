@@ -23,7 +23,7 @@ from typing import IO, Any, Final
 
 from .languages.base import HOME
 from .plan import Part, Service
-from .tree import CONTAINER_USER, Shipment, Tree, write_tar
+from .tree import CONTAINER_USER, Tree, write_tar
 
 LABEL: Final[str] = "worksthere"
 CACHE_VOLUME: Final[str] = "worksthere-cache"
@@ -404,16 +404,17 @@ class ContainerRoom:
 
         def feed(stream: IO[bytes]) -> None:
             nonlocal sent
-            sent = write_tar(tree, stream, Shipment(self.project))
+            sent = write_tar(tree, stream)
 
         user = f"{CONTAINER_USER}:{CONTAINER_USER}"
+        unpack = 'mkdir -p "$1" && exec tar -xf - -C "$1"'
         outcome = self._call(
-            "exec", "--interactive", "--user", user, self.name, "tar", "-xf", "-", "-C", "/",
-            feed=feed, limit=1800,
+            "exec", "--interactive", "--user", user, self.name, "sh", "-c", unpack, "sh",
+            self.project, feed=feed, limit=1800,
         )  # fmt: skip
         if not outcome.ok or not sent:
             raise RoomError(
-                "The project could not be copied into the container.", outcome.output[-400:]
+                "The project could not be copied into the container.", outcome.output.strip()[-400:]
             )
         self._exec(f"touch {self.marker}", root=False, limit=30)
         return sent
@@ -738,7 +739,7 @@ class LocalRoom:
         environment["PATH"] = os.pathsep.join([*folders, environment["PATH"]])
         options: dict[str, Any] = {"cwd": self.root / folder, "env": environment}
         argv: list[str] | str
-        if os.name == "nt":
+        if sys.platform == "win32":
             shell = os.path.join(os.environ.get("SYSTEMROOT", r"C:\Windows"), "System32", "cmd.exe")
             argv = f'"{shell}" /d /s /c "{self._real(command)}"'
             options["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP

@@ -34,16 +34,25 @@ def payload(result):
 
 
 def server(tmp_path, *, allow_execution=False):
-    return mcp_server.build_server(allow_execution=allow_execution, roots=[ROOT, tmp_path])
+    return mcp_server.build_server(
+        allow_execution=allow_execution, compare_builds=True, roots=[ROOT, tmp_path]
+    )
+
+
+def tools_of(server):
+    async def run():
+        async with Client(server) as client:
+            return await client.list_tools()
+
+    return {tool.name: tool for tool in asyncio.run(run()).tools}
 
 
 def test_tools_are_listed_with_honest_annotations(tmp_path):
-    async def run():
-        async with Client(server(tmp_path)) as client:
-            return await client.list_tools()
-
-    tools = {tool.name: tool for tool in asyncio.run(run()).tools}
+    tools = tools_of(server(tmp_path))
     assert set(tools) == {
+        "check_project",
+        "plan_check",
+        "read_log",
         "list_profiles",
         "plan_reproducibility_check",
         "verify_reproducibility",
@@ -90,15 +99,11 @@ def test_execution_is_refused_unless_the_operator_enabled_it(tmp_path):
 
 def test_paths_outside_the_allowed_roots_are_refused(tmp_path):
     outside = tmp_path.parent
-    restricted = mcp_server.build_server(roots=[tmp_path])
-
-    async def run():
-        async with Client(restricted) as client:
-            return await client.call_tool("plan_reproducibility_check", {"path": str(outside)})
-
-    result = asyncio.run(run())
-    assert result.is_error
-    assert "outside the directories" in result.content[0].text
+    restricted = mcp_server.build_server(roots=[tmp_path], compare_builds=True)
+    for tool in ("plan_reproducibility_check", "plan_check", "check_project", "read_log"):
+        result = call(restricted, tool, {"path": str(outside)})
+        assert result.is_error
+        assert "outside the directories" in result.content[0].text
 
 
 def test_unknown_variation_factor_is_a_tool_error(tmp_path):
