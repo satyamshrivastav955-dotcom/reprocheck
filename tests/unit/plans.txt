@@ -384,7 +384,7 @@ tkinter.Tk().mainloop()
 --- plan
 Python 3.12 · pip in ghcr.io/astral-sh/uv:python3.12-bookworm
 tool: python -m venv /home/dev/venv
-imports: python -m compileall -q .
+check: python -m compileall -q .
 
 === python tox
 --- tox.ini
@@ -412,7 +412,7 @@ print(2)
 --- plan
 Python 3.12 · pip in ghcr.io/astral-sh/uv:python3.12-bookworm
 tool: python -m venv /home/dev/venv
-imports: python -m compileall -q .
+check: python -m compileall -q .
 
 === python unittest
 --- calc.py
@@ -496,7 +496,7 @@ build-backend='poetry.core.masonry.api'
 Python 3.12 · poetry in ghcr.io/astral-sh/uv:python3.12-bookworm
 tool: uv tool install --quiet poetry
 install: poetry install
-imports: poetry run python -m compileall -q .
+check: poetry run python -m compileall -q .
 
 === one module
 --- setup.py
@@ -507,7 +507,7 @@ setup(name='x', py_modules=['x'])
 Python 3.12 · pip in ghcr.io/astral-sh/uv:python3.12-bookworm
 tool: python -m venv /home/dev/venv
 install: pip install -e .
-imports: python -m compileall -q .
+check: python -m compileall -q .
 
 === setup only
 --- setup.py
@@ -531,7 +531,7 @@ import os
 --- plan
 Python 3.12 · pip in ghcr.io/astral-sh/uv:python3.12-bookworm
 tool: python -m venv /home/dev/venv
-imports: python -m compileall -q .
+check: python -m compileall -q .
 note: addon.py runs only in Blender, so it was not started.
 
 === ros

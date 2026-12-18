@@ -358,19 +358,44 @@ def _hardware(e: Evidence) -> Cause | None:
     return None
 
 
+# A refused connection to this computer is about a missing service, not about the internet.
+_FAR: Final = r"(?!localhost|127\.|0\.0\.0\.0|\[?::1)"
+_BUSY: Final = r"(?:429|50[0234])"
 _NETWORK: Final = (
-    r"Temporary failure in name resolution",
+    r"Temporary failure (?:in name resolution|resolving)",
     r"Could not resolve host",
     r"getaddrinfo (?:EAI_AGAIN|ENOTFOUND)",
     r"Network is unreachable",
     r"\bno such host\b",
     r"(?:Read|Connect)TimeoutError",
     r"net/http: TLS handshake timeout",
-    r"npm (?:error|ERR!) (?:code|errno) (?:ETIMEDOUT|ECONNRESET|ENOTFOUND|EAI_AGAIN)",
-    r"(?:Connection|Operation) timed out",
+    r"(?:Connection|Operation|operation) timed out",
     r"SSL: CERTIFICATE_VERIFY_FAILED",
     r"\b(?:502 Bad Gateway|503 Service|504 Gateway|429 Too Many Requests)",
-    r"Temporary failure resolving",
+    # curl, also inside git, Composer and Cargo
+    r"\bcurl(?: error |: \(| )(?:6|7|18|28|35|52|55|56|92)\b",
+    rf"Failed to connect to {_FAR}\S+ port (?:80|443)\b",
+    rf"HTTP [Ee]rror {_BUSY}\b|returned error: {_BUSY}\b",
+    r"\bAPI rate limit exceeded\b|GitHub API limit \([^)\n]*\) is exhausted",
+    # apt
+    rf"Could not connect to {_FAR}\S+:(?:80|443)\b",
+    r"Mirror sync in progress|Hash Sum mismatch",
+    # pip and uv
+    r"\('Connection (?:broken|aborted)|\bIncompleteRead\(",
+    rf"error sending request for url \(https?://{_FAR}",
+    # npm, pnpm and Yarn
+    r"npm (?:error|ERR!) network\b",
+    r"npm (?:error|ERR!) (?:code|errno) (?:E?SOCKET\w*|ETIMEDOUT|ECONNRESET|ENOTFOUND|EAI_AGAIN|"
+    rf"E{_BUSY})",
+    rf"\bERR_PNPM_(?:META_)?FETCH_(?:FAIL|{_BUSY})",
+    r"trouble with your network connection",
+    # Cargo, NuGet and Bundler
+    r"network failure seems to have happened",
+    r"\bNU1301: [^\n]*api\.nuget\.org",
+    r"Could not reach host|Gem::RemoteFetcher::FetchError: (?:timed out|too many)",
+    # Maven, Gradle and Go name the address in the same line
+    rf"https?://{_FAR}[^\n]{{0,300}}(?:[Cc]onnection (?:reset|refused)|timed out|i/o timeout|"
+    rf"unexpected EOF|[Ss]tatus code:? {_BUSY}\b)",
 )
 
 

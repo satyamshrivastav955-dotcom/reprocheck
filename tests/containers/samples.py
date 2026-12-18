@@ -1729,7 +1729,8 @@ CAUSES = [
         },
         verdict="broken",
         causes=("undeclared",),
-        says="test_main.py:1 needs httpx, but the project does not declare it",
+        # Newer versions of FastAPI ask for httpx2, older ones for httpx.
+        says="test_main.py:1 needs httpx",
         passed=1,
     ),
     Sample(

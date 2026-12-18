@@ -1055,3 +1055,64 @@ def test_names_of_failed_tests() -> None:
     ]
     assert failed_tests("--- FAIL: TestSum (0.00s)\n--- FAIL: TestSum (0.00s)\n") == ["TestSum"]
     assert failed_tests("test math::adds ... FAILED\n") == ["math::adds"]
+
+
+@pytest.mark.parametrize(
+    "output",
+    [
+        "Failed to download phpunit/phpunit from dist: curl error 7 while downloading "
+        "https://api.github.com/repos/a/b/zipball/1: Failed to connect to api.github.com port 443 "
+        "after 0 ms: Could not connect to server",
+        "curl: (56) Recv failure: Connection reset by peer",
+        "error: RPC failed; curl 92 HTTP/2 stream 5 was not closed cleanly",
+        "fatal: unable to access 'https://github.com/a/b/': The requested URL returned error: 503",
+        "E: Failed to fetch http://deb.debian.org/debian/pool/main/g/git.deb  "
+        "Could not connect to deb.debian.org:80 (1.2.3.4), connection timed out",
+        "E: Failed to fetch http://deb.debian.org/a.gz  File has unexpected size (1 != 2). "
+        "Mirror sync in progress?",
+        "ERROR: HTTP error 502 while getting https://files.pythonhosted.org/packages/a.whl",
+        "pip._vendor.urllib3.exceptions.ProtocolError: "
+        "('Connection broken: IncompleteRead(1 bytes read, 2 more expected)'",
+        "  Caused by: error sending request for url (https://pypi.org/simple/six/)",
+        "npm error code E503\nnpm error 503 Service Unavailable - GET https://registry.npmjs.org/a",
+        "npm error network request to https://registry.npmjs.org/ms failed: read ECONNRESET",
+        "ERR_PNPM_META_FETCH_FAIL  GET https://registry.npmjs.org/ms: request failed",
+        "info There appears to be trouble with your network connection. Retrying...",
+        "warning: spurious network error (3 tries remaining): [28] Timeout was reached\n"
+        "  network failure seems to have happened\n",
+        "error NU1301: Unable to load the service index for source "
+        "https://api.nuget.org/v3/index.json.",
+        "Could not reach host index.rubygems.org. Check your network connection and try again.",
+        "> Could not GET 'https://repo.maven.apache.org/maven2/a/a.pom'. "
+        "Received status code 502 from server: Bad Gateway",
+        "Could not transfer artifact a:b:pom:1 from/to central (https://repo.maven.apache.org/"
+        "maven2): Connection reset",
+        'go: a.b/c@v1: Get "https://proxy.golang.org/a.b/c/@v/v1.mod": dial tcp 1.2.3.4:443: '
+        "i/o timeout",
+        "Your requirements could not be resolved: GitHub API limit (60 calls/hr) is exhausted, "
+        "could not fetch https://api.github.com/repos/a/b.",
+    ],
+)
+def test_a_download_that_failed_is_recognised(output: str) -> None:
+    cause = explain(PY, output, step="install")
+
+    assert cause is not None
+    assert (cause.id, cause.fault) == ("network", "room")
+    assert cause.details and cause.details[0]
+
+
+@pytest.mark.parametrize(
+    "output",
+    [
+        "requests.exceptions.HTTPError: 404 Client Error for url: https://example.com/a",
+        "fatal: unable to access 'https://github.com/a/b/': The requested URL returned error: 404",
+        "AssertionError: http://localhost:5000/health: connection refused",
+        "npm error code E404\nnpm error 404 Not Found - GET https://registry.npmjs.org/wrthre",
+        "curl: (22) The requested URL returned error: 404",
+        "error NU1301: The source https://nuget.example.com/v3 wants a password (401)",
+    ],
+)
+def test_an_answer_from_a_server_is_not_a_failed_download(output: str) -> None:
+    cause = explain(PY, output, step="install")
+
+    assert cause is None or cause.id != "network"

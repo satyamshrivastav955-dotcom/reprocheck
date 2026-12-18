@@ -119,7 +119,8 @@ def test_sample(sample: Sample, tmp_path: Path) -> None:
     assert data["verdict"] == sample.verdict, story
     assert tuple(found) == sample.causes, story
     if sample.says:
-        assert sample.says in part["causes"][0]["message"], story
+        explained = part["causes"][0] if part["causes"] else part["blocked_by"]
+        assert explained and sample.says in explained["message"], story
     if sample.headline:
         assert part["headline"].startswith(sample.headline), story
     if sample.blocked:

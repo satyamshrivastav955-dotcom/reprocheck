@@ -34,6 +34,8 @@ _MAX_REPAIRS: Final[int] = 8
 _MAX_RESTARTS: Final[int] = 3
 # A second look at a few failing tests is worth this much time.
 _RETRY_SECONDS: Final[float] = 120.0
+# Download servers have short outages, also those of GitHub and PyPI.
+_PAUSES: Final = (5.0, 20.0)
 
 
 class Verdict(StrEnum):
@@ -459,7 +461,7 @@ class _Attempt:
             second = self._fallback(step, outcome)
             if second is not None:
                 outcome, command = second, step.fallback
-        repairs = 0
+        repairs = pauses = 0
         cause = None
         blamed = False
         while not self._good(step, outcome):
@@ -472,6 +474,17 @@ class _Attempt:
                 if again is not None:
                     outcome = again
                 break
+            if (
+                cause.id == "network"
+                and pauses < len(_PAUSES)
+                and (step.name != "test" or outcome.seconds < _RETRY_SECONDS)
+            ):
+                self.watch.say("A download failed. Trying again in a moment")
+                time.sleep(_PAUSES[pauses])
+                pauses += 1
+                outcome = self._execute(step, command)
+                cause = None
+                continue
             self._remember(cause)
             if repairs >= _MAX_REPAIRS or not self._repair(cause, step):
                 if cause.key not in self.known:

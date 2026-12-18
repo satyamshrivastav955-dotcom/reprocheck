@@ -190,13 +190,38 @@ def test_an_unexplained_failure_is_never_called_broken(scripted: Callable[..., R
     assert part.headline == "pip install -r requirements.txt failed, and the reason is not clear."
 
 
-def test_a_failed_download_says_nothing_about_the_project(scripted: Callable[..., Report]) -> None:
-    offline = (1, "Temporary failure in name resolution\n")
+OFFLINE = (1, "Temporary failure in name resolution\n")
 
-    part = scripted(MemoryTree(PY), {"pip install -r": [offline]}).parts[0]
+
+def test_a_failed_download_says_nothing_about_the_project(
+    scripted: Callable[..., Report], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(runner, "_PAUSES", (0.0, 0.0))
+
+    part = scripted(MemoryTree(PY), {"pip install -r": [OFFLINE]}).parts[0]
 
     assert part.verdict is Verdict.UNKNOWN
     assert part.blocked is not None and part.blocked.id == "network"
+    installs = [text for text in ScriptedRoom.rooms[0].commands if "pip install -r" in text]
+    assert len(installs) == 3
+
+
+def test_a_short_outage_of_a_server_is_waited_out(
+    scripted: Callable[..., Report], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(runner, "_PAUSES", (0.0, 0.0))
+    watch = Recorder()
+
+    part = scripted(
+        MemoryTree(PY | {"helper.py": ""}),
+        {"pip install -r": [OFFLINE, OFFLINE, OK], "pytest": [PASSED]},
+        watch,
+    ).parts[0]
+
+    assert part.verdict is Verdict.WORKS
+    assert not part.causes and part.blocked is None
+    assert ("install", "ok") in watch.steps
+    assert watch.said.count("A download failed. Trying again in a moment") == 2
 
 
 def test_a_missing_runtime_version_starts_a_new_room(scripted: Callable[..., Report]) -> None:

@@ -34,6 +34,16 @@ MAX_BINARY_STRINGS = 5000
 _PRINTABLE_RUN = re.compile(rb"[\x20-\x7e]{8,200}")
 
 
+def _redirected_below(workspace: Path, candidate: Path) -> bool:
+    """Whether a build put a link on the way; what leads to the workspace is not its work."""
+
+    inside = candidate.relative_to(workspace).parts
+    return any(
+        path.is_symlink() or path.is_junction()
+        for path in (workspace.joinpath(*inside[: end + 1]) for end in range(len(inside)))
+    )
+
+
 def capture_archive_artifacts(workspace: Path, manifest: ArtifactManifest) -> dict[str, JSONValue]:
     from .archives import ARCHIVE_SUFFIXES, MAX_ARCHIVE_INPUT, inspect_archive
 
@@ -51,11 +61,7 @@ def capture_archive_artifacts(workspace: Path, manifest: ArtifactManifest) -> di
         candidate = workspace.joinpath(*Path(item.path).parts)
         try:
             candidate.resolve(strict=True).relative_to(workspace.resolve(strict=True))
-            if any(
-                path.is_symlink() or path.is_junction()
-                for path in (candidate, *candidate.parents)
-                if path != workspace
-            ):
+            if _redirected_below(workspace, candidate):
                 continue
             descriptor = os.open(
                 candidate, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
@@ -82,11 +88,7 @@ def capture_text_artifacts(workspace: Path, manifest: ArtifactManifest) -> dict[
         candidate = workspace.joinpath(*Path(item.path).parts)
         try:
             candidate.resolve(strict=True).relative_to(workspace.resolve(strict=True))
-            if any(
-                path.is_symlink() or path.is_junction()
-                for path in (candidate, *candidate.parents)
-                if path != workspace
-            ):
+            if _redirected_below(workspace, candidate):
                 continue
             descriptor = os.open(
                 candidate, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
@@ -132,11 +134,7 @@ def capture_binary_strings(workspace: Path, manifest: ArtifactManifest) -> dict[
         candidate = workspace.joinpath(*Path(item.path).parts)
         try:
             candidate.resolve(strict=True).relative_to(workspace.resolve(strict=True))
-            if any(
-                path.is_symlink() or path.is_junction()
-                for path in (candidate, *candidate.parents)
-                if path != workspace
-            ):
+            if _redirected_below(workspace, candidate):
                 continue
             descriptor = os.open(
                 candidate, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
