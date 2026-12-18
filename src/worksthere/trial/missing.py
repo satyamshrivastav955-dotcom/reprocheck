@@ -34,7 +34,7 @@ _PATTERNS: Final[tuple[tuple[str, re.Pattern[str]], ...]] = tuple(
         (
             "python-name",
             r"ImportError: cannot import name '(?P<name>\w+)' from '(?P<package>[\w.]+)'"
-            r"(?! \(most likely due to a circular)",
+            r"(?! \((?:most likely due to a circular|consider renaming))",
         ),
         (
             "file",
@@ -211,7 +211,7 @@ _PLACES: Final = re.compile(
 def relative(path: str, project: str) -> str:
     """A path from the output as the project itself would write it."""
 
-    path = path.strip().replace("\\", "/")
+    path = re.sub(r"\\+", "/", path.strip())
     path = re.sub(r"^(?:file://|webpack://[^/]*/)", "", path)
     if path == project:
         return "."

@@ -205,3 +205,37 @@ def test_a_correct_readme_is_silent() -> None:
 
     assert found.instructions() == []
     assert found.warnings(plan_part(tree)) == []
+
+
+def test_names_that_other_systems_cannot_store() -> None:
+    found = review(
+        {
+            "src/aux.c": "",
+            "notes: monday.txt": "",
+            "data/Input.csv": "",
+            "data/input.csv": "",
+            "deep/" * 50 + "end.txt": "",
+        }
+    ).names_elsewhere()
+
+    assert found == [
+        "Windows does not allow the name notes: monday.txt (and 1 more), so git clone fails there.",
+        f"The path {'deep/' * 50}end.txt is too long for Windows, so git clone fails there.",
+        "data/Input.csv and data/input.csv differ only in capital letters. Windows and macOS keep "
+        "one of the two.",
+    ]
+
+
+def test_a_file_and_a_folder_with_the_same_name() -> None:
+    found = review({"BUILD": "", "build/run.sh": ""}).names_elsewhere()
+
+    assert found == [
+        "build/ and BUILD differ only in capital letters. Windows and macOS keep one of the two."
+    ]
+
+
+def test_ordinary_names_are_silent() -> None:
+    names = ["Docs/a.md", "docs/b.md", "auxiliary.c", "src/console.py", "a..b", ".env.example"]
+    names += ["com/example/App.java", "lib/null.js", "über uns/läuft.txt", "v1.0/notes.txt"]
+
+    assert review(dict.fromkeys(names, "")).names_elsewhere() == []

@@ -149,7 +149,7 @@ class Evidence:
         tree, text = self.facts.tree, self.output
         if not self.notebook:
             found = place(text, position, tree, self.project)
-            return tree.spot(*found) if found else ""
+            return tree.spot(*found) if found else self._import_line(position)
         before = list(notebooks.CELL.finditer(text, 0, position))
         if not before:
             return self.notebook
@@ -157,6 +157,24 @@ class Evidence:
         # The cell may have called a file of the project.
         found = place(text[cell.end() : position], position, tree, self.project)
         return tree.spot(*found) if found else f"{self.notebook} cell [{cell['number']}]"
+
+    def _import_line(self, position: int) -> str:
+        """The project's own line that the check of the imports was running."""
+
+        if self.step.name != "imports":
+            return ""
+        lines = re.findall(
+            r"^>>> (?:from (\S+) )?import (.+)$", self.output[:position], re.MULTILINE
+        )
+        if not lines:
+            return ""
+        module, names = lines[-1]
+        # Of several names, the error says which one is missing.
+        said = re.match(r"\S*ImportError: cannot import name '(\w+)'", self.output[position:])
+        named = names.split(", ")
+        name = said[1] if said and said[1] in named else named[0]
+        use = self.imports.use(module, name) if module else self.imports.use(names)
+        return self.facts.tree.spot(self.facts.here.full(use.file), use.line) if use else ""
 
     def where(self, miss: Miss) -> str:
         found = self.at(miss.position)
@@ -312,6 +330,9 @@ def _screen(e: Evidence) -> Cause | None:
         r"[Ff]ailed to open (?:the )?(?:X )?display",
         r"Can't connect to X11 window server",
         r"Display\w*Error.*DISPLAY",
+        r"KeyError: 'DISPLAY'",
+        r"failed to acquire X connection|Bad display name",
+        r"Unable to find any valuable Window provider",
     ):
         repairs = () if e.local else (Repair("screen", ("xvfb", "xauth")),)
         return _room(
@@ -1112,13 +1133,13 @@ def _script(e: Evidence) -> Cause | None:
 
 
 def _rules() -> Iterator[Rule]:
-    from . import cells, packages
+    from . import cells, changes, packages
 
     yield from (_memory, _disk, _line_endings, _interpreter, _not_executable, _docker, _hardware)
     yield from (_browser, _screen, *cells.RULES, _missing_file)
-    yield from packages.RULES
+    yield from (*packages.FIRST, *changes.RULES, *packages.RULES)
     yield from (_service, _own_path, _variable, _script, _time, _network, _nothing_there)
-    yield from (packages.compile_error, cells.cell_error)
+    yield from (changes.own_name, packages.compile_error, cells.cell_error)
 
 
 def _nothing_there(e: Evidence) -> Cause | None:

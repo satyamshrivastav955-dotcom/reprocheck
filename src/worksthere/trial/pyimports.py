@@ -12,7 +12,7 @@ import sys
 import warnings
 from collections.abc import Iterable
 from dataclasses import dataclass, field
-from typing import Final
+from typing import Final, NamedTuple
 
 from .notebooks import PROVIDED, python
 from .tree import Folder
@@ -195,7 +195,8 @@ _CODE_SUFFIXES: Final = (".py", ".pyx", ".pyi", ".so", ".pyd", ".c", ".cpp", ".r
 HOSTS: Final[dict[str, str]] = {
     module: host
     for host, modules in {
-        "Blender": "bpy bmesh mathutils bge",
+        "Blender": "bpy bmesh mathutils bge bpy_extras gpu_extras bl_ui addon_utils bl_operators "
+        "rna_prop_ui bpy_types blf",
         "Maya": "maya",
         "Houdini": "hou",
         "Nuke": "nuke",
@@ -233,6 +234,10 @@ HOSTS: Final[dict[str, str]] = {
     }.items()
     for module in modules.split()
 }
+# Names that Blender uses too, but that may just as well be something else.
+_ALSO_BLENDER: Final[frozenset[str]] = frozenset(
+    "gpu aud cycles idprop freestyle nodeitems_utils".split()
+)
 # Files that only a tool of the project's developers reads, with modules of its own.
 _FOR_TOOLS: Final = re.compile(r"(?:^|/)(?:setup|noxfile|conftest)\.py$")
 # Programs with a window cannot be started without a screen.
@@ -256,11 +261,58 @@ class Imports:
 
     # The name that identifies a package -> first place that imports it.
     outside: dict[str, Use] = field(default_factory=dict)
+    # Every (module, name) from outside; "import module" has no name.
+    lines: dict[tuple[str, str], Use] = field(default_factory=dict)
     # Modules of another program, see HOSTS.
     hosted: dict[str, Use] = field(default_factory=dict)
     standard: set[str] = field(default_factory=set)
     # Python files that were read.
     files: int = 0
+
+    def statements(self, roots: Iterable[str]) -> list[str]:
+        """The import lines that need these packages, one for each module."""
+
+        wanted = set(roots)
+        modules: dict[str, list[str]] = {}
+        for module, name in self.lines:
+            if root_of(module) in wanted or root_of(f"{module}.{name}") in wanted:
+                modules.setdefault(module, []).append(name)
+        found = []
+        for module, names in sorted(modules.items()):
+            plain = sorted(name for name in names if name not in {"", "*"})
+            if "*" in names:
+                found.append(f"from {module} import *")
+            if plain:
+                found.append(f"from {module} import {', '.join(plain)}")
+            elif "*" not in names:
+                found.append(f"import {module}")
+        return found
+
+    def use(self, module: str, name: str = "") -> Use | None:
+        """Where the project imports a name, a module or anything below it."""
+
+        exact = self.lines.get((module, name)) or self.lines.get((module, ""))
+        if exact is not None or name:
+            return exact or self.use(module)
+        inside = (use for (item, _), use in self.lines.items() if item == module)
+        below = (use for (item, _), use in self.lines.items() if item.startswith(f"{module}."))
+        return next(inside, None) or next(below, None) or self.outside.get(root_of(module))
+
+
+class Imported(NamedTuple):
+    """One import line that runs when a file is loaded."""
+
+    module: str
+    line: int
+    # Dots in front of the name, as in "from .. import x".
+    level: int = 0
+    names: tuple[str, ...] = ()
+
+
+def host_of(module: str) -> str:
+    """The program that brings a module along, for one of ``Imports.hosted``."""
+
+    return HOSTS.get(module, "Blender")
 
 
 def root_of(module: str) -> str:
@@ -336,7 +388,7 @@ def package_of_program(name: str) -> str | None:
 
 class _Finder(ast.NodeVisitor):
     def __init__(self) -> None:
-        self.found: list[tuple[str, int, int]] = []
+        self.found: list[Imported] = []
 
     def visit_Try(self, node: ast.Try) -> None:
         # "try: import x / except ImportError" says the program can do without x.
@@ -361,14 +413,11 @@ class _Finder(ast.NodeVisitor):
 
     def visit_Import(self, node: ast.Import) -> None:
         for alias in node.names:
-            self.found.append((alias.name, node.lineno, 0))
+            self.found.append(Imported(alias.name, node.lineno))
 
     def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
-        module = node.module or ""
-        if module in _SHARED or module == "google.cloud":
-            # "from google.cloud import storage" names the package only at the end.
-            module = f"{module}.{node.names[0].name}"
-        self.found.append((module, node.lineno, node.level))
+        names = tuple(alias.name for alias in node.names)
+        self.found.append(Imported(node.module or "", node.lineno, node.level, names))
 
 
 def _handles_import_error(node: ast.Try) -> bool:
@@ -387,8 +436,8 @@ def _is_main_guard(test: ast.expr) -> bool:
     )
 
 
-def imports_of(source: str) -> list[tuple[str, int, int]]:
-    """``(module, line, level)`` of every import that runs when a file is loaded."""
+def imports_of(source: str) -> list[Imported]:
+    """Every import that runs when a file is loaded."""
 
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
@@ -419,16 +468,21 @@ def scan(folder: Folder, notebooks: Iterable[str] = ()) -> Imports:
             found = imports_of(code)
         except (SyntaxError, ValueError, RecursionError):
             return
-        for module, line, level in found:
-            top = module.split(".", 1)[0]
-            if level or top in local:
+        for item in found:
+            top, use = item.module.split(".", 1)[0], Use(path, before + item.line)
+            if item.level or top in local:
                 continue
             if top in STANDARD:
                 result.standard.add(top)
             elif top in HOSTS:
-                result.hosted.setdefault(top, Use(path, before + line))
+                result.hosted.setdefault(top, use)
             elif not _FOR_TOOLS.search(path):
-                result.outside.setdefault(root_of(module), Use(path, before + line))
+                for name in item.names or ("",):
+                    # "from google.cloud import storage" names the package only at the end.
+                    shared = item.module in _SHARED or item.module == "google.cloud"
+                    root = root_of(f"{item.module}.{name}" if shared and name else item.module)
+                    result.outside.setdefault(root, use)
+                    result.lines.setdefault((item.module, name), use)
 
     for path in python_files(folder):
         text = folder.text(path)
@@ -445,6 +499,9 @@ def scan(folder: Folder, notebooks: Iterable[str] = ()) -> Imports:
     for name in PROVIDED & set(result.outside):
         if result.outside[name].file.endswith(".ipynb"):
             del result.outside[name]
+    if "bpy" in result.hosted:
+        for name in _ALSO_BLENDER & set(result.outside):
+            result.hosted[name] = result.outside.pop(name)
     return result
 
 
@@ -464,10 +521,12 @@ __all__ = [
     "DISPLAY_MODULES",
     "HOSTS",
     "IGNORED_FOLDERS",
+    "Imported",
     "Imports",
     "PACKAGE_NAMES",
     "STANDARD",
     "Use",
+    "host_of",
     "imports_of",
     "normalized",
     "package_for",

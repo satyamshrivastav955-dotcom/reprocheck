@@ -12,11 +12,12 @@ import shutil
 import subprocess
 import tempfile
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 from typing import Any, Final
 
 from ..source import find_tool
-from .gitcopy import GitError, public_address, run_git, tidy
+from .gitcopy import GitError, commit_day, public_address, run_git, tidy
 from .tree import Entry, Tree, mentions_submodules, needs_history
 
 _MAX_SUBMODULES: Final[int] = 40
@@ -328,6 +329,9 @@ class CommitTree(Tree):
     def read(self, path: str) -> bytes:
         store, name = self._objects[path]
         return store.content(name)
+
+    def last_change(self) -> date | None:
+        return commit_day(self._stores[0].location, self._stores[0].commit)
 
     def git_directory(self) -> Path | None:
         if self._git is None:

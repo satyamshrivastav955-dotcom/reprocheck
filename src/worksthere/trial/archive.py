@@ -6,8 +6,10 @@ import posixpath
 import re
 import stat
 import tarfile
+import time
 import zipfile
 from collections.abc import Callable
+from datetime import date
 from pathlib import Path
 from typing import Final
 
@@ -45,6 +47,7 @@ class ArchiveTree(Tree):
 
     def __init__(self, location: Path) -> None:
         self._read: dict[str, Callable[[], bytes]] = {}
+        self._newest: date | None = None
         self._archive: zipfile.ZipFile | tarfile.TarFile
         found: dict[str, Entry] = {}
         try:
@@ -68,6 +71,19 @@ class ArchiveTree(Tree):
         name = re.sub(r"\.(?:zip|tar|tgz)(?:\.\w+)?$", "", location.name, flags=re.IGNORECASE)
         super().__init__(name or "project", kept.values())
 
+    def last_change(self) -> date | None:
+        return self._newest
+
+    def _seen(self, year: int, month: int, day: int) -> None:
+        """Remember the newest date of a file; archives made by programs may have none."""
+
+        try:
+            found = date(year, month, day)
+        except ValueError:
+            return
+        if date(2000, 1, 1) < found <= date.today():
+            self._newest = max(found, self._newest or found)
+
     def _add(self, found: dict[str, Entry], entry: Entry, read: Callable[[], bytes]) -> None:
         if len(found) >= _MAX_FILES:
             raise ArchiveError(f"The archive holds more than {_MAX_FILES:,} files.")
@@ -82,6 +98,7 @@ class ArchiveTree(Tree):
             if info.flag_bits & 0x1:
                 raise ArchiveError("The archive is protected by a password.")
             mode = info.external_attr >> 16
+            self._seen(*info.date_time[:3])
 
             def read(info: zipfile.ZipInfo = info) -> bytes:
                 return archive.read(info)
@@ -99,6 +116,8 @@ class ArchiveTree(Tree):
             path = _safe(info.name)
             if path is None:
                 continue
+            changed = time.gmtime(max(0, int(info.mtime)))
+            self._seen(changed.tm_year, changed.tm_mon, changed.tm_mday)
             if info.issym():
                 self._add(found, Entry(path, link=info.linkname), lambda: b"")
             elif info.isfile() or info.islnk():

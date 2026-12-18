@@ -51,6 +51,11 @@ MODEL = {
     "requirements.txt": "joblib\n",
     "app.py": "import joblib\nmodel = joblib.load('model.pkl')\n",
 }
+SERVER = {
+    "pyproject.toml": '[project]\nname = "app"\ndependencies = ["mcp[cli]>=1.3.0"]\n',
+    "server.py": "import json\n\nfrom mcp.server.fastmcp import Context, FastMCP\n",
+}
+LINES = 'Traceback (most recent call last):\n  File "<string>", line 1, in <module>\n'
 NO_MODEL = (
     TRACE.format(file="app.py", line=2)
     + "FileNotFoundError: [Errno 2] No such file or directory: 'model.pkl'"
@@ -599,13 +604,34 @@ CASES = {
         step="install",
     ),
     "numpy removed np.float": Case(
-        {**PY, "requirements.txt": "numpy\npytest\n"},
+        {**PY, "requirements.txt": "numpy\npytest\n", ".python-version": "3.11\n"},
         TRACE.format(file="app.py", line=9)
         + "AttributeError: module 'numpy' has no attribute 'float'.\n",
         "dependency-changed",
         "NumPy 1.24 removed names such as np.float.",
         "Add numpy<1.24 to requirements.txt.",
         details=("requirements.txt does not say which version of numpy it needs.",),
+    ),
+    "older package that needs an older python": Case(
+        {**PY, "requirements.txt": "pandas\npytest\n", "app.py": "import pandas as pd\n"},
+        TRACE.format(file="app.py", line=9)
+        + "AttributeError: 'DataFrame' object has no attribute 'append'\n",
+        "runtime-version",
+        "The project needs pandas<2, which is not made for Python 3.12.",
+        "echo 3.11 > .python-version",
+        details=(
+            "pandas 2 removed functions that the project still uses.",
+            "requirements.txt does not say which version of pandas it needs.",
+        ),
+    ),
+    "older package for which there is no python": Case(
+        {"main.py": "import tensorflow as tf\n"},
+        TRACE.format(file="main.py", line=2)
+        + "AttributeError: module 'tensorflow' has no attribute 'placeholder'\n",
+        "runtime-version",
+        "The project needs tensorflow<2, which is not made for Python 3.12.",
+        "Change the code, or say in the README: Python 3.7, tensorflow<2",
+        step="start",
     ),
     "python two": Case(
         PY,
@@ -636,6 +662,76 @@ CASES = {
         "compile-error",
         "main.go:7 does not compile: undefined: greet",
         step="build",
+    ),
+    # a package that is there, without what the code takes from it
+    "name that a newer package no longer has": Case(
+        SERVER,
+        f">>> from mcp.server.fastmcp import Context, FastMCP\n{LINES}"
+        "ImportError: cannot import name 'FastMCP' from 'mcp.server.fastmcp' "
+        "($HOME/.venv/lib/python3.12/site-packages/mcp/server/fastmcp/__init__.py)\n",
+        "dependency-changed",
+        "server.py:3 uses FastMCP from mcp.server.fastmcp, which the installed mcp does not have.",
+        "See which version works for you with: pip show mcp",
+        step="imports",
+        details=("pyproject.toml asks for mcp>=1.3.0.",),
+    ),
+    "module that a newer package no longer has": Case(
+        {"requirements.txt": "keras\n", "net.py": "from keras.utils.np_utils import *\n"},
+        f">>> from keras.utils.np_utils import *\n{LINES}"
+        "ModuleNotFoundError: No module named 'keras.utils.np_utils'\n",
+        "dependency-changed",
+        "net.py:1 uses np_utils from keras.utils, which the installed keras does not have.",
+        "See which version works for you with: pip show keras",
+        step="imports",
+        details=("requirements.txt does not say which version of keras it needs.",),
+    ),
+    "two packages that no longer fit together": Case(
+        {"requirements.txt": "diffusers==0.20\n", "app.py": "import diffusers\n"},
+        f">>> import diffusers\n{LINES}"
+        '  File "/home/dev/venv/lib/python3.12/site-packages/diffusers/utils.py", line 9, in x'
+        "\nImportError: cannot import name 'FLAX_WEIGHTS_NAME' from 'transformers' "
+        "(/home/dev/venv/lib/python3.12/site-packages/transformers/__init__.py)\n",
+        "dependency-changed",
+        "diffusers uses FLAX_WEIGHTS_NAME from transformers, which the installed transformers "
+        "does not have.",
+        step="imports",
+        details=("Nothing in the project says which version of transformers it needs.",),
+    ),
+    "file with the name of a package": Case(
+        {"requirements.txt": "openai\n", "openai.py": "from openai import OpenAI\n"},
+        TRACE.format(file="openai.py", line=1)
+        + "ImportError: cannot import name 'OpenAI' from partially initialized module 'openai' "
+        "(most likely due to a circular import) ($PROJECT/openai.py)\n",
+        "name-clash",
+        "openai.py has the same name as the package openai, so Python loads the file instead.",
+        "git mv openai.py my_openai.py",
+    ),
+    "file with the name of a standard module": Case(
+        {"random.py": "import random\nprint(random.randint(1, 6))\n"},
+        TRACE.format(file="random.py", line=2)
+        + "AttributeError: module 'random' has no attribute 'randint' (consider renaming "
+        "'$PROJECT/random.py' since it has the same name as the standard library module named "
+        "'random' and prevents importing that standard library module)\n",
+        "name-clash",
+        "random.py has the same name as Python's own module random, so Python loads the file "
+        "instead.",
+        "git mv random.py my_random.py",
+    ),
+    "name that the project's own file does not have": Case(
+        PY | {"helper.py": "x = 1\n"},
+        TRACE.format(file="app.py", line=1)
+        + "ImportError: cannot import name 'total' from 'helper' ($PROJECT/helper.py)\n",
+        "compile-error",
+        "app.py:1 takes total from helper.py, which has nothing of that name.",
+    ),
+    "two files that import each other": Case(
+        PY | {"helper.py": "from app import run\n"},
+        TRACE.format(file="helper.py", line=1)
+        + "ImportError: cannot import name 'run' from 'app' (consider renaming '$PROJECT/app.py' "
+        "if it has the same name as a library you intended to import)\n",
+        "compile-error",
+        "helper.py:1 takes run from app.py, and the two files import each other.",
+        "Move what both need into a third file.",
     ),
     # the room's own limits are never the project's fault
     "network": Case(

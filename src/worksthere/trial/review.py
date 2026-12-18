@@ -66,6 +66,14 @@ _WRITES: Final = re.compile(
     re.IGNORECASE,
 )
 
+# Names that git refuses to create on Windows.
+_NOT_ON_WINDOWS: Final = re.compile(
+    r"[<>:\"|?*\\\x00-\x1f]|[ .](?:/|$)|(?:^|/)(?:con|prn|aux|nul|com\d|lpt\d)(?:\.[^/]*)?(?:/|$)",
+    re.IGNORECASE,
+)
+# Windows allows 260 characters, and the folder of the person needs some of them.
+_LONG_PATH: Final[int] = 215
+
 
 class Review:
     """The findings for one folder of the person's own project."""
@@ -145,6 +153,34 @@ class Review:
             subject=absent.path,
             edits=case_edits(f"{miss.user}:{miss.line}", miss.name, absent.actual),
         )
+
+    def names_elsewhere(self) -> list[str]:
+        """Names that other systems cannot store, which no run on Linux notices."""
+
+        found = []
+        inside = "" if self.facts.folder == "." else f"{self.facts.folder}/"
+        paths = sorted(path for path in self.facts.tree.entries if path.startswith(inside))
+        strange = [path for path in paths if _NOT_ON_WINDOWS.search(path)]
+        long = [path for path in paths if len(path) > _LONG_PATH]
+        if strange:
+            found.append(
+                f"Windows does not allow the name {_and_more(strange)}, so git clone fails there."
+            )
+        if long:
+            found.append(
+                f"The path {_and_more(long)} is too long for Windows, so git clone fails there."
+            )
+        folders = {folder for path in paths for folder in _folders(path)}
+        first: dict[str, str] = {folder.lower(): f"{folder}/" for folder in sorted(folders)}
+        for path in paths:
+            other = first.setdefault(path.lower(), path)
+            if other != path:
+                found.append(
+                    f"{other} and {path} differ only in capital letters. Windows and macOS keep "
+                    "one of the two."
+                )
+                break
+        return found
 
     def _somewhere(self, name: str) -> bool:
         """Whether a file with exactly this path exists below any folder."""
@@ -331,6 +367,7 @@ class Review:
         said = {cause.subject for cause in known}
         seen = [*self.imports(), *self.files(part)[:3]]
         found = [cause.headline for cause in seen if cause.subject not in said]
+        found += self.names_elsewhere()
         found += self.file_names()[:2]
         found += self.own_paths()[:2]
         found += self.variables()[:2]
@@ -342,6 +379,15 @@ class Review:
                 f"{pointers[0]}{more} would arrive empty: people need Git LFS to receive them."
             )
         return found[:5]
+
+
+def _and_more(paths: list[str]) -> str:
+    return paths[0] + (f" (and {len(paths) - 1} more)" if len(paths) > 1 else "")
+
+
+def _folders(path: str) -> Iterator[str]:
+    while path := posixpath.dirname(path):
+        yield path
 
 
 def ignores_case(folder: Path) -> bool:

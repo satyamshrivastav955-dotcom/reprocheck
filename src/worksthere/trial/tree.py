@@ -17,6 +17,7 @@ import time
 import tomllib
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
+from datetime import date, datetime
 from pathlib import Path
 from typing import IO, TYPE_CHECKING, Any, Final
 
@@ -81,6 +82,11 @@ class Tree:
 
     def git_directory(self) -> Path | None:
         """A clean ``.git`` for tools that read the version from it, or ``None``."""
+
+        return None
+
+    def last_change(self) -> date | None:
+        """The day on which somebody last worked on the project, when that is known."""
 
         return None
 
@@ -346,6 +352,18 @@ class FolderTree(Tree):
         except GitError:
             return 0
         return sum(bool(re.match(rb"[ MADRCTU]{2} ", item)) for item in output.split(b"\0"))
+
+    def last_change(self) -> date | None:
+        from .gitcopy import commit_day
+
+        if self.kind == "git":
+            return commit_day(self.root, "HEAD")
+        times = [
+            (self.root / path).stat().st_mtime
+            for path, entry in self.entries.items()
+            if entry.link is None and (self.root / path).is_file()
+        ]
+        return datetime.fromtimestamp(max(times)).date() if times else None
 
     def read(self, path: str) -> bytes:
         with (self.root / path).open("rb") as stream:

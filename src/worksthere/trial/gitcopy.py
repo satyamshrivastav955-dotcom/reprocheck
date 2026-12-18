@@ -12,6 +12,7 @@ import re
 import shutil
 import subprocess
 from collections.abc import Mapping
+from datetime import date
 from pathlib import Path
 from typing import Final
 from urllib.parse import urlsplit, urlunsplit
@@ -70,6 +71,16 @@ def run_git(
         fatal = [line for line in lines if line.startswith(("fatal:", "error:", "remote:"))]
         raise GitError("; ".join(fatal[:3] or lines[-1:]) or "git failed")
     return completed.stdout
+
+
+def commit_day(root: Path, commit: str) -> date | None:
+    """The day on which a commit was made."""
+
+    try:
+        found = run_git("-C", str(root), "log", "-1", "--format=%cs", commit, "--", timeout=60)
+        return date.fromisoformat(found.decode("ascii", "replace").strip())
+    except (GitError, ValueError):
+        return None
 
 
 def public_address(url: str) -> str | None:
@@ -165,4 +176,4 @@ def tidy(store: Path, origin: str | None) -> None:
         pass
 
 
-__all__ = ["GitError", "clean_copy", "public_address", "run_git", "tidy"]
+__all__ = ["GitError", "clean_copy", "commit_day", "public_address", "run_git", "tidy"]

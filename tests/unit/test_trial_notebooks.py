@@ -178,7 +178,7 @@ def test_colab_is_no_problem_when_the_notebook_can_do_without() -> None:
 def test_what_jupyter_brings_along_needs_no_declaration() -> None:
     cell = "from IPython.display import display\nimport pandas"
     part = plan_part(MemoryTree({"a.ipynb": notebook(cell)}))
-    assert part.named("imports")[0].command.endswith(" pandas")
+    assert part.named("imports")[0].command.endswith(' "import pandas"')
 
 
 def test_imports_are_found_in_the_right_cell() -> None:
