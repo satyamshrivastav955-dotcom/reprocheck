@@ -23,6 +23,8 @@ at random. The seed is written in the command, and nobody picks a project by han
 - How many projects come from which language is fixed in the script.
 - Left out are only projects that the documentation says cannot be checked: apps for phones,
   game engines, graphics card code and microcontrollers.
+  The script counted them while it drew: 5 for the development list (4 Android apps, 1 for
+  graphics cards) and 19 for the held-out list (18 Android apps, 1 for microcontrollers).
 - [seen.txt](seen.txt) lists projects whose public workflow files were read while the tool was
   written. They cannot be chosen.
 - Every project is pinned to one commit.
