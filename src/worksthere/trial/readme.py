@@ -91,14 +91,67 @@ def typed(text: str) -> Iterator[tuple[str, int]]:
 def installs_in(text: str, file: str) -> list[Install]:
     """Every install command of one document that names what it installs."""
 
+    listed = _listed(text, file)
     if "install" not in text and " add " not in text:
-        return []
+        return listed
     found = []
     for command, line in typed(text):
         match = _INSTALL.fullmatch(command)
         one = _parsed(match, file, line) if match else None
         if one is not None and (one.packages or one.lists):
             found.append(one)
+    return found + listed
+
+
+# "### Requirements", "**Dependencies:**" or a line that says only "Requirements"
+_SECTION: Final = re.compile(
+    r"^\s*(?:#+\s.*?|[*_]{0,3})\b(?:requirements?|dependencies|prerequisites|environment|packages|"
+    r"libraries)\b[\w ()&/,]{0,25}[:*_#]*\s*$",
+    re.IGNORECASE,
+)
+# "- torch 2.4.1+cu118", "* numpy>=1.20" or "scipy==1.10"
+_ITEM: Final = re.compile(
+    r"^\s*(?P<bullet>(?:[-*+]|\d+[.)])\s+)?[`*_]*(?P<name>[A-Za-z][\w.-]*)[`*_]*\s*"
+    r"(?P<how>==|>=|~=|=|≥|:|\(|@|v(?=\d))?\s*v?(?P<version>\d+(?:\.\d+)*)?(?:\+\w+)?\s*"
+    r"(?P<more>\+|(?:or|and) (?:higher|newer|later|above|up))?\)?[`*_.;,]*\s*$",
+    re.IGNORECASE,
+)
+_ALIASES: Final[dict[str, str]] = {
+    "cv2": "opencv-python",
+    "opencv": "opencv-python",
+    "pil": "Pillow",
+    "pytorch": "torch",
+    "skimage": "scikit-image",
+    "sklearn": "scikit-learn",
+}
+_NO_PACKAGES: Final[frozenset[str]] = frozenset(
+    """python python3 cuda cudnn conda anaconda miniconda pip git linux ubuntu windows macos node
+    nodejs npm docker gcc cmake ffmpeg""".split()
+)
+
+
+def _listed(text: str, file: str) -> list[Install]:
+    """The packages that a document lists with their versions instead of with a command."""
+
+    found = []
+    inside = False
+    for number, line in enumerate(text.splitlines(), 1):
+        if _SECTION.match(line):
+            inside = True
+            continue
+        if re.match(r"^#+\s", line):
+            inside = False
+        match = _ITEM.match(line) if inside else None
+        if match is None or not (match["bullet"] or match["how"] == "=="):
+            continue
+        name = _ALIASES.get(match["name"].lower(), match["name"])
+        if name.lower() in _NO_PACKAGES:
+            continue
+        version = match["version"] or ""
+        open_ = match["how"] in {">=", "≥"} or match["more"]
+        if "." in version:
+            name += f"{'>=' if open_ else '=='}{version}"
+        found.append(Install("pip", (name,), (), (), file, number))
     return found
 
 

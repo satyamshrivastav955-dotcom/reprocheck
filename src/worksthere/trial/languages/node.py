@@ -8,7 +8,7 @@ from typing import Any, Final
 from ... import versions
 from ..plan import Part, Step, variables
 from ..tree import Folder
-from .base import HOME, Language, forced, readme_version, start
+from .base import HOME, Language, forced, plural, readme_version, start
 
 # "npm init" writes this script; it means that there are no tests.
 _NO_TESTS: Final = re.compile(r"no test specified|^\s*(?:echo\b[^&|;]*|exit \d|true|:)\s*$")
@@ -273,7 +273,8 @@ def _add_start(
 ) -> None:
     typed = folder.first("tsconfig.json") and "typescript" in dependencies(package)
     if typed:
-        part.steps.append(Step("build", "npx tsc --noEmit", "tsconfig.json"))
+        # Programs such as tsx start in spite of a wrong type.
+        part.steps.append(Step("build", "npx tsc --noEmit", "tsconfig.json", advisory=True))
     name = next((name for name in ("start", "dev", "serve") if name in scripts), None)
     if name is not None and not re.search(r"\belectron\b|\bexpo\b|react-native", scripts[name]):
         part.steps.append(start(_run(manager, name), "package.json"))
@@ -301,10 +302,40 @@ def _plain(folder: Folder, part: Part) -> None:
     entry = folder.first("index.js", "main.js", "app.js", "server.js") or (
         scripts[0] if len(scripts) == 1 else None
     )
-    if entry:
+    if entry and not _for_browsers(folder, entry):
         part.steps.append(start(f"node {entry}", entry))
-    elif scripts:
-        part.steps.append(Step("check", f"node --check {scripts[0]}", scripts[0]))
+        return
+    if not scripts:
+        scripts = [path for path in folder.match("*.js", "*.mjs") if not _FOREIGN.search(path)]
+    if scripts:
+        kept = [path for path in scripts if re.fullmatch(r"[\w./@-]+", path)][:20]
+        part.steps.append(
+            Step(
+                "check",
+                " && ".join(f"node --check {path}" for path in kept or scripts[:1]),
+                scripts[0],
+                shown=f"node --check, {plural(len(kept) or 1, 'file')}",
+            )
+        )
+
+
+_FOREIGN: Final = re.compile(r"(?:^|/)(?:node_modules|vendor|third_party|dist|build)/|\.min\.js$")
+_PAGE_ONLY: Final = re.compile(
+    r"\b(?:document|window|chrome|browser)\.\w|\b(?:localStorage|jQuery|customElements|GM_\w+)\b|"
+    r"^// ==UserScript==|\$\(",
+    re.MULTILINE,
+)
+_NODE_ONLY: Final = re.compile(
+    r"\brequire\(|\bprocess\.(?:argv|env|exit|stdin|stdout)\b|['\"]node:\w|\bmodule\.exports\b|"
+    r"\bfrom ['\"](?:fs|path|http|https|os|child_process|readline|url|express)['\"]"
+)
+
+
+def _for_browsers(folder: Folder, path: str) -> bool:
+    """Whether a script belongs to a web page or to an extension of a browser."""
+
+    text = folder.text(path) or ""
+    return bool(_PAGE_ONLY.search(text)) and not _NODE_ONLY.search(text)
 
 
 def _deno(folder: Folder) -> Part:

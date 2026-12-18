@@ -106,6 +106,14 @@ def php_tools(folder: Folder, also: Iterable[str] = ()) -> str:
     """Composer, and the extensions that the official image does not have."""
 
     names = {name.removeprefix("ext-").lower() for name in _required(folder, "ext-")}
+    # The packages of the project need extensions too.
+    lock = folder.json("composer.lock")
+    for table in (lock.get("packages"), lock.get("packages-dev")):
+        for package in table if isinstance(table, list) else ():
+            wanted = package.get("require") if isinstance(package, dict) else None
+            for name in wanted if isinstance(wanted, dict) else ():
+                if re.fullmatch(r"ext-[\w-]+", name):
+                    names.add(name.removeprefix("ext-").lower())
     names |= {name.lower() for name in also} - {"none", "opcache"}
     return f"{_INSTALLER} @composer {' '.join(sorted(names - _BUILT_IN))}".rstrip()
 

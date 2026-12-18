@@ -1,0 +1,30 @@
+"""The documentation knows everything that the program can say."""
+
+from __future__ import annotations
+
+import ast
+from pathlib import Path
+
+ROOT = Path(__file__).parents[2]
+
+
+def _causes() -> set[str]:
+    """The first word of every ``Cause("undeclared", ...)`` in the code."""
+
+    found: set[str] = set()
+    for path in (ROOT / "src" / "worksthere" / "trial").rglob("*.py"):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Name):
+                continue
+            if node.func.id in {"Cause", "_room"} and node.args:
+                texts = [x.value for x in ast.walk(node.args[0]) if isinstance(x, ast.Constant)]
+                found |= {text for text in texts if isinstance(text, str)}
+    return found
+
+
+def test_every_cause_is_explained() -> None:
+    text = (ROOT / "docs" / "causes.md").read_text(encoding="utf-8")
+    causes = _causes()
+
+    assert len(causes) > 40
+    assert sorted(name for name in causes if f"`{name}`" not in text) == []

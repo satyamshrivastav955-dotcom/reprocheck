@@ -224,6 +224,55 @@ def test_a_short_outage_of_a_server_is_waited_out(
     assert watch.said.count("A download failed. Trying again in a moment") == 2
 
 
+def test_a_library_that_wants_a_feature_to_be_chosen(scripted: Callable[..., Report]) -> None:
+    files = {"Cargo.toml": '[package]\nname = "a"\n[features]\nadd = []\n', "src/lib.rs": ""}
+    refuses = (101, "error: at least one derive feature must be enabled\n --> src/lib.rs:3:1\n")
+    part = scripted(MemoryTree(files), {"--all-features": [OK], "cargo build": [refuses]}).parts[0]
+
+    assert part.verdict is Verdict.WORKS
+    assert part.warnings == [
+        "It builds only with a feature that people choose. This worked: cargo build --all-features"
+    ]
+
+
+def test_features_that_exclude_each_other_say_nothing(scripted: Callable[..., Report]) -> None:
+    files = {"Cargo.toml": '[package]\nname = "a"\n[features]\nadd = []\n', "src/lib.rs": ""}
+    answers = {
+        "--all-features": [(101, "error: other\n --> src/lib.rs:9:1\n")],
+        "cargo build": [(101, "error: select a feature\n --> src/lib.rs:3:1\n")],
+    }
+    part = scripted(MemoryTree(files), answers).parts[0]
+
+    assert part.causes[0].headline == "src/lib.rs:3 does not compile: select a feature"
+
+
+def test_wrong_types_do_not_decide(scripted: Callable[..., Report]) -> None:
+    files = {
+        "package.json": '{"scripts": {"start": "tsx a.ts"}, "devDependencies": {"typescript": "5",'
+        ' "tsx": "4"}}',
+        "tsconfig.json": "{}",
+        "a.ts": "",
+    }
+    wrong = (2, "a.ts(3,1): error TS2304: Cannot find name 'Headers'.\n")
+    part = scripted(MemoryTree(files), {"tsc": [wrong], "npm start": [(-1, "ready")]}).parts[0]
+
+    assert part.verdict is Verdict.WORKS
+    assert part.warnings[0].startswith("npx tsc --noEmit ends with an error: a.ts(3,1)")
+
+
+def test_the_browsers_of_playwright_are_added(scripted: Callable[..., Report]) -> None:
+    files = {"requirements.txt": "pytest\nplaywright\n", "test_a.py": "def test_a(): pass\n"}
+    absent = (
+        1,
+        "Executable doesn't exist at /h/ms-playwright/webkit-1/x\n=== 1 failed in 1s ===\n",
+    )
+    part = scripted(MemoryTree(files), {"pytest": [absent, PASSED]}).parts[0]
+
+    assert part.verdict is Verdict.WORKS
+    assert "python -m playwright install-deps webkit" in ScriptedRoom.rooms[0].commands
+    assert "python -m playwright install webkit" in ScriptedRoom.rooms[0].commands
+
+
 def test_a_missing_runtime_version_starts_a_new_room(scripted: Callable[..., Report]) -> None:
     refused = (1, "ERROR: Package 'app' requires a different Python: 3.12.1 not in '<3.12'\n")
     watch = Recorder()

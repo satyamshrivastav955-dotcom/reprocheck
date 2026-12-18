@@ -933,7 +933,7 @@ package main
 
 func main() {}
 --- plan
-Go 1.24 · modules in golang:1.24-bookworm
+Go 1.24 · modules in golang:1.24-trixie
 build: go build ./...
 start: go run ./cmd/tool (may stay up, only a hint)
 
@@ -949,7 +949,7 @@ package main
 
 func main() {}
 --- plan
-Go 1.24 · modules in golang:1.24-bookworm
+Go 1.24 · modules in golang:1.24-trixie
 build: go build ./...
 
 === go loose
@@ -958,7 +958,7 @@ package main
 
 func main() {}
 --- plan
-Go 1.27 in golang:1.27-bookworm
+Go 1.27 in golang:1.27-trixie
 build: go vet main.go
 start: go run main.go (may stay up, only a hint)
 
@@ -974,7 +974,7 @@ module x
 
 go 1.24
 --- plan
-Go 1.24 · modules in golang:1.24-bookworm
+Go 1.24 · modules in golang:1.24-trixie
 build: go build ./...
 
 === go no tests
@@ -986,7 +986,7 @@ go 1.24
 package main
 func main() {}
 --- plan
-Go 1.24 · modules in golang:1.24-bookworm
+Go 1.24 · modules in golang:1.24-trixie
 build: go build ./...
 start: go run . (may stay up, only a hint)
 
@@ -1004,7 +1004,7 @@ package main
 
 func main() {}
 --- plan
-Go 1.24 · modules in golang:1.24-bookworm
+Go 1.24 · modules in golang:1.24-trixie
 build: go build ./...
 
 === rust
@@ -1019,7 +1019,7 @@ version = 3
 --- src/main.rs
 fn main() {}
 --- plan
-Rust stable · cargo in rust:1-bookworm
+Rust stable · cargo in rust:1-trixie
 install: cargo fetch --locked (or: cargo fetch)
 build: cargo build
 start: cargo run (may stay up, only a hint)
@@ -1034,7 +1034,7 @@ version='0.1.0'
 channel = '1.80.0'
 --- src/lib.rs
 --- plan
-Rust 1.80.0 · cargo in rust:1-bookworm
+Rust 1.80.0 · cargo in rust:1-trixie
 install: cargo fetch
 build: cargo build
 
@@ -1048,7 +1048,7 @@ eframe = '0.29'
 --- src/main.rs
 fn main() {}
 --- plan
-Rust stable · cargo in rust:1-bookworm
+Rust stable · cargo in rust:1-trixie
 install: cargo fetch
 build: cargo build
 
@@ -1070,10 +1070,10 @@ version='0.1.0'
 --- b/src/main.rs
 fn main() {}
 --- plan
-Rust stable · cargo in rust:1-bookworm
+Rust stable · cargo in rust:1-trixie
 install: cargo fetch
-build: cargo build --workspace
-test: cargo test --workspace
+build: cargo build --workspace (or: cargo build --workspace --all-features)
+test: cargo test --workspace (or: cargo test --workspace --all-features)
 
 === java gradle
 --- build.gradle.kts
@@ -1224,7 +1224,7 @@ test: dotnet test --no-build
 --- main.c
 int main(int argc, char **argv) { return argc < 2; }
 --- plan
-C in buildpack-deps:bookworm
+C in buildpack-deps:noble
 build: gcc -o /tmp/program main.c -lm -pthread
 
 === c autotools
@@ -1234,7 +1234,7 @@ AC_INIT([x],[1])
 bin_PROGRAMS=x
 --- main.c
 --- plan
-C · Autotools in buildpack-deps:bookworm
+C · Autotools in buildpack-deps:noble
 apt: autoconf automake libtool pkg-config gettext autopoint
 build: autoreconf --install --force
 build: ./configure
@@ -1250,7 +1250,7 @@ add_executable(x main.c)
 add_test(NAME x COMMAND x)
 --- main.c
 --- plan
-C · CMake in buildpack-deps:bookworm
+C · CMake in buildpack-deps:noble
 apt: cmake ninja-build
 build: cmake -S . -B build
 build: cmake --build build --parallel
@@ -1266,7 +1266,7 @@ test: app
 --- main.c
 int main(void){return 0;}
 --- plan
-C · Make in buildpack-deps:bookworm
+C · Make in buildpack-deps:noble
 build: make
 test: make test
 
@@ -1276,7 +1276,7 @@ project('x','c')
 executable('x','main.c')
 --- main.c
 --- plan
-C · Meson in buildpack-deps:bookworm
+C · Meson in buildpack-deps:noble
 apt: meson ninja-build
 build: meson setup build
 build: meson compile -C build
@@ -1291,7 +1291,7 @@ int add(int a, int b) { return a + b; }
 --- calc.h
 int add(int, int);
 --- plan
-C in buildpack-deps:bookworm
+C in buildpack-deps:noble
 build: gcc -o /tmp/program main.c calc.c -lm -pthread
 start: /tmp/program (may stay up, only a hint)
 
@@ -1301,14 +1301,14 @@ int main(void){return 0;}
 --- b.c
 int main(void){return 0;}
 --- plan
-C in buildpack-deps:bookworm
+C in buildpack-deps:noble
 build: gcc -o /tmp/a.c.out a.c -lm -pthread && gcc -o /tmp/b.c.out b.c -lm -pthread
 
 === cpp one
 --- main.cpp
 int main() { return 0; }
 --- plan
-C++ in buildpack-deps:bookworm
+C++ in buildpack-deps:noble
 build: g++ -o /tmp/program main.cpp -lm -pthread
 start: /tmp/program (may stay up, only a hint)
 
@@ -1475,7 +1475,7 @@ all:
 check:
 	echo y
 --- plan
-Make in buildpack-deps:bookworm
+Make in buildpack-deps:noble
 build: make
 test: make check
 
@@ -1507,7 +1507,7 @@ jobs:
       - name: Test
         run: ./check.sh
 --- plan
-Workflow in buildpack-deps:bookworm
+Workflow in buildpack-deps:noble
 test: ./check.sh
 
 === script not named
@@ -1537,7 +1537,7 @@ jobs:
       - name: Run tests
         run: bats a.bats
 --- plan
-Workflow in buildpack-deps:bookworm
+Workflow in buildpack-deps:noble
 test: bats a.bats
 
 === bats apt
@@ -1555,7 +1555,7 @@ jobs:
           export X=1
           bats a.bats
 --- plan
-Workflow in buildpack-deps:bookworm
+Workflow in buildpack-deps:noble
 apt: bats
 test: export X=1; bats a.bats
 
@@ -1923,4 +1923,98 @@ tool: python -m venv /home/dev/venv
 install: pip install flask
 imports: run-imports "from flask import Flask"
 start: python app.py (may stay up)
+note: Only README.md says which packages to install. With a requirements.txt, one command would install them all.
+
+=== solution of Visual Studio for C++
+--- tool.sln
+x
+--- tool/tool.vcxproj
+<Project />
+--- tool/main.cpp
+int main() {}
+--- plan
+Visual Studio
+refused: It is a C++ project for Visual Studio, and the clean room runs Linux.
+
+=== extension of a program with web pages of its own
+--- manifest.json
+{"display_name": "Bedazzler", "js": "index.js", "css": "style.css"}
+--- index.js
+import { extension_settings } from "../../extensions.js";
+jQuery(async () => document.body.append("hello"));
+--- style.css
+p { color: red }
+--- plan
+Node 22 in node:22-bookworm
+check: node --check index.js
+
+=== script for the browser in several files
+--- one.user.js
+// ==UserScript==
+document.title = "a";
+--- lib/two.js
+window.a = 1;
+--- plan
+Node 22 in node:22-bookworm
+check: node --check one.user.js
+
+=== javascript program that uses node
+--- index.js
+const fs = require("fs");
+console.log(fs.readdirSync(process.argv[2] || "."));
+--- plan
+Node 22 in node:22-bookworm
+start: node index.js (may stay up)
+
+=== plugin of ComfyUI
+--- __init__.py
+from .nodes import Prompt
+NODE_CLASS_MAPPINGS = {"Prompt": Prompt}
+--- nodes.py
+import requests
+import torch
+import emoji
+class Prompt: pass
+--- README.md
+Clone it into the custom_nodes folder.
+--- plan
+Python 3.12 · pip in ghcr.io/astral-sh/uv:python3.12-bookworm
+tool: python -m venv /home/dev/venv
+imports: run-imports "import emoji"
+note: __init__.py runs only in ComfyUI, so it was not started.
+
+=== php package whose packages need an extension
+--- composer.json
+{"require": {"maatwebsite/excel": "*"}, "scripts": {"test": "phpunit"}}
+--- composer.lock
+{"packages": [{"name": "phpoffice/phpspreadsheet", "require": {"ext-gd": "*", "ext-json": "*"}}]}
+--- plan
+PHP 8.4 · Composer in php:8.4-cli
+apt: git unzip
+root: install-php-extensions @composer gd
+install: composer install --no-progress (or: composer update --no-progress)
+test: composer test
+
+=== list of packages in the README
+--- README.md
+## Requirements
+
+- Python 3.8
+- torch 1.13.1+cu117
+- numpy
+- tqdm 4.67.1
+
+## Run
+
+`python train.py`
+--- train.py
+import numpy as np
+import torch
+print(torch.zeros(1))
+--- plan
+Python 3.8 · pip in ghcr.io/astral-sh/uv:python3.8-bookworm
+tool: python -m venv /home/dev/venv
+install: pip install "torch==1.13.1" numpy
+imports: run-imports "import numpy" "import torch"
+start: python train.py (may stay up)
 note: Only README.md says which packages to install. With a requirements.txt, one command would install them all.

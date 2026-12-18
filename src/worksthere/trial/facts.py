@@ -53,6 +53,17 @@ _COMPOSE: Final[tuple[str, ...]] = (
 )
 
 
+_WINDOWS: Final = re.compile(
+    r"\bWindows\b|\bWin(?:32|64|10|11)\b|\bVisual Studio\b(?! Code)|\bMSVC\b|\bMinGW\b|"
+    r"\w\.(?:exe|dll|bat)\b"
+)
+_OTHER_SYSTEM: Final = re.compile(
+    r"\b(?:Linux|Ubuntu|Debian|Fedora|Arch|mac ?OS|Mac OS X|OS ?X|Homebrew|brew|apt|apt-get|Unix|"
+    r"platforms)\b",
+    re.IGNORECASE,
+)
+
+
 @dataclass(frozen=True)
 class Rule:
     """The ``.gitignore`` line that keeps a file out of git."""
@@ -108,6 +119,16 @@ class Facts:
             return None
         pattern = re.compile(rf"(?<![\w-])(?:{'|'.join(words)})(?![\w-])", re.IGNORECASE)
         return next((path for path, text in self.documents.items() if pattern.search(text)), None)
+
+    @cached_property
+    def windows_only(self) -> str | None:
+        """The file that shows that the project is for Windows and for nothing else."""
+
+        texts = list(self.documents.items())
+        if any(_OTHER_SYSTEM.search(text) for _, text in texts):
+            return None
+        said = next((path for path, text in texts if _WINDOWS.search(text)), None)
+        return said or next((path for path in self.tree.entries if path.endswith(".vcxproj")), None)
 
     @cached_property
     def env_example(self) -> str | None:

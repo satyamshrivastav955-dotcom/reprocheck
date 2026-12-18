@@ -916,7 +916,8 @@ def _add_program(
     if folder.first("manage.py"):
         part.steps.append(Step("start", f"{runner}python manage.py check", "manage.py"))
         return
-    entry = _entry(folder, found, project.packaged)
+    # ComfyUI starts its plugins itself.
+    entry = None if "comfy" in found.hosted else _entry(folder, found, project.packaged)
     commands = project.commands() if project.packaged else []
     modules = project.modules()
     source = "pyproject.toml" if folder.first("pyproject.toml") else "setup.py"
