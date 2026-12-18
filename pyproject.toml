@@ -33,6 +33,8 @@ dev = [
   "mcp>=2.3,<3",
   "pytest-xdist>=3.6,<4",
 ]
+# Makes the standalone programs of a release.
+release = ["pyinstaller>=6.22,<7"]
 
 [tool.hatch.version]
 path = "src/worksthere/_version.py"

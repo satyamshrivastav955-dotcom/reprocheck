@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-SCRIPT = ROOT / "action" / "upsert_comment.py"
+SCRIPT = ROOT / "compare" / "upsert_comment.py"
 MARKER = "<!-- worksthere:comment -->"
 
 
@@ -123,12 +123,25 @@ def test_missing_environment_is_a_usage_error(tmp_path):
     assert result.returncode == 2
 
 
-def test_action_manifest_is_well_formed():
+@pytest.mark.parametrize(
+    ("file", "inputs", "outputs"),
+    [
+        ("action.yml", {"folder", "run", "options", "strict", "version"}, {"verdict"}),
+        (
+            "compare/action.yml",
+            {"path", "profile", "artifacts", "vary", "fail-on"},
+            {"verdict", "receipt", "result", "sarif"},
+        ),
+    ],
+)
+def test_action_manifest_is_well_formed(file, inputs, outputs):
     yaml = pytest.importorskip("yaml")
-    document = yaml.safe_load((ROOT / "action.yml").read_text(encoding="utf-8"))
+    document = yaml.safe_load((ROOT / file).read_text(encoding="utf-8"))
     assert document["runs"]["using"] == "composite"
-    assert {"path", "profile", "artifacts", "vary", "fail-on"} <= set(document["inputs"])
-    assert {"verdict", "receipt", "result", "sarif"} <= set(document["outputs"])
+    assert inputs <= set(document["inputs"])
+    assert outputs <= set(document["outputs"])
+    # GitHub's Marketplace cuts off longer descriptions.
+    assert file != "action.yml" or len(document["description"]) <= 125
     for step in document["runs"]["steps"]:
         uses = step.get("uses", "")
         if uses:
@@ -136,3 +149,40 @@ def test_action_manifest_is_well_formed():
             assert "@" in uses and len(uses.split("@")[1].split()[0]) == 40, uses
         if step.get("shell"):
             assert "${{ inputs." not in step.get("run", ""), step.get("name")
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the action runs on Linux")
+@pytest.mark.parametrize(
+    ("code", "strict", "ends", "verdict"),
+    [(0, "false", 0, "works"), (1, "false", 1, "broken"), (3, "false", 0, "unknown")]
+    + [(3, "true", 3, "unknown"), (2, "false", 2, None)],
+)
+def test_the_action_passes_the_answer_on(tmp_path, code, strict, ends, verdict):
+    program = tmp_path / "uv"
+    program.write_text(f'#!/bin/sh\nprintf "%s\\n" "$@" > "{tmp_path}/asked"\nexit {code}\n')
+    program.chmod(0o755)
+    output = tmp_path / "output"
+    environment = {
+        "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
+        "GITHUB_ACTION_PATH": "/action",
+        "GITHUB_STEP_SUMMARY": "summary.md",
+        "GITHUB_OUTPUT": str(output),
+        "WT_FOLDER": "my shop",
+        "WT_RUN": "make test\n\n$(touch bad)\n",
+        "WT_OPTIONS": "--timeout 30",
+        "WT_STRICT": strict,
+        "WT_VERSION": "",
+    }
+    script = ROOT / "packaging" / "action.sh"
+    done = subprocess.run(["bash", str(script)], env=environment, cwd=tmp_path)
+
+    assert done.returncode == ends
+    assert (output.read_text() if output.exists() else "") == (
+        f"verdict={verdict}\n" if verdict else ""
+    )
+    asked = (tmp_path / "asked").read_text().splitlines()
+    assert asked[asked.index("worksthere") + 1 :] == (
+        ["my shop", "--yes", "--plain", "--markdown", "summary.md"]
+        + ["--run", "make test", "--run", "$(touch bad)", "--timeout", "30"]
+    )
+    assert not (tmp_path / "bad").exists()
