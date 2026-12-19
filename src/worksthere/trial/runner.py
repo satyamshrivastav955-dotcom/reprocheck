@@ -39,6 +39,8 @@ _RETRY_SECONDS: Final[float] = 120.0
 _REWIND_SECONDS: Final[float] = 900.0
 # Download servers have short outages, also those of GitHub and PyPI.
 _PAUSES: Final = (5.0, 20.0)
+# "Too many requests" ends only after a while.
+_LONG_PAUSES: Final = (30.0, 90.0)
 
 
 class Verdict(StrEnum):
@@ -512,7 +514,8 @@ class _Attempt:
                 and (step.name != "test" or outcome.seconds < _RETRY_SECONDS)
             ):
                 self.watch.say("A download failed. Trying again in a moment")
-                time.sleep(_PAUSES[pauses])
+                busy = _TOO_MANY.search(outcome.output)
+                time.sleep((_LONG_PAUSES if busy else _PAUSES)[pauses])
                 pauses += 1
                 outcome = self._execute(step, command)
                 cause = None
@@ -887,6 +890,7 @@ _CHOOSE: Final = re.compile(
 _NOT_LOADED: Final = re.compile(
     r"^(?:ModuleNotFoundError|ImportError|SyntaxError|IndentationError|TabError): ", re.MULTILINE
 )
+_TOO_MANY: Final = re.compile(r"\b429\b|[Tt]oo [Mm]any [Rr]equests|rate limit exceeded")
 _NO_TESTS: Final = re.compile(
     r"^(?:=+ )?no tests ran|^NO TESTS RAN|No tests? (?:files? )?(?:were )?found|"
     r"no test files found|No tests executed|Error: No test files",
@@ -956,7 +960,7 @@ _CANNOT: Final[dict[str, str]] = {
     "setup": "cannot be set up",
     "check": "has a file that is not valid",
     "test": "does not pass its tests",
-    "imports": "misses a package it imports",
+    "imports": "cannot load a package it imports",
     "start": "does not start",
 }
 _ONLY_HERE: Final[frozenset[str]] = frozenset(

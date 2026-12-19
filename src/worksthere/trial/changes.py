@@ -8,6 +8,7 @@ from typing import Final, NamedTuple
 
 from .. import versions
 from .causes import Cause, Evidence, Repair
+from .languages.node import dependencies
 from .languages.python import Project
 from .missing import relative
 from .packages import python_edits, python_fix, python_repair
@@ -494,6 +495,56 @@ def own_name(e: Evidence) -> Cause | None:
     return None
 
 
-RULES: Final = (_drift, _lacks)
+# "undefined" where the project's code takes something from a package.
+_UNDEFINED: Final = re.compile(
+    r"Cannot read propert(?:y|ies) of undefined \(reading \\?['\"](?P<name>\w+)\\?['\"]\)"
+    r"(?:(?!Cannot read)[\s\S]){0,300}?[( ](?:file://)?(?P<file>[^\s():]+\.[cm]?[jt]sx?):(?P<line>\d+)"
+)
+_NO_DEFAULT: Final = re.compile(
+    r"The requested module '(?P<package>(?:@[\w.-]+/)?[\w.-]+)' does not provide an export named "
+    r"'?default'?"
+)
+
+
+def _no_default(e: Evidence) -> Cause | None:
+    """A JavaScript package that no longer has a default export."""
+
+    if e.part.language != "node":
+        return None
+    package = where = ""
+    if match := _NO_DEFAULT.search(e.output):
+        package, where = match["package"], e.at(match.start())
+    for match in _UNDEFINED.finditer(e.output) if not package else ():
+        path = e.facts.here.full(relative(match["file"], e.project))
+        text = e.facts.tree.text(path) if path in e.facts.tree.entries else None
+        if text is None:
+            continue
+        near = "\n".join(text.splitlines()[max(0, int(match["line"]) - 2) : int(match["line"]) + 2])
+        used = re.search(rf"\b(\w+)\s*\.\s*{match['name']}\b", near)
+        source = used and re.search(
+            rf"^import {used[1]}(?:,[^\n]*)? from ['\"]((?:@[\w.-]+/)?[\w.-]+)['\"]",
+            text,
+            re.MULTILINE,
+        )
+        if source:
+            package, where = source[1], f"{path}:{match['line']}"
+            break
+    if not package or package not in dependencies(e.facts.here.json("package.json")):
+        return None
+    return Cause(
+        "dependency-changed",
+        f"{where or 'The project'} uses the default export of {package}, which the installed "
+        "version does not have.",
+        details=(f"Newer versions of {package} export only names.",),
+        fix=(
+            f"Write: import * as {re.sub(r'.*/|[^0-9A-Za-z_]', '', package)} from '{package}'",
+            f"Or ask for an older version of {package} in package.json.",
+        ),
+        where=where,
+        subject=package,
+    )
+
+
+RULES: Final = (_drift, _lacks, _no_default)
 
 __all__ = ["RULES", "own_name"]

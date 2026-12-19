@@ -18,7 +18,7 @@ from typing import Any, Final
 
 from ..source import find_tool
 from .gitcopy import GitError, commit_day, public_address, run_git, tidy
-from .tree import Entry, Tree, mentions_submodules, needs_history
+from .tree import Entry, Tree, mentions_submodules, needs_history, reads_old_files
 
 _MAX_SUBMODULES: Final[int] = 40
 
@@ -146,10 +146,11 @@ class _Store:
     def _fetch(self, options: list[str], *refs: str) -> None:
         run_git("fetch", "--quiet", *options, "origin", *refs, cwd=self.location, timeout=900)
 
-    def deepen(self) -> None:
-        """Fetch history and tags, without the old versions of files."""
+    def deepen(self, *, whole: bool = False) -> None:
+        """Fetch history and tags, without the old versions of files unless a tool reads them."""
 
-        for options in (["--unshallow", "--filter=blob:none"], ["--unshallow"]):
+        light = [] if whole else [["--unshallow", "--filter=blob:none"]]
+        for options in (*light, ["--unshallow"]):
             try:
                 self._fetch([*options, "--tags"], self.commit)
                 return
@@ -265,7 +266,7 @@ class CommitTree(Tree):
             if self.absent_submodules and mentions_submodules(self):
                 self._add_submodules(store, "")
             if needs_history(self):
-                store.deepen()
+                store.deepen(whole=reads_old_files(self))
         except BaseException:
             self.close()
             raise

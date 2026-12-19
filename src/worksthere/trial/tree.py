@@ -433,12 +433,28 @@ _VERSION_FILES = (
 )
 
 
+# They read git's files themselves, and stop when an old version of a file is not there.
+_OWN_READERS = re.compile(
+    r"GitVersion|Nerdbank\.GitVersioning|axion-release|nebula\.release|jgitver|reckon",
+    re.IGNORECASE,
+)
+
+
+def _version_texts(tree: Tree) -> Iterator[str]:
+    projects = [path for path in tree.entries if path.endswith((".csproj", ".fsproj", ".targets"))]
+    return (tree.text(name) or "" for name in [*_VERSION_FILES, *projects[:50]])
+
+
 def needs_history(tree: Tree) -> bool:
     """Whether the build reads git tags, which a copy of the newest commit lacks."""
 
-    projects = [path for path in tree.entries if path.endswith((".csproj", ".fsproj", ".targets"))]
-    names = [*_VERSION_FILES, *projects[:50]]
-    return any(_VERSION_TOOLS.search(tree.text(name) or "") for name in names)
+    return any(_VERSION_TOOLS.search(text) for text in _version_texts(tree))
+
+
+def reads_old_files(tree: Tree) -> bool:
+    """Whether the history has to come with the old versions of all files."""
+
+    return any(_OWN_READERS.search(text) for text in _version_texts(tree))
 
 
 def mentions_submodules(tree: Tree) -> bool:
@@ -537,5 +553,6 @@ __all__ = [
     "decode",
     "mentions_submodules",
     "needs_history",
+    "reads_old_files",
     "write_tar",
 ]

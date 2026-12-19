@@ -194,6 +194,29 @@ def _stated(e: Evidence) -> versions.Request | None:
     return reader(e.facts.here) if reader is not None else None
 
 
+_TITLES: Final[dict[str, str]] = {
+    "Java": r"Java|JDK|JRE|OpenJDK|Temurin",
+    "Node": r"Node(?:\.?js)?",
+    ".NET": r"\.NET(?: Core)?(?: SDK)?",
+}
+
+
+def _told_version(e: Evidence, title: str, version: str) -> str | None:
+    """The document for people that names exactly this version."""
+
+    names = _TITLES.get(title, re.escape(title))
+    pattern = re.compile(
+        rf"(?<![\w.])(?:{names})(?: SE| SDK)?(?: versions?)?[\s:=`*_(~^v-]{{0,6}}"
+        rf"{re.escape(version)}"
+        r"(?![\w-]|\.\d|\s*(?:-|–|to\b))",  # noqa: RUF001
+        re.IGNORECASE,
+    )
+    texts = e.facts.documents.items()
+    return next(
+        (path for path, text in texts if "ocker" not in path and pattern.search(text)), None
+    )
+
+
 def _wrong_runtime(e: Evidence, why: str, version: str, subject: str = "") -> Cause | None:
     """The project fails with this version and needs another one."""
 
@@ -213,6 +236,15 @@ def _wrong_runtime(e: Evidence, why: str, version: str, subject: str = "") -> Ca
         else f"Say in the README that it needs {title} {version}."
     )
     repairs = () if e.local else (Repair("version", (language, version)),)
+    said = _told_version(e, title, version)
+    if said:
+        return Cause(
+            "runtime-version",
+            f"{why.removesuffix('.')}, as {said} says.",
+            "known",
+            subject=subject or f"{title} {version}",
+            repairs=repairs,
+        )
     return Cause(
         "runtime-version",
         why,
@@ -283,7 +315,7 @@ def _runtime(e: Evidence) -> Cause | None:
     rules: dict[str, Callable[[Evidence], Cause | None]] = {
         "python": _python_runtime,
         "node": _node_runtime,
-        "java": _java_runtime,
+        "java": lambda e: _java_beside(e) or _java_runtime(e),
         "ruby": _ruby_runtime,
         "php": _php_runtime,
         "dotnet": _dotnet_runtime,
@@ -475,6 +507,24 @@ def _rust_runtime(e: Evidence) -> Cause | None:
     return _wrong_runtime(e, why, wanted, who)
 
 
+def _java_beside(e: Evidence) -> Cause | None:
+    """A Java version that the build itself asks for, next to the one that runs Gradle."""
+
+    match = re.search(
+        r"(?:Cannot find a Java installation|No matching toolchains)[^\n]*languageVersion=(\d+)",
+        e.output,
+    )
+    if match is None:
+        return None
+    return Cause(
+        "runtime-version",
+        f"A part of the build needs Java {match[1]}, and the build itself says so.",
+        "known",
+        subject=f"Java {match[1]} for a part",
+        repairs=() if e.local else (Repair("packages", (f"openjdk-{match[1]}-jdk-headless",)),),
+    )
+
+
 def _java_runtime(e: Evidence) -> Cause | None:
     current = e.part.runtime.removeprefix("Java ")
     if e.partly:
@@ -483,8 +533,7 @@ def _java_runtime(e: Evidence) -> Cause | None:
     wanted = None
     if match := re.search(
         r"requires at least JVM runtime version (\d+)|Gradle requires JVM (\d+) or later|"
-        r"Run this build using a Java (\d+) or newer JVM|"
-        r"(?:Cannot find a Java installation|No matching toolchains)[^\n]*languageVersion=(\d+)",
+        r"Run this build using a Java (\d+) or newer JVM",
         e.output,
     ):
         wanted = int(next(value for value in match.groups() if value))
@@ -1293,7 +1342,11 @@ def _system_cause(e: Evidence, miss: Miss, what: str, package: str) -> Cause:
     where = e.where(miss)
     needs = f"{where} needs {what}" if where else f"It needs {what}"
     plain = re.sub(r"^lib|-dev$|\d+$", "", package)
-    documented = e.facts.documented(package, miss.name, plain if len(plain) > 3 else "")
+    names = (plain, f"lib{plain}") if len(plain) > 3 else ()
+    documented = e.facts.documented(package, miss.name, *names)
+    if not documented and len(first := plain.split("-")[0]) > 3:
+        # "wayland" in a list of dependencies stands for wayland-client too.
+        documented = e.facts.listed_as_need(first)
     if documented:
         return Cause(
             "system-package",

@@ -44,6 +44,7 @@ The second row matters: a project that needs an API key and says so in its READM
 | `no-such-version` | requirements.txt:3 asks for numpy==1.16, which cannot be installed with Python 3.12. | Ask for a version that exists. |
 | `private-package` | It downloads git@github.com:shop/tools through SSH, which only works with your key. | Use the public address. |
 | `dependency-changed` | NumPy 1.24 removed names such as np.float. | Add `numpy<1.24` to requirements.txt. |
+| `compiler-messages` | 7 of 136 tests expect other words from the Rust compiler than Rust stable uses. | `TRYBUILD=overwrite cargo test`, or one fixed version of Rust |
 | `wrong-name` | requirements.txt:2 asks for cv2, but the package is called opencv-python. | Write opencv-python instead of cv2. |
 | `windows-only` | requirements.txt:2 asks for pywin32, which only exists for Windows. | `pywin32==306 ; sys_platform == "win32"` |
 | `python-two` | app.py:4 is written for Python 2, which has been retired since 2020. | Convert the code, or say so in the README. |
