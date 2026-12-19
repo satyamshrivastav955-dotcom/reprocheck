@@ -93,6 +93,24 @@ jobs:
           test "${{ steps.bad.outputs.verdict }}" = broken
           test "${{ steps.bad.outcome }}" = failure
 
+  # The recording for the README.  It fails when a newcomer would see something else.
+  demo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.12.17"
+      - run: uv tool install --python 3.12 .
+      - run: python3 packaging/demo/record.py demo
+      - run: python3 packaging/demo/picture.py demo/demo.cast demo/demo.svg --text
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: demo
+          path: demo
+
   old-engine:
     runs-on: ubuntu-latest
     timeout-minutes: 30

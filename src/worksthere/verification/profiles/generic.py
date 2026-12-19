@@ -113,7 +113,7 @@ def _load_config(root: Path) -> dict[str, Any]:
     if document is None:
         raise ProfileError(
             f"generic requires a {GENERIC_CONFIG} declaring [[generic.commands]]; "
-            "see docs/profiles.md for the format"
+            "see docs/compare/profiles.md for the format"
         )
     section = document.get("generic")
     if not isinstance(section, dict):

@@ -110,5 +110,5 @@ specific error. Common causes are an edited or truncated receipt, an unsupported
 schema, a changed integrity field, or a repository checkout that no longer
 matches the recorded source fingerprint.
 
-Current real Docker receipt: [recorded evidence](assets/product-drift-receipt.json).
-Its bounded explanation is in [actual command output](assets/product-drift-output.txt).
+Current real Docker receipt: [recorded evidence](drift-receipt.json).
+Its bounded explanation is in [actual command output](drift-output.txt).
