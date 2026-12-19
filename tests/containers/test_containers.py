@@ -224,7 +224,7 @@ def test_the_packages_we_suggest_exist() -> None:
     tables = (system._HEADERS, system._LIBRARIES, system._PROGRAMS, system._PKG_CONFIG)
     names = {name for table in tables for name in table.values()}
     images = (BASE_IMAGE, "buildpack-deps:bookworm")
-    known: dict[str, set[str]] = {}
+    known: set[str] = set()
     for image in images:
         done = subprocess.run(
             [
@@ -237,9 +237,10 @@ def test_the_packages_we_suggest_exist() -> None:
             timeout=300,
             check=True,
         )
-        known[image] = set(done.stdout.split())
-    absent = {image: sorted(names - have) for image, have in known.items()}
-    assert not names - set.union(*known.values()), absent
+        # Since 2024, many libraries have "t64" at the end of their name.
+        known |= {name.removesuffix("t64") for name in done.stdout.split()}
+    absent = sorted(names - known)
+    assert not absent
 
 
 def test_every_group_is_run_by_the_workflow() -> None:
