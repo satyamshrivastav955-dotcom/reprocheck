@@ -1227,7 +1227,9 @@ JAVA = [
         {
             "settings.gradle": "rootProject.name = 'calc'\n",
             "build.gradle": GRADLE
-            + "\njava {\n    toolchain { languageVersion = JavaLanguageVersion.of(11) }\n}\n",
+            + "\njava {\n    toolchain { languageVersion = JavaLanguageVersion.of(17) }\n}\n"
+            + "\ncompileJava {\n    javaCompiler = javaToolchains.compilerFor {\n"
+            + "        languageVersion = JavaLanguageVersion.of(11)\n    }\n}\n",
             **JAVA_FILES,
         },
         passed=1,

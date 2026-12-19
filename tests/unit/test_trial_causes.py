@@ -10,6 +10,7 @@ import pytest
 
 from worksthere.trial.causes import essence, failed_tests, respelled
 from worksthere.trial.facts import Facts
+from worksthere.trial.system import linker_package, pkg_config_package
 from worksthere.trial.tree import FolderTree
 
 from .trial_projects import explain, make_repo
@@ -1380,6 +1381,12 @@ def test_a_program_is_installed_as_the_readme_says() -> None:
     assert cause.repairs[0].kind == "admin"
     assert cause.repairs[0].values[-1] == "gem install --no-document compass"
     assert here.repairs == ()
+
+
+def test_libraries_have_the_name_of_their_package() -> None:
+    assert pkg_config_package("wayland-client") == "libwayland-dev"
+    assert pkg_config_package("libcurl") == linker_package("curl") == "libcurl4-openssl-dev"
+    assert pkg_config_package("libpng") == "libpng-dev"
 
 
 def test_a_library_that_was_installed_can_be_too_old() -> None:

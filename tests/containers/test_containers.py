@@ -18,6 +18,9 @@ from typing import Any
 
 import pytest
 
+from worksthere.trial import system
+from worksthere.trial.languages.base import BASE_IMAGE
+
 from ..unit.trial_projects import git, write
 from .samples import GROUPS, SAMPLES, Sample
 
@@ -214,6 +217,29 @@ def test_nothing_is_left_behind(tmp_path: Path) -> None:
     own = {path for path in before if path.parts[0] != ".git"}
     assert {path: after[path] for path in own} == {path: before[path] for path in own}
     assert set(before) == set(after)
+
+
+@targets
+def test_the_packages_we_suggest_exist() -> None:
+    tables = (system._HEADERS, system._LIBRARIES, system._PROGRAMS, system._PKG_CONFIG)
+    names = {name for table in tables for name in table.values()}
+    images = (BASE_IMAGE, "buildpack-deps:bookworm")
+    known: dict[str, set[str]] = {}
+    for image in images:
+        done = subprocess.run(
+            [
+                os.environ.get("WORKSTHERE_ENGINE") or "docker",
+                *("run", "--rm", f"docker.io/library/{image}", "sh", "-c"),
+                "apt-get update -qq && apt-cache pkgnames",
+            ],
+            capture_output=True,
+            encoding="utf-8",
+            timeout=300,
+            check=True,
+        )
+        known[image] = set(done.stdout.split())
+    absent = {image: sorted(names - have) for image, have in known.items()}
+    assert not names - set.union(*known.values()), absent
 
 
 def test_every_group_is_run_by_the_workflow() -> None:
