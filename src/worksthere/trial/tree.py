@@ -441,7 +441,11 @@ _OWN_READERS = re.compile(
 
 
 def _version_texts(tree: Tree) -> Iterator[str]:
-    projects = [path for path in tree.entries if path.endswith((".csproj", ".fsproj", ".targets"))]
+    ends = (".props", ".csproj", ".fsproj", ".targets")
+    projects = sorted(
+        (p for p in tree.entries if p.endswith(ends)),
+        key=lambda p: ends.index("." + p.rsplit(".", 1)[1]),
+    )
     return (tree.text(name) or "" for name in [*_VERSION_FILES, *projects[:50]])
 
 

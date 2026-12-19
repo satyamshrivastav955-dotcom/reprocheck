@@ -41,4 +41,5 @@ def test_some_version_tools_need_the_old_files_too() -> None:
     build = '<PackageReference Include="GitVersion.MsBuild" Version="5.12.0" />'
 
     assert reads_old_files(MemoryTree({"app.csproj": build}))
+    assert reads_old_files(MemoryTree({"src/Directory.Build.props": build}))
     assert not reads_old_files(MemoryTree({"pyproject.toml": 'requires = ["setuptools-scm"]'}))

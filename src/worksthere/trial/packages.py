@@ -1324,8 +1324,28 @@ def _told_program(e: Evidence) -> Cause | None:
                 "known",
                 where=e.where(miss),
                 subject=miss.name,
+                repairs=() if e.local else _told_install(e, miss.name),
             )
     return None
+
+
+def _told_install(e: Evidence, name: str) -> tuple[Repair, ...]:
+    """The command of a document that installs a program for the whole computer."""
+
+    found = re.search(
+        rf"\b(?P<tool>gem install|npm (?:install|i) (?:-g|--global))(?: [\w@./-]+)*? "
+        rf"{re.escape(name)}(?![\w-])",
+        "\n".join(e.facts.documents.values()),
+    )
+    if found is None:
+        return ()
+    if found["tool"].startswith("npm"):
+        return (Repair("admin", (f"npm install --global {name}",)),)
+    needed = (
+        "command -v gem > /dev/null || "
+        "{ apt-get update -qq && apt-get install -y -qq ruby-dev build-essential; }"
+    )
+    return (Repair("admin", (needed, f"gem install --no-document {name}")),)
 
 
 def program_cause(e: Evidence, name: str, user: str) -> Cause | None:
@@ -1415,6 +1435,14 @@ def _no_version(e: Evidence) -> Cause | None:
                 "private-package",
                 f"{asks}, but there is no package with this name on PyPI.",
                 fix=("Correct the name, or remove the line.",),
+                where=spot,
+                subject=name,
+            )
+        if name == "apex":
+            return Cause(
+                "private-package",
+                f"{asks}, which is NVIDIA's apex. The apex on PyPI is another program.",
+                fix=("Say in the README: install it from https://github.com/NVIDIA/apex",),
                 where=spot,
                 subject=name,
             )

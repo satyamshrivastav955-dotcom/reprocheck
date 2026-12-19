@@ -196,6 +196,15 @@ CASES = {
         step="build",
         fault="known",
     ),
+    "apex of nvidia": Case(
+        {"requirements.txt": "torch\napex==0.1\n", "main.py": ""},
+        "ERROR: Could not find a version that satisfies the requirement apex==0.1 "
+        "(from versions: 0.9.8.dev0, 0.9.10.dev0)\n",
+        "private-package",
+        "requirements.txt:2 asks for apex==0.1, which is NVIDIA's apex. The apex on PyPI is "
+        "another program.",
+        step="install",
+    ),
     "java class left out": Case(
         {"pom.xml": "<project/>", "src/main/java/com/example/Calc.java": ""},
         "[ERROR] COMPILATION ERROR : \n[INFO] ----\n"
@@ -1354,6 +1363,23 @@ def test_how_a_script_is_marked_depends_on_the_system(
     cause = explain({**PY, "run.sh": "#!/bin/sh\n"}, output, command="./run.sh")
 
     assert cause is not None and cause.fix == (fix,)
+
+
+def test_a_program_is_installed_as_the_readme_says() -> None:
+    files = {
+        "package.json": '{"scripts": {"test": "grunt"}}',
+        "README.md": "Run `gem update --system && gem install compass` to install Compass.\n",
+    }
+    output = "/bin/sh: 1: compass: not found\n"
+
+    cause = explain(files, output, step="test")
+    here = explain(files, output, step="test", local=True)
+
+    assert cause is not None and here is not None
+    assert (cause.id, cause.fault) == ("system-package", "known")
+    assert cause.repairs[0].kind == "admin"
+    assert cause.repairs[0].values[-1] == "gem install --no-document compass"
+    assert here.repairs == ()
 
 
 def test_a_library_that_was_installed_can_be_too_old() -> None:
