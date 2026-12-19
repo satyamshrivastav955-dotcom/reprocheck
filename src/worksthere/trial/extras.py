@@ -241,7 +241,11 @@ def _delete(engine: Engine) -> Iterator[str]:
     names = leftovers(engine)
     if names:
         run_program([engine.program, "rm", "--force", "--volumes", *names], limit=120)
-        yield f"{len(names)} containers that were left behind"
+        yield (
+            "1 container that was left behind"
+            if len(names) == 1
+            else f"{len(names)} containers that were left behind"
+        )
     volume = [engine.program, "volume", "rm", CACHE_VOLUME]
     if run_program(volume, limit=120).ok:
         yield f"the downloads kept in {engine.title}"

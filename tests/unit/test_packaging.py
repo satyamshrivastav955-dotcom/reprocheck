@@ -6,6 +6,7 @@ import hashlib
 import importlib.util
 import json
 import re
+import sys
 from pathlib import Path
 from types import ModuleType
 
@@ -53,3 +54,31 @@ def test_the_programs_are_the_ones_that_the_workflow_builds(manifests: ModuleTyp
     text = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
     built = set(re.findall(r"name: (worksthere-[\w-]+) }", text))
     assert built == {name.removesuffix(".exe") for name in manifests.PROGRAMS.values()}
+
+
+def test_the_picture_shows_the_end_of_the_recording(tmp_path: Path) -> None:
+    spec = importlib.util.spec_from_file_location("picture", ROOT / "packaging/demo/picture.py")
+    assert spec is not None and spec.loader is not None
+    picture = importlib.util.module_from_spec(spec)
+    sys.modules["picture"] = picture
+    spec.loader.exec_module(picture)
+    events = [
+        (0.1, "\x1b[1;32m$\x1b[0m "),
+        (0.5, "worksthere\r\n"),
+        (0.6, "  \x1b[36m*\x1b[0m test\n    quiet"),
+        (30.0, "\r\x1b[2K\x1b[1A\x1b[2K\r"),
+        (30.1, "  test 1 < 2\r\n"),
+    ]
+    lines = [json.dumps({"width": 40, "height": 5}), *(json.dumps([t, "o", x]) for t, x in events)]
+    (tmp_path / "a.cast").write_text("\n".join(lines), encoding="utf-8")
+
+    _, _, shown = picture.frames(tmp_path / "a.cast")
+    drawing = picture.picture(tmp_path / "a.cast")
+
+    assert ["".join(x for x, _ in row).rstrip() for row in shown[-1][1]][:2] == [
+        "$ worksthere",
+        "  test 1 < 2",
+    ]
+    # Nobody has to wait for half a minute.
+    assert shown[-1][0] < 5
+    assert "test 1 &lt; 2" in drawing

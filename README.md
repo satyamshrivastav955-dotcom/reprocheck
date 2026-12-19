@@ -63,7 +63,7 @@ It knows about 50 reasons why a project fails elsewhere. Some of them:
 | app.py:2 needs the variable API_KEY, and nothing tells people to set it. | Add `API_KEY=` to .env.example. |
 | It needs PostgreSQL on port 5432, and nothing tells people to start it. | Mention it, or add a compose.yml. |
 | analysis.ipynb cell [3] uses df, which is only made later, in cell [7]. | Move the cell up. |
-| mcp 2 renamed mcp.server.fastmcp. With the packages of 3 June it works. | Add `mcp<2` to requirements.txt. |
+| mcp 2 renamed mcp.server.fastmcp. | Add `mcp<2` to requirements.txt. |
 
 `worksthere fix` makes these changes for you, after showing them. [All reasons](docs/causes.md)
 
