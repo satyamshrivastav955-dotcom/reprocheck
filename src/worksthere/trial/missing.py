@@ -254,7 +254,29 @@ def misses(output: str, project: str) -> list[Miss]:
             key = (kind, name)
             if key not in found or (user and not found[key].user):
                 found[key] = Miss(kind, name, match.start(), user, line)
+    for name, pattern in _SAYINGS:
+        if said := pattern.search(output):
+            found.setdefault(("program", name), Miss("program", name, said.start()))
     return sorted(found.values(), key=lambda miss: miss.position)
+
+
+# Libraries that say in their own words which program they could not start.
+_SAYINGS: Final[tuple[tuple[str, re.Pattern[str]], ...]] = tuple(
+    (name, re.compile(pattern))
+    for name, pattern in (
+        ("dot", r"failed to execute (?:\w*Path\(|\[)?['\"]dot['\"]|\"dot\" not found in path"),
+        (
+            "java",
+            r"No JVM shared library file|Java gateway process exited before|"
+            r"JAVA_HOME is not set and no 'java' command",
+        ),
+        ("latex", r"because latex could not be found"),
+        ("pandoc", r"Pandoc wasn't found|No pandoc was found"),
+        ("pdftoppm", r"Is poppler installed and in PATH"),
+        ("tesseract", r"tesseract is not installed or it's not in your PATH"),
+        ("wkhtmltopdf", r"No wkhtmltopdf executable found"),
+    )
+)
 
 
 def place(output: str, position: int, tree: Tree, project: str) -> tuple[str, int] | None:
