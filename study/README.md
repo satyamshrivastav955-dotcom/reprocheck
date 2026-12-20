@@ -29,11 +29,14 @@ at random. The seed is written in the command, and nobody picks a project by han
   written. They cannot be chosen.
 - Every project is pinned to one commit.
 
-There are two lists. A list is never changed after it was drawn.
+A list is never changed after it was drawn. A second list for practice was drawn on 25 December
+2026, before the held-out projects ran, because three rounds on the first one had made its results
+too good to be a fair guess.
 
 | List | Projects | Command | Purpose |
 | --- | ---: | --- | --- |
 | [development.tsv](development.tsv) | 60 | `choose.py development --seed 1 --size 30` | Finding mistakes and fixing them. These results do not count. |
+| [practice.tsv](practice.tsv) | 60 | `choose.py practice --seed 3 --size 30` | The same, with projects that the tool had never met. |
 | [held-out.tsv](held-out.tsv) | 100 | `choose.py held-out --seed 2 --size 50` | The result that counts. |
 
 ## How it runs
