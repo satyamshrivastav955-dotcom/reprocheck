@@ -10,7 +10,7 @@ healthy ones and broken ones.
 | Go | modules, workspaces | `go.mod` | 1.27 |
 | Rust | Cargo, workspaces | `rust-toolchain`, `rust-toolchain.toml` | stable |
 | Java, Kotlin, Scala | Maven, Gradle, sbt, plain `.java` files | `.java-version`, `pom.xml`, the Gradle wrapper and build | 21 |
-| C, C++ | CMake, Meson, Autotools, Make | — | Ubuntu 24.04 |
+| C, C++ | CMake, Meson, Autotools, Make, or no build file at all | — | Ubuntu 24.04 |
 | C#, F# | `dotnet` | `global.json`, the target framework | 10 |
 | PHP | Composer, plain files | `composer.json` | 8.4 |
 | Ruby | Bundler, Rake | `.ruby-version`, `Gemfile` | 3.4 |
@@ -63,6 +63,6 @@ your own computer.
 | iOS apps, macOS programs | They need a Mac |
 | Android and Flutter apps | Their SDK needs a license that only you can accept, and several gigabytes |
 | Projects that need a graphics card, a camera or a microphone | A container has none |
-| Programs for Windows only | The container runs Linux. The check says so, and does not call them broken. |
+| Programs for Windows only | The container runs Linux. The check says so, and does not call them broken. Console programs of Visual Studio are the exception: they are built with g++. |
 
 All these end with COULDN'T TELL, not with BROKEN.
