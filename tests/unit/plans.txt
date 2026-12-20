@@ -1316,7 +1316,7 @@ int size(void) { return 0; }
 int size(void);
 --- plan
 C in buildpack-deps:noble
-build: gcc -o /tmp/program1 'week 1/hello world.c' -lm -pthread && gcc -o /tmp/program2 'week 2/main.c' 'week 2/list.c' -lm -pthread
+build: gcc -I 'week 2' -o /tmp/program1 'week 1/hello world.c' -lm -pthread && gcc -I 'week 2' -o /tmp/program2 'week 2/main.c' 'week 2/list.c' -lm -pthread
 
 === c one program in folders
 --- src/main.c
@@ -1978,6 +1978,60 @@ C++ · Visual Studio in buildpack-deps:noble
 build: g++ -o /tmp/program1 'Lab 1/main.cpp' 'Lab 1/src/list.cpp' -lm -pthread
 note: It was built with g++ and not with Visual Studio.
 
+=== a Visual Studio project with a file of the author's computer
+--- Homework.sln
+x
+--- Homework.vcxproj
+<Project><ConfigurationType>Application</ConfigurationType>
+<ItemGroup><ClCompile Include="Q1%28main%29.cpp" /><ClCompile Include="..\..\Downloads\test.cpp" /></ItemGroup></Project>
+--- Q1(main).cpp
+int main() {}
+--- plan
+C++ · Visual Studio in buildpack-deps:noble
+refused: Homework.vcxproj needs a file from outside the project: ../../Downloads/test.cpp.
+
+=== a C library with a generator for Ninja
+--- configure.py
+import ninja
+--- src/b.c
+int b(void) { return 0; }
+--- src/a.c
+int a(void) { return 0; }
+--- build/msvs/a.vcxproj
+<Project />
+--- plan
+C · Ninja in buildpack-deps:noble
+apt: ninja-build
+build: python3 configure.py
+build: ninja
+
+=== C files with SCons
+--- SConstruct
+Program("main.c")
+--- main.c
+int main(void) { return 0; }
+--- plan
+C · SCons in buildpack-deps:noble
+apt: scons
+build: scons -j"$(nproc)"
+
+=== C files with a script that builds them
+--- build.sh
+gcc -DNAME=1 -o main main.c
+--- main.c
+int main(void) { return NAME; }
+--- plan
+C · its own script in buildpack-deps:noble
+build: bash build.sh
+
+=== C files with a build tool this tool does not know
+--- xmake.lua
+target("a")
+--- src/main.c
+int main(void) { return NAME; }
+--- plan
+nothing recognised
+
 === a window of Visual Studio
 --- App.sln
 x
@@ -2019,7 +2073,7 @@ ReactDOM.render(
   document.getElementById('root')
 );
 --- main.js
-function App() { return <h1>Hi</h1>; }
+const greeting = "Hi";
 --- plan
 nothing recognised
 

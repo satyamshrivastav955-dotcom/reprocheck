@@ -1618,6 +1618,12 @@ def compile_error(e: Evidence) -> Cause | None:
         if not own:
             continue
         path, line, text = own[0]
+        header = re.match(r"([^\s:]+\.h\w*): No such file", text)
+        guessed = re.match(r"g(?:cc|\+\+)\s", e.step.command)
+        names = {posixpath.basename(name) for name in e.facts.tree.entries} if header else set()
+        if header and guessed and posixpath.basename(header[1]) in names:
+            # The project has this header.  Only its own build knows in which folder.
+            return None
         more = len({(item[0], item[1]) for item in own}) - 1
         details = (f"and {more} more error{'s' if more != 1 else ''}",) if more else ()
         return Cause(

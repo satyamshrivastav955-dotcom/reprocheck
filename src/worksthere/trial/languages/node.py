@@ -308,9 +308,9 @@ def _plain(folder: Folder, part: Part) -> None:
         return
     if not scripts:
         scripts = [path for path in folder.match("*.js", "*.mjs") if not _FOREIGN.search(path)]
-    # Node cannot read the tags of React.
-    kept = [path for path in scripts if not _JSX.search(folder.text(path) or "")][:20]
-    if kept:
+    kept = scripts[:20]
+    # Node cannot read the tags of React, and the other files alone prove nothing.
+    if kept and not any(_JSX.search(folder.text(path) or "") for path in scripts):
         part.steps.append(
             Step(
                 "check",
