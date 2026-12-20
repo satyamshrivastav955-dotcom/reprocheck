@@ -241,7 +241,7 @@ def misses(output: str, project: str) -> list[Miss]:
                 break
             groups = match.groupdict()
             name = groups["name"] or groups.get("other") or groups.get("third")
-            if not name:
+            if not name or kind == "file" and "://" in name:
                 continue
             asked = groups.get("user") or groups.get("stack") or ""
             user = relative(asked, project) if asked else ""

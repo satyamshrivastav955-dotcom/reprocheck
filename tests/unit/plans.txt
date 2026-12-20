@@ -1302,7 +1302,33 @@ int main(void){return 0;}
 int main(void){return 0;}
 --- plan
 C in buildpack-deps:noble
-build: gcc -o /tmp/a.c.out a.c -lm -pthread && gcc -o /tmp/b.c.out b.c -lm -pthread
+build: gcc -o /tmp/program1 a.c -lm -pthread && gcc -o /tmp/program2 b.c -lm -pthread
+
+=== c exercises in folders
+--- week 1/hello world.c
+int main(void){return 0;}
+--- week 2/main.c
+#include "list.h"
+int main(void){return 0;}
+--- week 2/list.c
+int size(void) { return 0; }
+--- week 2/list.h
+int size(void);
+--- plan
+C in buildpack-deps:noble
+build: gcc -o /tmp/program1 'week 1/hello world.c' -lm -pthread && gcc -o /tmp/program2 'week 2/main.c' 'week 2/list.c' -lm -pthread
+
+=== c one program in folders
+--- src/main.c
+#include "calc.h"
+int main(void) { return 0; }
+--- lib/calc.c
+int add(int a, int b) { return a + b; }
+--- include/calc.h
+int add(int, int);
+--- plan
+C in buildpack-deps:noble
+build: gcc -I include -o /tmp/program src/main.c lib/calc.c -lm -pthread
 
 === cpp one
 --- main.cpp
@@ -1933,8 +1959,69 @@ x
 --- tool/main.cpp
 int main() {}
 --- plan
-Visual Studio
+C++ · Visual Studio in buildpack-deps:noble
 refused: It is a C++ project for Visual Studio, and the clean room runs Linux.
+
+=== console programs of Visual Studio
+--- Homework.sln
+x
+--- Lab 1/Lab 1.vcxproj
+<Project><ConfigurationType>Application</ConfigurationType><SubSystem>Console</SubSystem>
+<ItemGroup><ClCompile Include="main.cpp" /><ClCompile Include="src\list.cpp" /></ItemGroup></Project>
+--- Lab 1/main.cpp
+#include <iostream>
+int main() {}
+--- Lab 1/src/list.cpp
+int size() { return 0; }
+--- plan
+C++ · Visual Studio in buildpack-deps:noble
+build: g++ -o /tmp/program1 'Lab 1/main.cpp' 'Lab 1/src/list.cpp' -lm -pthread
+note: It was built with g++ and not with Visual Studio.
+
+=== a window of Visual Studio
+--- App.sln
+x
+--- App/App.vcxproj
+<Project><ConfigurationType>Application</ConfigurationType><ClCompile Include="main.cpp" /></Project>
+--- App/main.cpp
+#include <Windows.h>
+int main() {}
+--- plan
+C++ · Visual Studio in buildpack-deps:noble
+refused: It is a C++ project for Visual Studio, and the clean room runs Linux.
+
+=== a workflow that remembers something in a variable
+--- go.mod
+module example.com/a
+go 1.23
+--- a_test.go
+package a
+--- .github/workflows/ci.yml
+on: push
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          packages=$(go list ./... | grep -v '/e2e$')
+          go test -race $packages
+--- plan
+Go 1.23 · modules in golang:1.23-bookworm
+test: packages=$(go list ./... | grep -v '/e2e$'); go test -race $packages
+else: go build ./... ; go test ./...
+
+=== snippets of react
+--- index.js
+ReactDOM.render(
+  <React.StrictMode>
+    <App />
+  </React.StrictMode>,
+  document.getElementById('root')
+);
+--- main.js
+function App() { return <h1>Hi</h1>; }
+--- plan
+nothing recognised
 
 === extension of a program with web pages of its own
 --- manifest.json

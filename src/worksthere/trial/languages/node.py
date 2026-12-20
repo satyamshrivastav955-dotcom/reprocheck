@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import shlex
 from typing import Any, Final
 
 from ... import versions
@@ -302,21 +303,27 @@ def _plain(folder: Folder, part: Part) -> None:
     entry = folder.first("index.js", "main.js", "app.js", "server.js") or (
         scripts[0] if len(scripts) == 1 else None
     )
-    if entry and not _for_browsers(folder, entry):
+    if entry and not _for_browsers(folder, entry) and not _JSX.search(folder.text(entry) or ""):
         part.steps.append(start(f"node {entry}", entry))
         return
     if not scripts:
         scripts = [path for path in folder.match("*.js", "*.mjs") if not _FOREIGN.search(path)]
-    if scripts:
-        kept = [path for path in scripts if re.fullmatch(r"[\w./@-]+", path)][:20]
+    # Node cannot read the tags of React.
+    kept = [path for path in scripts if not _JSX.search(folder.text(path) or "")][:20]
+    if kept:
         part.steps.append(
             Step(
                 "check",
-                " && ".join(f"node --check {path}" for path in kept or scripts[:1]),
-                scripts[0],
-                shown=f"node --check, {plural(len(kept) or 1, 'file')}",
+                " && ".join(f"node --check {shlex.quote(path)}" for path in kept),
+                kept[0],
+                shown=f"node --check, {plural(len(kept), 'file')}",
             )
         )
+
+
+_JSX: Final = re.compile(
+    r"(?:^|[(,?:=>&]|\breturn)\s*<(?:[A-Za-z][\w.]*(?:\s+[\w-]+=|\s*/?>)|>)", re.M
+)
 
 
 _FOREIGN: Final = re.compile(r"(?:^|/)(?:node_modules|vendor|third_party|dist|build)/|\.min\.js$")

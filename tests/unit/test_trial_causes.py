@@ -197,6 +197,76 @@ CASES = {
         step="build",
         fault="known",
     ),
+    "needed for a part only": Case(
+        {
+            "requirements.txt": "numpy\n",
+            "requirements_demo.txt": "gradio==5.1\n"
+            "git+https://github.com/x/LightGlue.git#egg=lightglue\n",
+            "demo.py": "import lightglue\n",
+        },
+        "ModuleNotFoundError: No module named 'lightglue'\n",
+        "not-installed",
+        "demo.py:1 needs lightglue, which only requirements_demo.txt installs.",
+        step="imports",
+        fault="known",
+    ),
+    "mlx on linux": Case(
+        {"requirements.txt": "mlx\n", "tests/test_a.py": "import mlx.core as mx\n"},
+        "E   ImportError: libmlx.so: cannot open shared object file: No such file or directory\n",
+        "apple",
+        "It uses MLX, which is made for Macs. On Linux, MLX needs the package mlx-cpu too.",
+        fault="room",
+    ),
+    "warning about security stops the build": Case(
+        {"a.csproj": "<Project />"},
+        "$PROJECT/a.csproj : error NU1903: Warning As Error: Package 'YamlDotNet' 16.3.0 has a "
+        "known high severity vulnerability, https://github.com/advisories/GHSA-1\n",
+        "dependency-changed",
+        "NuGet now warns about a security problem in YamlDotNet 16.3.0, and the project treats "
+        "warnings as errors.",
+        "Update YamlDotNet, or let the project build with the warning NU1903.",
+        step="install",
+    ),
+    "type error of next": Case(
+        {"package.json": '{"scripts": {"build": "next build"}}', "src/app/page.tsx": ""},
+        "Failed to compile.\n\n./src/app/page.tsx:27:8\n"
+        "Type error: Property 'onSend' is missing in type '{}'.\n\n  25 |   <Autumn />\n",
+        "compile-error",
+        "src/app/page.tsx:27 does not compile: "
+        "Type error: Property 'onSend' is missing in type '{}'.",
+        step="build",
+    ),
+    "go program that crashes": Case(
+        {"go.mod": "module a\n", "a_test.go": "package a\n"},
+        "=== RUN   TestIncludes\n    a_test.go:8: include(class://non.existent.Class): Failed to "
+        "open stream: No such file or directory\nruntime: goroutine stack exceeds "
+        "1000000000-byte limit\nfatal error: stack overflow\n\ngoroutine 18 [running]:\n",
+        "crash",
+        "A test ends the whole program: stack overflow.",
+        details=("The last test that started is TestIncludes.",),
+    ),
+    "folder beside the project": Case(
+        {"Makefile": "# numbers\nDIR_NUM := ../HPGnumlib\n", "src/main.c": ""},
+        "make: *** No rule to make target 'obj/HPGmatrix.o', needed by 'frame3dd'.  Stop.\n",
+        "outside",
+        "Makefile:2 needs ../HPGnumlib, which is outside the project.",
+        "Move what is needed from ../HPGnumlib into the project.",
+        step="build",
+    ),
+    "tests without their files": Case(
+        {
+            "tests/test_a.py": "import pytest\n\ndef test_a(): pass\n",
+            "requirements.txt": "pytest\n",
+        },
+        "E       FileNotFoundError: [Errno 2] No such file or directory: "
+        "'$PROJECT/results/one.json'\n"
+        "E       FileNotFoundError: [Errno 2] No such file or directory: "
+        "'$PROJECT/results/two.json'\n"
+        "========= 3 failed, 253 passed in 15.38s =========\n",
+        "missing-file",
+        "2 of 3 failing tests need files that are not in the project.",
+        "Add the files, or skip these tests where the files are absent.",
+    ),
     "apex of nvidia": Case(
         {"requirements.txt": "torch\napex==0.1\n", "main.py": ""},
         "ERROR: Could not find a version that satisfies the requirement apex==0.1 "
