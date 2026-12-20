@@ -1186,6 +1186,19 @@ CASES |= {
         "README.md:3 asks for cv2, but the package is called opencv-python.",
         step="install",
     ),
+    "server on the author's own address": Case(
+        {
+            "api.csproj": "<Project />",
+            "Properties/launchSettings.json": '{"a": 1,\n "applicationUrl": "http://192.168.19.111:4466"}',
+        },
+        "Hosting failed to start\nSystem.Net.Sockets.SocketException (99): Cannot assign requested "
+        "address",
+        "own-address",
+        "Properties/launchSettings.json:2 listens on 192.168.19.111, an address in one person's "
+        "network.",
+        "Listen on 0.0.0.0, which every computer has.",
+        step="start",
+    ),
     "library that needs Java": Case(
         {"app.py": "from konlpy.tag import Okt\n", "requirements.txt": "konlpy\n"},
         "JVMNotFoundException: No JVM shared library file (libjvm.so) found. Try setting up the "

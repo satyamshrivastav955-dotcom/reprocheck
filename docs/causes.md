@@ -30,6 +30,7 @@ The second row matters: a project that needs an API key and says so in its READM
 | `run-first` | app.py:2 needs model.pkl, which train.py creates. | Say in the README that people start train.py first. |
 | `letter-case` | src/App.js uses ./components/Button, but the file is named button.js. | Write the name exactly as the file has it. |
 | `own-path` | app.py:2 uses C:\Users\bob\data.csv, a folder on one person's computer. | Use a path that starts in the project's own folder. |
+| `own-address` | launchSettings.json:17 listens on 192.168.1.20, an address in one person's network. | Listen on 0.0.0.0. |
 | `own-computer-line` | requirements.txt:1 points to a file on the computer that wrote it. | `pip list --format=freeze > requirements.txt` |
 | `variable` | app.py:2 needs the variable API_KEY, and nothing tells people to set it. | Add `API_KEY=` to .env.example. |
 | `login` | app.py:9 needs a login at Google Cloud, and nothing tells people about it. | Say in the README which account people need. |
