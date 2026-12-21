@@ -130,13 +130,16 @@ def _score(job: Job, path: str) -> float:
         r"downstream|minimal|lowest|oldest|msrv|wasm|cross|musl|\barm|sanitiz|valgrind|size|"
         r"compat|ecosystem|leak|stress|race|graal|native|reproduc|smoke|32|endian|i386|guard|"
         r"version|bump|migrat|redistribut|baseline|\bchecks?\b|check-|unstable|update|sync|copilot|"
-        r"agent|perf|phpstan|psalm|static|schema|types?\b|installer|cuda|gpu|[al]san\b",
+        r"agent|perf|phpstan|psalm|static|schema|types?\b|installer|cuda|gpu|[al]san\b|qemu|loom|"
+        r"\balpha\b|riscv|s390|ppc|powerpc|mips|sparc|loong",
         name,
     ):
         score -= 8
     # The job that tries many versions is the main one.
     score += min(job.width - 1, 6) * 0.5
     score -= 5 * sum(1 for line in job.of("install", "build", "test") if not line.known)
+    # A compiler for another processor.
+    score -= 8 * any(re.search(r"^gcc-.*-linux|^qemu", name) for name in job.packages)
     score -= 10 * bool(job.of("docker")) + 3 * bool(job.of("browser"))
     score -= sum(1.5 for line in job.of("other") if not _is_simple(line.command))
     # A part of the tests says less than all of them.
@@ -266,6 +269,9 @@ def preference(key: str, value: Any) -> float:
         return -20.0
     if re.search(r"lowest|minimum|minimal|oldest|\bmin\b", text):
         return -10.0
+    if "version" in name and (number := re.match(r"v?(\d{1,3})(?:\.(\d{1,3}))?(?![\d-])", text)):
+        # Of a library in several versions, the newest one is what people get today.
+        return (int(number[1]) * 1000 + int(number[2] or 0)) / 1_000_000
     return 0.0
 
 

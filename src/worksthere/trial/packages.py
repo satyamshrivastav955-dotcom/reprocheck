@@ -30,6 +30,7 @@ from .pyimports import (
 )
 from .readme import installs_in
 from .system import (
+    cmake_package,
     header_package,
     library_package,
     linker_package,
@@ -558,8 +559,13 @@ def _java_runtime(e: Evidence) -> Cause | None:
     ):
         wanted = int(match[1]) - 44
         why = f"A dependency needs Java {wanted}, not Java {current}."
-    elif re.search(r"JCTree\$JCImport|lombok\.javac\S* .*IllegalAccessError", e.output):
-        wanted = 17
+    elif match := re.search(
+        r"(?P<newer>JCTree\$JCImport)|IllegalAccessError[^\n]*lombok\.javac|"
+        r"lombok\.javac[^\n]*IllegalAccessError",
+        e.output,
+    ):
+        # Java 16 closed the door that old releases of Lombok used.
+        wanted = 17 if match["newer"] else 11
         why = f"The project's Lombok is too old for Java {current}."
     if wanted is None:
         return None
@@ -693,7 +699,7 @@ def _forgotten_list(e: Evidence) -> Cause | None:
 def _told(e: Evidence, package: str, module: str = "") -> tuple[str, str] | None:
     """The package as a document tells people to install it, and the document."""
 
-    for file, text in e.facts.documents.items():
+    for file, text in e.facts.recipes.items():
         for one in installs_in(text, file):
             for name in one.packages:
                 fits = module and provides(name, module)
@@ -706,7 +712,8 @@ def _undeclared(e: Evidence) -> Cause | None:
     waiting: list[Cause] = []
     others: list[Cause] = []
     # One cause may name several packages.
-    known = {name for kind, names in e.known if kind == "undeclared" for name in names.split(", ")}
+    kinds = {"undeclared", "not-installed"}
+    known = {name for kind, names in e.known if kind in kinds for name in names.split(", ")}
     for miss in e.misses:
         absent = e.facts.absent(e.candidates(miss))
         if absent is not None and absent.reason in {"left out", "case", "submodule"}:
@@ -720,9 +727,62 @@ def _undeclared(e: Evidence) -> Cause | None:
             others.append(cause)
         elif cause.subject not in known:
             waiting.append(cause)
+    if waiting and e.part.language == "python" and (cause := _other_list(e, waiting[0])):
+        return cause
     if len(waiting) > 1 and e.step.name == "imports":
-        return _several(e, waiting)
+        return _excused(e, _several(e, waiting))
+    if waiting and e.part.language == "python":
+        return _excused(e, waiting[0])
     return next(iter([*waiting, *others]), None)
+
+
+def _other_list(e: Evidence, cause: Cause) -> Cause | None:
+    """Another list of packages in the project, which may bring along what is missing."""
+
+    user = re.sub(r":\d+$| cell \[\d+\]$", "", cause.where)
+    here = e.facts.here
+    used = " ".join([*(step.command for step in e.part.steps), *e.added, *e.unknown])
+    for name in here.match("*requirements*.txt", "requirements/*.txt"):
+        folder = posixpath.dirname(name)
+        near = folder in {"", "requirements", "docs"} or here.full(user).startswith(f"{folder}/")
+        if not near or name in used or re.search(r"constraint|gpu|cuda|freeze|lock", name):
+            continue
+        path = here.full(name)
+        return Cause(
+            "other-list",
+            f"{path} lists more packages, and {cause.where or 'the project'} needs them.",
+            "known",
+            where=cause.where,
+            subject=path,
+            repairs=python_repair(e, f"-r {shlex.quote(name)}"),
+        )
+    return None
+
+
+# Google Colab has these before anybody installs something.
+_IN_COLAB: Final[frozenset[str]] = frozenset(
+    """beautifulsoup4 datasets h5py ipython ipywidgets keras lightgbm matplotlib nbformat networkx
+    nltk numpy opencv-python pandas pillow plotly requests scikit-image scikit-learn scipy seaborn
+    spacy statsmodels sympy tensorflow torch torchaudio torchvision tqdm transformers
+    xgboost""".split()
+)
+
+
+def _excused(e: Evidence, cause: Cause) -> Cause:
+    """Nobody lists the packages, but the project says where people get them."""
+
+    names = cause.subject.split(", ")
+    elsewhere = e.facts.environment_elsewhere
+    if elsewhere is not None:
+        headline = f"{elsewhere} says that the environment is that of another project. "
+        headline += f"Installed here: {listed(names)}."
+    elif e.facts.for_colab and {normalized(name) for name in names} <= _IN_COLAB:
+        headline = f"Its notebooks run in Google Colab, which already has {listed(names)}."
+    else:
+        return cause
+    return replace(
+        cause, id="not-installed", headline=headline, fault="known", details=(), fix=(), edits=()
+    )
 
 
 def _several(e: Evidence, causes: list[Cause]) -> Cause:
@@ -1075,7 +1135,9 @@ def _undeclared_node(e: Evidence, miss: Miss) -> Cause | None:
         for path in tree.entries
         if path.endswith("package.json") and path.count("/") <= 3
     }
-    if package in declared or package in own or not where:
+    if package in declared:
+        return _apart(e, package, where)
+    if package in own or not where:
         return None
     dev = bool(re.search(r"(?:^|/)(?:tests?|__tests__|spec)/|\.(?:test|spec|config)\.", where))
     return Cause(
@@ -1087,6 +1149,29 @@ def _undeclared_node(e: Evidence, miss: Miss) -> Cause | None:
         subject=package,
         repairs=_node_repair(e, package),
     )
+
+
+def _apart(e: Evidence, package: str, where: str) -> Cause | None:
+    """The file belongs to a folder with a package.json of its own, which has to be installed."""
+
+    here = e.facts.here
+    if here.json("package.json").get("workspaces") or here.first("pnpm-workspace.yaml"):
+        return None
+    folder = posixpath.dirname(where.rsplit(":", 1)[0])
+    while folder and folder != e.part.folder:
+        inner = Folder(e.facts.tree, folder)
+        if package in dependencies(inner.json("package.json")):
+            manager = manager_of(inner)[0]
+            return Cause(
+                "not-installed",
+                f"{folder} has packages of its own, which have to be installed there too.",
+                "known",
+                where=where,
+                subject=folder,
+                repairs=(Repair("project", (f"cd {shlex.quote(folder)} && {manager} install",)),),
+            )
+        folder = posixpath.dirname(folder)
+    return None
 
 
 def _node_install(e: Evidence, package: str, *, dev: bool) -> str:
@@ -1276,11 +1361,52 @@ def _system(e: Evidence) -> Cause | None:
             package, what = program_package(name), f"the program {name}"
         else:
             continue
-        if package is None:
+        if package is None or package in e.unknown:
             continue
         cause = _system_cause(e, miss, what, package)
         if cause.key not in e.known:
             return cause
+    return None
+
+
+def _cmake(e: Evidence) -> Cause | None:
+    """A library that CMake looks for and that is not installed."""
+
+    for match in re.finditer(
+        r"(?:CMake Error at (?P<file>[^\s:]+):(?P<line>\d+)[^\n]*\n)?(?:[^\n]*\n){0,8}?[^\n]*"
+        r"(?:package\s+configuration\s+file\s+provided\s+by\s+\"(?P<name>[\w.+-]+)\"|"
+        r"Could NOT find (?P<other>[\w.+-]+) \(missing)",
+        e.output,
+    ):
+        name = match["name"] or match["other"]
+        where = ""
+        if match["file"]:
+            path = relative(posixpath.join(e.step.folder, match["file"]), e.project)
+            where = f"{path}:{match['line']}" if path in e.facts.tree.entries else ""
+        if name in {"ament_cmake", "catkin", "rclcpp", "roscpp"}:
+            return Cause(
+                "other-program",
+                f"{where or 'It'} needs {name}, so it is built inside ROS. "
+                "This check does not have ROS.",
+                "room",
+                where=where,
+                subject=name,
+            )
+        package = cmake_package(name)
+        if package and package not in e.unknown and ("system-package", package) not in e.known:
+            path, _, number = where.partition(":")
+            miss = Miss("cmake", name, match.start(), path, int(number or 0))
+            return _system_cause(e, miss, f"the library {name}", package)
+        said = e.facts.documented(name)
+        return Cause(
+            "library",
+            f"{where or 'It'} needs the library {name}"
+            + (f", as {said} says." if said else ".")
+            + " This check does not know how to install it.",
+            "room",
+            where=where,
+            subject=name,
+        )
     return None
 
 
@@ -1549,6 +1675,49 @@ def _old_pin(e: Evidence) -> Cause | None:
     )
 
 
+def _asked_twice(e: Evidence) -> Cause | None:
+    """One list that asks for two exact versions of the same package."""
+
+    if e.step.name != "install" or e.part.language != "python":
+        return None
+    seen: dict[str, tuple[str, str]] = {}
+    for path, number, line in _requirement_lines(e):
+        match = re.fullmatch(r"([A-Za-z][\w.-]*)(?:\[[^\]]*\])?\s*==\s*([\w.+!]+)(?:\s*#.*)?", line)
+        if match is None:
+            continue
+        name, version = normalized(match[1]), match[2]
+        first = seen.setdefault(name, (f"{path}:{number}", version))
+        if first[1] != version:
+            return Cause(
+                "conflict",
+                f"{path}:{number} asks for {match[1]} {version}, but {first[0]} asks for "
+                f"{match[1]} {first[1]}.",
+                details=("Only one version of a package can be installed.",),
+                fix=(f"Remove one of the two lines about {match[1]}.",),
+                where=f"{path}:{number}",
+                subject=name,
+            )
+    return None
+
+
+def _phpunit(e: Evidence) -> Cause | None:
+    """The settings of PHPUnit are there, but nothing installs it."""
+
+    if e.part.language != "php" or not re.search(
+        r"vendor/bin/(?:simple-)?phpunit: (?:No such file|not found)", e.output
+    ):
+        return None
+    return Cause(
+        "not-installed",
+        "composer.json does not list PHPUnit, which the project's tests need. "
+        "It was installed here to run them.",
+        "known",
+        where="composer.json",
+        subject="phpunit/phpunit",
+        repairs=(Repair("run", ("composer require --dev --no-interaction phpunit/phpunit",)),),
+    )
+
+
 def _conflict(e: Evidence) -> Cause | None:
     match = re.search(
         r"npm (?:error|ERR!) (?:Could not resolve dependency:|Conflicting peer dependency:)[^\n]*\n"
@@ -1563,7 +1732,7 @@ def _conflict(e: Evidence) -> Cause | None:
             "known",
             where="package.json",
             subject=match["who"],
-            repairs=(Repair("run", ("npm install --legacy-peer-deps",)),),
+            repairs=(Repair("variable", ("npm_config_legacy_peer_deps=true",)),),
         )
     if match:
         return Cause(
@@ -1574,7 +1743,7 @@ def _conflict(e: Evidence) -> Cause | None:
             edits=(Edit("append", e.facts.here.full(".npmrc"), "legacy-peer-deps=true"),),
             where="package.json",
             subject=match["who"],
-            repairs=(Repair("run", ("npm install --legacy-peer-deps",)),),
+            repairs=(Repair("variable", ("npm_config_legacy_peer_deps=true",)),),
         )
     match = re.search(
         r"Cannot install (?P<what>[^\n]+?) because these package versions have conflicting",
@@ -1612,6 +1781,46 @@ _COMPILE: Final[tuple[re.Pattern[str], ...]] = tuple(
         r"(?P<text>(?:SyntaxError|IndentationError|TabError): [^\n]+)",
     )
 )
+
+
+# Names that come only with a game or with a program that loads add-ons.
+_GAMES: Final[dict[str, str]] = {
+    "UnityEngine": "Unity",
+    "UnityEditor": "Unity",
+    "Verse": "RimWorld",
+    "RimWorld": "RimWorld",
+    "BepInEx": "BepInEx",
+    "StardewValley": "Stardew Valley",
+    "StardewModdingAPI": "Stardew Valley",
+    "Terraria": "Terraria",
+    "Sandbox": "Space Engineers",
+    "VRage": "Space Engineers",
+    "Dalamud": "Dalamud",
+    "Autodesk": "a program of Autodesk",
+    "MelonLoader": "MelonLoader",
+}
+
+
+def _made_for_a_game(e: Evidence) -> Cause | None:
+    """An add-on that is compiled against the files of the program that loads it."""
+
+    match = re.search(
+        rf"^(?P<file>[^\s:(][^:(\n]*)\((?P<line>\d+),\d+\): error CS0246: [^\n]*?"
+        rf"'(?P<name>{'|'.join(_GAMES)})'",
+        e.output,
+        re.MULTILINE,
+    )
+    if match is None:
+        return None
+    host = _GAMES[match["name"]]
+    where = f"{relative(match['file'], e.project)}:{match['line']}"
+    return Cause(
+        "other-program",
+        f"{where} needs {match['name']}, which comes with {host}. This check does not have it.",
+        "room",
+        where=where,
+        subject=match["name"],
+    )
 
 
 def compile_error(e: Evidence) -> Cause | None:
@@ -1657,6 +1866,7 @@ def compile_error(e: Evidence) -> Cause | None:
 # Rules about packages that have changed come between these two.
 FIRST: Final = (_own_computer_lines, _private, _runtime)
 RULES: Final = (
+    _made_for_a_game,
     _language_data,
     _forgotten_list,
     _undeclared,
@@ -1664,8 +1874,11 @@ RULES: Final = (
     _go_sum,
     _tool_of_some,
     _php_extension,
+    _phpunit,
     _system,
+    _cmake,
     _told_program,
+    _asked_twice,
     _no_version,
     _conflict,
     _old_pin,

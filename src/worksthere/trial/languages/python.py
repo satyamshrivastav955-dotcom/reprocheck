@@ -7,6 +7,7 @@ import configparser
 import posixpath
 import re
 import shlex
+from dataclasses import replace
 from typing import Any, Final
 
 from ... import versions
@@ -613,6 +614,10 @@ def _uv(project: Project, part: Part) -> str:
         )
     )
     part.programs = ("uv",)
+    pin = (project.folder.text(".python-version") or "").strip()
+    if re.fullmatch(r"\d+\.\d+\.\d+", pin):
+        # The image has the newest patch of that version, and uv insists on the exact one.
+        part.env["UV_PYTHON"] = part.runtime.removeprefix("Python ")
     return "uv run "
 
 
@@ -749,7 +754,16 @@ def _add_checks(
                 runner = "uv run --with pytest "
             else:
                 part.steps.append(Step("install", f"{_own_pip(part, runner)} pytest", source))
-        part.steps.append(Step("test", runner + command, source))
+        step = Step("test", runner + command, source)
+        if command == "pytest":
+            # Only this one finds modules that lie next to the folder of the tests.
+            also = f"{runner}python -m pytest"
+            step = replace(
+                step,
+                fallback=also,
+                warning=f"pytest cannot start the tests. This can: {also}",
+            )
+        part.steps.append(step)
         _mention_notebooks(folder, part)
         return
     target = next((name for name in make_targets(folder) if name in {"test", "tests"}), None)

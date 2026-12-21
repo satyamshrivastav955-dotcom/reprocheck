@@ -550,6 +550,12 @@ class _Attempt:
             counts,
             self._note(step, outcome, counts),
         )
+        if not good and self._personal(step, cause):
+            # Everybody gets this far, and the documents say what comes next.
+            result.status = "skipped"
+            self.report.not_started = step.command
+            self._record(result)
+            return True
         if not good and step.advisory and not _NOT_LOADED.search(outcome.output):
             result.status = "skipped"
             lines = essence(outcome.output, 1)
@@ -562,6 +568,17 @@ class _Attempt:
             self._failed(step, outcome, counts, cause)
         return good
 
+    def _personal(self, step: Step, cause: Cause | None) -> bool:
+        """Whether a program waits only for what each person has to bring, such as a key."""
+
+        return (
+            step.name == "start"
+            and cause is not None
+            and cause.fault != "project"
+            and cause.id in {"missing-file", "variable", "secret-file", "login"}
+            and bool({"imports", "build", "install"} & self.report.passed)
+        )
+
     def _good(self, step: Step, outcome: Outcome) -> bool:
         if outcome.ok:
             return True
@@ -573,7 +590,7 @@ class _Attempt:
         if step.name != "test":
             return None
         counts = count_tests(outcome.output)
-        if counts is None and self.part.manager == "Gradle" and outcome.ok:
+        if (counts is None or not counts.total) and self.part.manager == "Gradle" and outcome.ok:
             counts = self._from_reports(step)
         if counts is not None and counts.total:
             return counts
@@ -621,6 +638,8 @@ class _Attempt:
     def _fallback(self, step: Step, first: Outcome) -> Outcome | None:
         """Is only the lockfile out of date, or does nothing happen until people choose?"""
 
+        if step.name == "test" and step.fallback.endswith("python -m pytest"):
+            return self._as_module(step, first)
         choose = "--all-features" in step.fallback
         pattern = _CHOOSE if choose else _LOCKFILE
         if first.timed_out or not pattern.search(first.output):
@@ -632,6 +651,22 @@ class _Attempt:
         if second.ok and step.warning:
             self.report.warnings.append(step.warning)
         return second
+
+    def _as_module(self, step: Step, first: Outcome) -> Outcome | None:
+        """Tests that import a file of the project, which pytest alone does not look for."""
+
+        here = self.facts.here
+        names = set(re.findall(r"No module named '(\w+)", first.output))
+        if not any(here.has(name) or here.has(f"{name}.py") for name in names):
+            return None
+        second = self._execute(step, step.fallback)
+        failed = [count_tests(item.output) for item in (first, second)]
+        better = second.ok or (
+            None not in failed and failed[1].failed < failed[0].failed  # type: ignore[union-attr]
+        )
+        if better and step.warning:
+            self.report.warnings.append(step.warning)
+        return second if better else None
 
     def _use_example(self, step: Step) -> bool:
         """Copy the template of the settings, as every README asks people to."""
@@ -700,7 +735,13 @@ class _Attempt:
     def _apply(self, repair: Repair, cause: Cause, step: Step) -> bool:
         room = self.room
         if repair.kind == "packages":
-            return self._install_packages(repair.values)
+            if self._install_packages(repair.values):
+                return True
+            if cause.id == "system-package" and cause.fault == "project":
+                # The name of the package was only a guess, so the cause is one too.
+                self.unknown.update(repair.values)
+                self.known.pop(cause.key, None)
+            return False
         if repair.kind == "screen":
             return self._add_screen(repair)
         if repair.kind == "service" and repair.service and isinstance(room, ContainerRoom):
@@ -778,13 +819,13 @@ class _Attempt:
             outcome = first if first.ok or len(names) == 1 else install(name)
             if outcome.ok:
                 self.added.add(name)
-            elif _NOT_ON_PYPI.search(outcome.output):
+            elif _NOT_ON_PYPI.search(outcome.output) or name.startswith("-r "):
                 self.unknown.add(name)
             else:
                 return False
         if self.unknown.isdisjoint(names):
             return True
-        del self.known[cause.key]
+        self.known.pop(cause.key, None)
         return False
 
     def _add_versions(self) -> None:
@@ -903,9 +944,16 @@ _NOT_LOADED: Final = re.compile(
 _TOO_MANY: Final = re.compile(r"\b429\b|[Tt]oo [Mm]any [Rr]equests|rate limit exceeded")
 _NO_TESTS: Final = re.compile(
     r"^(?:=+ )?no tests ran|^NO TESTS RAN|No tests? (?:files? )?(?:were )?found|"
-    r"no test files found|No tests executed|Error: No test files|"
-    r"^\[INFO\] (?:No tests to run|Tests are skipped)\.",
+    r"no test files found|No tests executed|Error: No test files",
     re.IGNORECASE | re.MULTILINE,
+)
+# Said for each module, so it means nothing when another module fails.
+_NO_TESTS_IN_MODULE: Final = re.compile(
+    r"^\[INFO\] (?:No tests to run|Tests are skipped)\.|^> Task \S*[tT]est NO-SOURCE$",
+    re.MULTILINE,
+)
+_CARGO_TESTS: Final = re.compile(
+    r"^(?:running \d+ tests?|test result: )|\bSummary \[", re.MULTILINE
 )
 # Printed by a program that started well and then wanted something from a person.
 _WAITS: Final = re.compile(
@@ -938,9 +986,16 @@ def _waits(step: Step, output: str) -> bool:
 
 
 def _found_no_tests(outcome: Outcome) -> bool:
-    if outcome.timed_out or re.search(r"\b\d+ (?:failed|errors?)\b", outcome.output):
+    output = outcome.output
+    if outcome.timed_out or re.search(r"\b\d+ (?:failed|errors?)\b", output):
         return False
-    return bool(_NO_TESTS.search(outcome.output))
+    counts = count_tests(output)
+    if not outcome.ok:
+        # Some tools end with an error when there are no tests. Nothing else may be wrong.
+        return bool(_NO_TESTS.search(output)) and (counts is None or not counts.total)
+    if _NO_TESTS.search(output) or _NO_TESTS_IN_MODULE.search(output):
+        return True
+    return "Finished `test` profile" in output and _CARGO_TESTS.search(output) is None
 
 
 def _describe(cause: Cause) -> str:
@@ -1033,6 +1088,12 @@ def _cannot(failed: Result, report: PartReport) -> str:
 
 def _works(thing: str, does: list[str], report: PartReport) -> str:
     passed = report.passed
+    counts = report.counts
+    if "test" in passed and counts is not None and counts.failed:
+        some = f"{counts.failed:,} of {plural(counts.total, 'test')}"
+        verb = "fails" if counts.failed == 1 else "fail"
+        start = f"{thing} {listed(does)}. " if does else ""
+        return f"{start}{some} {verb}, and its own command accepts that."
     if "test" in passed and not report.no_tests:
         here = " on this computer" if report.room == "local" else ""
         return f"{thing} {listed([*does, 'passes its tests'])}{here}."
@@ -1250,7 +1311,21 @@ def _check_part(tree: Tree, part: Part, settings: Settings, watch: Watch) -> Par
         if _progress(second) > _progress(report):
             second.notes.append(f"The commands of {source} did not work here.")
             report = second
+            if report.verdict is Verdict.BROKEN and not report.verified:
+                # The project knows a way that works, and this was only a guess at it.
+                _doubt(report, source)
     return _on_that_day(tree, report, settings, watch)
+
+
+def _doubt(report: PartReport, source: str) -> None:
+    """The usual commands fail, but the project's own way could not be tried to its end."""
+
+    failed = report.failed
+    what = failed.text if failed is not None and len(failed.text) < 60 else "The usual way"
+    report.verdict = Verdict.UNKNOWN
+    report.headline = f"{what} fails, and the steps in {source} could not be followed here."
+    report.notes += [f"It may be this: {cause.headline}" for cause in report.causes[:2]]
+    report.causes, report.reason = [], None
 
 
 def _on_that_day(tree: Tree, report: PartReport, settings: Settings, watch: Watch) -> PartReport:

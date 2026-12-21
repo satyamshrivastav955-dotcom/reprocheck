@@ -1,0 +1,101 @@
+project	verdict	checked	what was wrong
+elastic/elasticsearch-py	works	right	
+python/packaging.python.org	broken	wrong	The project starts its tests with nox, and the check used pytest.
+okigan/awscurl	works	right	
+mrpowers-io/quinn	broken	wrong	The oldest entry of its test matrix was chosen: Spark 2.4 needs Python 3.7. The newer ones work.
+facebookresearch/coconut	unknown	no answer	
+kynan/nbstripout	works	right	
+sparky8512/starlink-grpc-tools	works	right	
+OWASP/DevSecOpsGuideline	broken	wrong	mkdocs is in requirements-docs.txt, as a part of mkdocs-material.
+fyoorer/ShadowClone	broken	right	
+pyodide/pyodide	broken	wrong	Its tests need a build that the check could not follow.
+python/pythondotorg	unknown	no answer	
+chengtan9907/OpenSTL	broken	right	
+nachifur/MulimgViewer	unknown	no answer	
+meta-llama/PurpleLlama	works	right	
+cursor/community-plugins	works	right	
+express-labs/pure-react-carousel	works	right	
+wanasit/chrono	works	right	
+dai-shi/react-tracked	unknown	no answer	
+react-component/util	broken	right	
+redphx/better-xcloud	broken	wrong	The missing file is made by build.ts. It is not forgotten.
+css-hooks/css-hooks	works	right	
+microsoft/generative-ai-with-javascript	broken	wrong	A folder with packages of its own was not installed, and the fix would add node_modules to git.
+SUPERCILEX/gnome-clipboard-history	works	right	
+yyhhyyyyyy/selfproxy	works	right	
+bojue/BaseMap	works	right	
+caol64/wenyan-mcp	works	right	
+snoopysecurity/dvws-node	broken	wrong	Its tests talk to the running program, as test/README.md says.
+datafaker-net/datafaker	works	right	
+C0DEbrained/BurpCustomizer	works	right	
+karthikreddy-7/TCS-NQT-CODING-SHEET	broken	right	
+a616567126/GPT-WEB-JAVA	unknown	no answer	
+kiegroup/optaplanner	works	wrong	473 tests failed. The same mistake.
+quasilyte/go-ruleguard	works	right	
+asternic/wuzapi	works	right	
+ncruces/zenity	works	right	
+teilomillet/gollm	unknown	no answer	
+dimtpap/coppwr	works	right	
+antoyo/relm	broken	wrong	One test needs a screen, which its own CI has.
+cogciprocate/ocl	unknown	no answer	
+google/fhir	broken	right	
+30hours/blah2	unknown	no answer	
+FiniteSingularity/obs-composite-blur	unknown	no answer	
+zherczeg/sljit	broken	wrong	A job for another processor was followed, and the package named in the fix does not exist.
+Euterpe-org/App	works	right	
+michaelweber/Macrome	broken	right	
+symfony/security-http	unknown	no answer	
+PHP-FFMpeg/PHP-FFMpeg	unknown	no answer	
+realm/jazzy	unknown	no answer	
+square/moshi	works	right	
+AllenDowney/ThinkPython	broken	wrong	The notebook downloads the missing module itself, and the notebooks are made for Colab.
+1KevinFigueroa/vector4cyber	works	right	
+timminator/VideoDupChecker	unknown	no answer	
+YZCU/SSTtrack	broken	right	
+oTvTog/QUSR	unknown	no answer	
+uf-robopi/HiRQA	works	right	
+Ming-er/LGC-SED	broken	wrong	The README says that the environment is that of another project.
+zengpengyu-student/Residential_Floorplan_Diffusion	unknown	no answer	
+xuyicheng-zju/UniICL	broken	right	
+XiaojuanTang/Mars	broken	right	
+Lee-JongHyeon/Anomaly-Detection-using-Score-based-Perturbation-Resilience	unknown	no answer	
+uwvwko-zzz/mujoco-gui	broken	right	
+fernandopalafox/iLQR	works	right	
+niveshdandyan/happycapy-browser-agent	broken	wrong	setup.sh installs the packages.
+josephmbasile/IcebergAccountingSuite	works	right	
+Sravanigaddala/ai-dashboard	works	right	
+li7355608/bili_live_remove_mask	works	right	
+passionate-dev219/solana-wallet-project	broken	right	
+muzaffarbekmustafayev/LearnifyBackend	works	right	
+khaouitiabdelhakim/AILyrics-JS	works	right	
+aymenhmaidiwastaken/Melkeya	unknown	no answer	
+WimRhei/paper-note-workflow	works	right	
+MirzaKhalilUlRehman/MirzaKhalilUlRehman	works	right	
+vmsv/pivot2025-llmworkshop	broken	right	
+rezapaki1376/DIQ	broken	right	
+SANJAYBAIRI8686/Customer-Churn-Prediction-Project	broken	right	
+saiteja1019/Premier-League-Win-Predictor	broken	right	
+ravi-singh18/Perceptron-trcik	broken	right	
+CodedByManish/iris-clustering-kmeans-beginner-ml	works	right	
+RichardGSchmidt/D387-advanced-java	broken	right	
+Muthukumarshub/Student-Data-Management-backend-using-Spring-Boot	broken	right	
+sh1SuTa/xueXiT	works	right	
+nekorobi-0/CompactMekaniasmMachines	works	right	
+22MH1A42G1/FacultyFeedback_SkillUpCoder_Project_team14	works	right	
+threefish/XJ-Rule	works	wrong	48 of 1,402 tests failed. One module without tests hid the failures of the others.
+DeSource-Labs/themifier	works	right	
+hldz-top/dsh-story-weaver	works	right	
+Frenvius/sprite-forge	unknown	no answer	
+namishh/pixie	works	right	
+Cryptodev0124/GSOI-presale	broken	wrong	The README uses yarn, and the check used npm.
+liangheming/M_VINS	unknown	no answer	
+CPS-research-group/descartes-builder	unknown	no answer	
+seunghu-kim/sorting-fhe	unknown	no answer	
+jechanoo/stm32f103-oled-cat-animation	crashed	no answer	
+otaviossousa/B-Plus-Tree	works	right	
+simplepersonru/SimpleOntoDoc	works	right	
+BlueEagle421/GlittertechExpansion	broken	wrong	A mod for a game: it needs the files of that game.
+akashicpay/akashicpay-php	works	right	
+hautestacky/resize-operator	works	right	
+korken89/defmt-persist	works	right	
+ptsfdtz/LiteSend	works	right	

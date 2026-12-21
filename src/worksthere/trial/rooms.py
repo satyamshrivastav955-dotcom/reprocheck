@@ -485,6 +485,9 @@ class ContainerRoom:
             "RUNNER_TEMP": "/tmp",
             "RUNNER_OS": "Linux",
         }
+        if part.language != "python":
+            # Scripts of the project may call pip, and only this container is at risk.
+            values["PIP_BREAK_SYSTEM_PACKAGES"] = "1"
         if self.cache:
             values.update({name: f"/cache/{folder}" for name, folder in _CACHE_VARIABLES.items()})
         values.update(part.env)

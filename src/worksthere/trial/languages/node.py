@@ -112,7 +112,20 @@ def manager_of(folder: Folder) -> tuple[str, str]:
         return "pnpm", ""
     # "bun init" adds the types, but the lockfile only comes with the first package.
     bun = {"@types/bun", "bun-types"} & set(dependencies(folder.json("package.json")))
-    return ("bun" if bun or folder.first("bunfig.toml") else "npm"), ""
+    if bun or folder.first("bunfig.toml"):
+        return "bun", ""
+    return _told_manager(folder), ""
+
+
+def _told_manager(folder: Folder) -> str:
+    """Without a lockfile, only the README says which package manager people use."""
+
+    text = folder.text(folder.first("README.md", "readme.md", "Readme.md", "README") or "") or ""
+    if re.search(r"\bnpm (?:install|i|ci|start|run|test)\b", text):
+        return "npm"
+    commands = r"(?: install| add| start| dev| build| test| run)?(?=[\s`$]|$)"
+    found = re.search(rf"(?:^|[`$] ?|\brun )(yarn|pnpm){commands}", text, re.MULTILINE)
+    return found[1] if found else "npm"
 
 
 def _pnpm_for(folder: Folder) -> str:
@@ -239,11 +252,24 @@ def recipe(folder: Folder, hint: str = "") -> Part | None:
     part.prepare += prepare
     scripts = _scripts(package)
     if "build" in scripts and not _WATCHING.search(scripts["build"]):
-        part.steps.append(Step("build", _run(manager, "build"), "package.json"))
+        if "tauri build" in scripts["build"]:
+            _add_tauri(folder, part)
+        else:
+            part.steps.append(Step("build", _run(manager, "build"), "package.json"))
     _add_tests(folder, part, scripts, manager)
     if not part.named("test", "build"):
         _add_start(folder, part, package, scripts, manager)
     return part
+
+
+def _add_tauri(folder: Folder, part: Part) -> None:
+    """Of a desktop program with Rust inside, only the pages are built here."""
+
+    settings = folder.json("src-tauri/tauri.conf.json").get("build")
+    command = settings.get("beforeBuildCommand") if isinstance(settings, dict) else None
+    if isinstance(command, str) and command:
+        part.steps.append(Step("build", command, "src-tauri/tauri.conf.json"))
+    part.notes.append("The window around the pages is built with Rust. That was not checked.")
 
 
 def _add_tests(folder: Folder, part: Part, scripts: dict[str, str], manager: str) -> None:

@@ -175,7 +175,7 @@ _PATTERNS: Final[tuple[tuple[str, re.Pattern[str]], ...]] = tuple(
             r"(?P<name>lib[\w.+-]+\.so[\d.]*): cannot open shared object file",
         ),
         ("library", r"(?:cannot find|no) library ['\"]?(?P<name>[\w.+-]+)['\"]?(?: called| found)"),
-        ("linker", r"cannot find -l(?P<name>[\w.+-]+)"),
+        ("linker", r"(?:cannot find|unable to find library) -l(?P<name>[\w.+-]+)"),
         (
             "config",
             r"(?:Package '?(?P<name>[\w.+-]+)'?(?:, required by '[^'\n]+',)? (?:was )?not found|"

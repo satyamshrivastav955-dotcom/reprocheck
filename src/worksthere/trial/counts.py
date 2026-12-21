@@ -155,6 +155,13 @@ _FORMATS: Final[tuple[tuple[re.Pattern[str], Reader, bool], ...]] = tuple(
             _plain,
             True,
         ),
+        # dotnet with the newer test platform: one number on each line
+        (
+            r"^Test run summary: .*\n\s+total: (?P<total>\d+)\n\s+failed: (?P<failed>\d+)\n"
+            r"\s+succeeded: (?P<passed>\d+)\n\s+skipped: (?P<skipped>\d+)",
+            _plain,
+            True,
+        ),
         # PHPUnit: "OK (148 tests, 300 assertions)" or "Tests: 148, Assertions: 300, Failures: 1."
         (r"^OK \((?P<passed>\d+) tests?, \d+ assertions?\)", _plain, True),
         (

@@ -361,6 +361,7 @@ def _screen(e: Evidence) -> Cause | None:
         r"KeyError: 'DISPLAY'",
         r"failed to acquire X connection|Bad display name",
         r"Unable to find any valuable Window provider",
+        r"[Ff]ailed to initialize GTK|Gtk couldn't be initialized|gtk_init_check\(\) failed",
     ):
         repairs = () if e.local else (Repair("screen", ("xvfb", "xauth")),)
         return _room(
@@ -748,7 +749,7 @@ def _told_to_get(e: Evidence, name: str) -> str | None:
     """The document that tells people where to get a file."""
 
     folder, _, base = name.strip("./").rpartition("/")
-    data = bool(_DATA_FILE.search(base))
+    data = bool(_DATA_FILE.search(base)) or "." not in base
     for path, text in e.facts.documents.items():
         if not re.search(r"\.(?:md|rst|txt|adoc|mdx)$|/?[A-Z]+$", path):
             continue
@@ -792,13 +793,23 @@ def _absent(e: Evidence, miss: Miss, absent: Absent) -> Cause | None:
             where=where,
             subject=absent.path,
         )
-    if absent.reason == "ignored" and _is_build_output(miss, absent):
+    if absent.reason == "ignored" and (_is_build_output(miss, absent) or _installed(absent.path)):
         return None
     if _SECRET_FILE.search(shown):
         return _secret_file(e, shown, where)
     place_ = "git" if absent.reason == "left out" else "the repository"
     name = relative(miss.name, e.project)
     repairs = (Repair("files", (absent.actual,)),) if absent.reason == "left out" else ()
+    source = _made_from(e, absent.path) if absent.reason == "ignored" else None
+    if source is not None:
+        return Cause(
+            "generated",
+            f"{where or 'It'} needs {shown}, which a step of the project makes, as {source} shows. "
+            "This check did not run that step.",
+            "room",
+            where=where,
+            subject=shown,
+        )
     other = _elsewhere(e, name, where, repairs) if miss.kind == "file" else None
     if other is not None:
         return other
@@ -819,6 +830,53 @@ def _absent(e: Evidence, miss: Miss, absent: Absent) -> Cause | None:
         details = ("It exists on this computer only.",)
     command = f"git add {'-f ' if rule else ''}{_quoted(shown)}"
     return Cause("not-committed", headline, "project", details, (command,), where, shown, repairs)
+
+
+def _installed(path: str) -> bool:
+    """Whether a package manager fills the folder."""
+
+    return bool(re.search(r"(?:^|/)(?:node_modules|bower_components|site-packages|Pods)/", path))
+
+
+# What a generator writes, and the files that it reads.
+_SOURCES: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
+    (r"(?:\.d)?\.[cm]?js$", (".ts", ".mts", ".cts", ".tsx", ".coffee", ".proto", ".pegjs")),
+    (r"\.css$", (".scss", ".sass", ".less", ".styl")),
+    (r"_pb2?(?:_grpc)?\.(?:py|js|d\.ts)$|\.pb\.(?:go|h|cc)$", (".proto",)),
+    (r"\.(?:cpp|cc|c)$", (".pyx", ".y", ".l", ".ypp")),
+    (r"\.tab\.h$", (".y", ".ypp")),
+    (r"$", (".in", ".template", ".tmpl", ".j2", ".tpl")),
+)
+
+
+def _made_from(e: Evidence, path: str) -> str | None:
+    """The file next to it, or with the same name, from which a generator makes a file."""
+
+    folder, base = posixpath.split(path)
+    for pattern, endings in _SOURCES:
+        stem = re.sub(pattern, "", base)
+        if stem == base and pattern != "$":
+            continue
+        for ending in endings:
+            name = posixpath.join(folder, stem + ending)
+            if name in e.facts.tree.entries:
+                return name
+            near = "" if ending == ".proto" else f"{folder}/"
+            for other in e.facts.tree.entries:
+                if other.startswith(near) and posixpath.basename(other) == stem + ending:
+                    return other
+    if len(folder) > 5:
+        for other in e.facts.tree.entries:
+            if _BUILDS.fullmatch(other) and folder in (e.facts.tree.text(other) or ""):
+                return other
+    return None
+
+
+_BUILDS: Final = re.compile(
+    r"(?:(?:build|gulpfile|gruntfile|codegen|generate)[\w.-]*\.(?:[cm]?[jt]s|py|sh)|makefile|"
+    r"(?:scripts?|tools)/[^/]+)",
+    re.IGNORECASE,
+)
 
 
 def missing_folder(e: Evidence, miss: Miss, path: str) -> Cause | None:
@@ -1280,6 +1338,29 @@ def _service(e: Evidence) -> Cause | None:
     return None
 
 
+_OWN_SERVER: Final = re.compile(
+    r"(?:ECONNREFUSED|[Cc]onnection refused|[Tt]imed out waiting for|ERR_CONNECTION_REFUSED)"
+    r"[^\n]{0,80}?(?P<address>(?:localhost|127\.0\.0\.1|\[?::1\]?):\d{2,5})|"
+    r"(?P<before>(?:localhost|127\.0\.0\.1):\d{2,5})[^\n]{0,60}(?:refused|ECONNREFUSED)"
+)
+
+
+def _own_server(e: Evidence) -> Cause | None:
+    """Tests that talk to the program itself, which has to be started first."""
+
+    match = _OWN_SERVER.search(e.output) if e.step.name == "test" else None
+    if match is None:
+        return None
+    address = (match["address"] or match["before"]).replace("127.0.0.1", "localhost")
+    return Cause(
+        "own-server",
+        f"Its tests talk to a program at {address}, and nothing was running there.",
+        "room",
+        details=("They may need the project itself to be started first, in another terminal.",),
+        subject=address,
+    )
+
+
 def _named_service(text: str) -> str | None:
     for pattern, name in (
         (r"psycopg|postgres|libpq|PG::", "postgres"),
@@ -1320,6 +1401,36 @@ def _service_cause(e: Evidence, name: str, position: int, host: str = "") -> Cau
 
 
 # --- paths of one computer -------------------------------------------------------------
+
+_BACKSLASHES: Final = re.compile(
+    r"(?:No such file|[Cc]ould not find (?:a part of the path|file)|[Cc]annot find|not found|"
+    r"cannot open|ENOENT)[^\n]*?['\"\u2018 ](?P<name>[\w./ -]*[\w.-](?:\\{1,2}[\w. -]+)+)"
+)
+
+
+def _windows_path(e: Evidence) -> Cause | None:
+    """The file is there, and only its path is written in the way of Windows."""
+
+    if e.local and sys.platform == "win32":
+        return None
+    for match in _BACKSLASHES.finditer(e.output):
+        parts = [part for part in re.split(r"[\\/]+", match["name"]) if part]
+        written = re.search(r"[^/]*$", match["name"])
+        tail = "/".join(parts[-2:])
+        if not any(path == tail or path.endswith("/" + tail) for path in e.facts.tree.entries):
+            continue
+        shown = re.sub(r"\\+", r"\\", written[0] if written else match["name"])
+        where = e.at(match.start())
+        return Cause(
+            "windows-path",
+            f"{where or 'It'} uses the path {shown}, which only Windows understands.",
+            details=("On Linux and macOS, a backslash is a part of the file's name.",),
+            fix=("Write / in paths, which also works on Windows, or let a library join them.",),
+            where=where,
+            subject=shown,
+        )
+    return None
+
 
 HOME_PATH: Final = re.compile(
     r"(?:[A-Za-z]:[\\/]+Users[\\/]+(?!Public|runner|Default)[^\\/\s'\"<>|:*?${}%\[\]]+|"
@@ -1588,6 +1699,8 @@ def _rules() -> Iterator[Rule]:
     yield from (*packages.FIRST, *changes.RULES, *packages.RULES)
     yield from (
         _service,
+        _own_server,
+        _windows_path,
         _own_path,
         _own_address,
         _fixed_path,
@@ -1614,7 +1727,10 @@ def _nothing_there(e: Evidence) -> Cause | None:
             continue
         where = e.where(miss)
         name = miss.name.replace(e.project + "/", "").removeprefix("./")
-        if not where or name.startswith("/") or "." not in posixpath.basename(name):
+        if not where or name.startswith("/"):
+            continue
+        if "." not in posixpath.basename(name) and not _told_to_get(e, name):
+            # A folder without a word about it may be one that the program makes.
             continue
         other = _elsewhere(e, name, where, ())
         if other is not None and other.key not in e.known:

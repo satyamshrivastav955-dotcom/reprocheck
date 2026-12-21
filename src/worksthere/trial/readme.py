@@ -29,8 +29,9 @@ _PROMPT: Final = re.compile(
     r"(?:(?:\$|>+|%|!|PS\b[^>\n]*>|[A-Z]:\\[^>\n]*>|RUN\b)\s*)?"
 )
 _INSTALL: Final = re.compile(
-    r"(?:sudo\s+(?:-H\s+)?)?(?:(?:python[\d.]*|py(?:\s+-[\d.]+)?)\s+-m\s+)?"
-    r"(?:(?:uv\s+)?pip[\d.]*|(?P<conda>conda|mamba|micromamba)|(?P<node>npm|yarn\s+global|pnpm))\s+"
+    r"(?:sudo\s+(?:-H\s+)?)?(?:[\"']?[\w./${}~-]+/(?=pip|python))?"
+    r"(?:(?:python[\d.]*|py(?:\s+-[\d.]+)?)[\"']?\s+-m\s+)?"
+    r"(?:(?:uv\s+)?pip[\d.]*[\"']?|(?P<conda>conda|mamba|micromamba)|(?P<node>npm|yarn\s+global|pnpm))\s+"
     r"(?:install|i|add)\s+(?P<rest>.+)"
 )
 # Options that say where packages come from.

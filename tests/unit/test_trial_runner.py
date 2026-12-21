@@ -473,6 +473,10 @@ def test_a_program_that_only_starts_works(scripted: Callable[..., Report]) -> No
         ("[INFO] Tests are skipped.\n", "A fresh clone builds. Its settings skip the tests."),
         ("[INFO] No tests to run.\n", "A fresh clone builds. It has no tests."),
         (
+            "[INFO] No tests to run.\n[WARNING] Tests run: 3, Failures: 1, Errors: 0, Skipped: 0\n",
+            "A fresh clone builds. 1 of 3 tests fails, and its own command accepts that.",
+        ),
+        (
             "[INFO] No tests to run.\n[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0\n",
             "A fresh clone builds and passes its tests.",
         ),
@@ -484,6 +488,102 @@ def test_maven_without_tests(scripted: Callable[..., Report], says: str, headlin
     part = scripted(MemoryTree(files), {"mvn": [(0, says)] * 4}).parts[0]
 
     assert (part.verdict, part.headline) == (Verdict.WORKS, headline)
+
+
+def test_one_module_without_tests_does_not_hide_the_failures_of_another(
+    scripted: Callable[..., Report],
+) -> None:
+    files = {"pom.xml": "<project/>", "src/test/java/ATest.java": "class ATest {}"}
+    says = (
+        "[INFO] Tests are skipped.\n[INFO] No tests to run.\n"
+        "[ERROR] Tests run: 1402, Failures: 3, Errors: 45, Skipped: 0\n[INFO] BUILD FAILURE\n"
+    )
+
+    part = scripted(MemoryTree(files), {"mvn": [(0, "")] + [(1, says)] * 4}).parts[0]
+
+    assert part.verdict is Verdict.BROKEN
+    assert part.headline == "A fresh clone builds, but 48 of 1,402 tests fail."
+
+
+def test_a_module_that_cannot_be_built_is_not_a_module_without_tests(
+    scripted: Callable[..., Report],
+) -> None:
+    files = {"pom.xml": "<project/>", "src/test/java/ATest.java": "class ATest {}"}
+    says = "[INFO] No tests to run.\n[INFO] BUILD FAILURE\n"
+
+    part = scripted(MemoryTree(files), {"mvn": [(0, "")] + [(1, says)] * 4}).parts[0]
+
+    assert part.verdict is Verdict.UNKNOWN
+
+
+def test_cargo_without_tests(scripted: Callable[..., Report]) -> None:
+    files = {
+        "Cargo.toml": "[package]\nname = 'a'\n",
+        "src/main.rs": "fn main() {}\n",
+        "src/a.rs": "// #[test]\n",
+    }
+    says = "    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.13s\n"
+
+    part = scripted(MemoryTree(files), {"cargo test": [(0, says)]}).parts[0]
+
+    assert part.no_tests
+    assert "passes its tests" not in part.headline
+
+
+def test_a_program_that_waits_for_a_download_gets_as_far_as_it_can(
+    scripted: Callable[..., Report],
+) -> None:
+    files = {
+        "requirements.txt": "torch\n",
+        "train.py": "import torch\nopen('data/set.csv')\n",
+        "README.md": "Download data/set.csv from https://example.com, then run: python train.py\n",
+    }
+    says = (
+        'Traceback (most recent call last):\n  File "/home/dev/app/train.py", line 2, in <module>\n'
+        "FileNotFoundError: [Errno 2] No such file or directory: 'data/set.csv'\n"
+    )
+
+    part = scripted(MemoryTree(files), {"python train.py": [(1, says)] * 3}).parts[0]
+
+    assert part.verdict is Verdict.WORKS
+    assert part.headline == (
+        "A fresh clone installs, and everything it imports is there. "
+        "It has no tests, and it was not started."
+    )
+    assert "train.py:2 needs data/set.csv, which README.md tells people to get first." in part.notes
+
+
+def test_tests_that_start_only_as_a_module(scripted: Callable[..., Report]) -> None:
+    files = {
+        "requirements.txt": "pytest\n",
+        "scripts/check.py": "",
+        "tests/test_check.py": "from scripts.check import a\n\n\ndef test_a():\n    pass\n",
+    }
+    fails = (2, "E   ModuleNotFoundError: No module named 'scripts'\n=== 1 error in 0.12s ===\n")
+
+    part = scripted(MemoryTree(files), {"python -m pytest": [PASSED], "pytest": [fails]}).parts[0]
+
+    assert part.verdict is Verdict.WORKS
+    assert part.warnings == ["pytest cannot start the tests. This can: python -m pytest"]
+
+
+def test_a_guess_is_no_proof_when_the_project_knows_a_better_way(
+    scripted: Callable[..., Report],
+) -> None:
+    files = {
+        **PY,
+        ".github/workflows/ci.yml": "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n"
+        "    steps:\n      - uses: actions/checkout@v4\n      - run: make everything\n"
+        "      - run: python -m pytest -x\n",
+    }
+    fails = (1, "E   assert 1 == 2\n==== 3 failed, 1 passed in 0.10s ====\n")
+
+    part = scripted(
+        MemoryTree(files), {"make everything": [(2, "strange\n")] * 3, "pytest": [fails] * 5}
+    ).parts[0]
+
+    assert part.verdict is Verdict.UNKNOWN
+    assert "the steps in ci.yml, job test could not be followed here" in part.headline
 
 
 def test_a_strange_end_of_a_program_is_only_a_warning(scripted: Callable[..., Report]) -> None:

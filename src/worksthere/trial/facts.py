@@ -53,6 +53,19 @@ _COMPOSE: Final[tuple[str, ...]] = (
 )
 
 
+_RECIPES: Final = re.compile(
+    r"^(?:[\w.-]+/){0,3}(?:readme[^/]*\.(?:md|rst|txt)|makefile|justfile|dockerfile[^/]*|"
+    r"(?:setup|install|bootstrap|build|run)[\w-]*\.sh)$",
+    re.IGNORECASE,
+)
+_SAME_AS: Final = re.compile(
+    r"\b(?:environment|dependenc(?:y|ies)|requirements?|installation|packages)\b[^\n.]{0,60}"
+    r"\b(?:same as|identical to|same with|"
+    r"(?:follow|refer to|see|from|based on|according to)\b[^\n]{0,60}\]\(https?://github\.com/)"
+    r"|\b(?:follow|refer to|see)\b[^\n]{0,40}\]\(https?://github\.com/[^\n]{0,120}"
+    r"\b(?:environment|installation|install|dependenc(?:y|ies)|requirements|set ?up)\b",
+    re.IGNORECASE,
+)
 # From a heading such as "## Dependencies" to the next heading.
 _NEEDS: Final = re.compile(
     r"^#{1,6}[^\n]*(?:dependenc|requirement|prerequisite|what you need)[^\n]*\n"
@@ -116,6 +129,32 @@ class Facts:
             if len(found) >= 40:
                 break
         return found
+
+    @cached_property
+    def recipes(self) -> dict[str, str]:
+        """Documents, and other files whose commands install something."""
+
+        found = dict(self.documents)
+        for path in self.tree.entries:
+            if len(found) >= 60:
+                break
+            if _RECIPES.search(path) and path not in found and (text := self.tree.text(path)):
+                found[path] = text
+        return found
+
+    @cached_property
+    def environment_elsewhere(self) -> str | None:
+        """The document that sends people to another project for the environment."""
+
+        return next((path for path, text in self.documents.items() if _SAME_AS.search(text)), None)
+
+    @cached_property
+    def for_colab(self) -> bool:
+        """Whether the project opens its notebooks in Google Colab."""
+
+        books = [path for path in self.tree.entries if path.endswith(".ipynb")]
+        texts = [*self.documents.values(), *(self.tree.text(path) or "" for path in books[:4])]
+        return bool(books) and any("colab.research.google.com/" in text for text in texts)
 
     def documented(self, *names: str) -> str | None:
         """The document that mentions one of the names as a word."""

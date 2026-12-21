@@ -132,6 +132,7 @@ _RULES: Final[tuple[tuple[str, re.Pattern[str]], ...]] = tuple(
             "other",
             r"^git (?:config|clone|lfs|submodule)\b|^(?:echo|printf|cat) .*>|^tee (?!/dev/)\S",
         ),
+        ("install", r"^(?:make|gmake|just|task|invoke|inv) (?:install|setup|prepare|deps)[-_]\w+$"),
         # Packaging with the tests switched off is a build.
         (
             "build",

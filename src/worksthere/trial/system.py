@@ -456,6 +456,7 @@ def linker_package(name: str) -> str:
     """``-lpq`` -> the package a compiler needs."""
 
     special = {
+        "OpenCL": "ocl-icd-opencl-dev",
         "crypto": "libssl-dev",
         "curl": "libcurl4-openssl-dev",
         "png": "libpng-dev",
@@ -463,6 +464,73 @@ def linker_package(name: str) -> str:
         "z": "zlib1g-dev",
     }
     return special.get(name) or _PKG_CONFIG.get(name.lower()) or f"lib{name.lower()}-dev"
+
+
+# Names that CMake's find_package uses.
+_CMAKE: Final[dict[str, str]] = {
+    "absl": "libabsl-dev",
+    "alsa": "libasound2-dev",
+    "benchmark": "libbenchmark-dev",
+    "boost": "libboost-all-dev",
+    "catch2": "catch2",
+    "ceres": "libceres-dev",
+    "cli11": "libcli11-dev",
+    "cppunit": "libcppunit-dev",
+    "curl": "libcurl4-openssl-dev",
+    "curses": "libncurses-dev",
+    "doxygen": "doxygen",
+    "eigen3": "libeigen3-dev",
+    "expat": "libexpat1-dev",
+    "fftw3": "libfftw3-dev",
+    "fmt": "libfmt-dev",
+    "freetype": "libfreetype-dev",
+    "gflags": "libgflags-dev",
+    "glew": "libglew-dev",
+    "glfw3": "libglfw3-dev",
+    "glm": "libglm-dev",
+    "glog": "libgoogle-glog-dev",
+    "gmp": "libgmp-dev",
+    "gsl": "libgsl-dev",
+    "gtest": "libgtest-dev",
+    "hdf5": "libhdf5-dev",
+    "jpeg": "libjpeg-dev",
+    "libobs": "libobs-dev",
+    "libusb": "libusb-1.0-0-dev",
+    "llvm": "llvm-dev",
+    "mpi": "libopenmpi-dev",
+    "nlohmann_json": "nlohmann-json3-dev",
+    "openal": "libopenal-dev",
+    "opencl": "ocl-icd-opencl-dev",
+    "opencv": "libopencv-dev",
+    "opengl": "libgl1-mesa-dev",
+    "openssl": "libssl-dev",
+    "pcap": "libpcap-dev",
+    "pcl": "libpcl-dev",
+    "png": "libpng-dev",
+    "protobuf": "libprotobuf-dev",
+    "pybind11": "pybind11-dev",
+    "qt5": "qtbase5-dev",
+    "qt6": "qt6-base-dev",
+    "sdl2": "libsdl2-dev",
+    "sfml": "libsfml-dev",
+    "sndfile": "libsndfile1-dev",
+    "spdlog": "libspdlog-dev",
+    "sqlite3": "libsqlite3-dev",
+    "tbb": "libtbb-dev",
+    "tiff": "libtiff-dev",
+    "tinyxml2": "libtinyxml2-dev",
+    "vtk": "libvtk9-dev",
+    "vulkan": "libvulkan-dev",
+    "x11": "libx11-dev",
+    "yaml-cpp": "libyaml-cpp-dev",
+    "zlib": "zlib1g-dev",
+}
+
+
+def cmake_package(name: str) -> str | None:
+    """``find_package(Eigen3)`` -> the package with that library, when it is a common one."""
+
+    return _CMAKE.get(name.lower())
 
 
 def pkg_config_package(name: str) -> str:
@@ -552,6 +620,7 @@ def known_service(name: str) -> str | None:
 __all__ = [
     "PORTS",
     "SERVICES",
+    "cmake_package",
     "header_package",
     "known_service",
     "library_package",

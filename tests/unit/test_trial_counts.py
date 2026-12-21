@@ -53,6 +53,11 @@ CASES = {
         "Passed!  - Failed:     0, Passed:   148, Skipped:     2, Total:   150, Duration: 1 s",
         (148, 0, 2),
     ),
+    "dotnet with the new platform": (
+        "Test run summary: Passed!\n  total: 770\n  failed: 0\n  succeeded: 747\n  skipped: 23\n"
+        "  duration: 4s 843ms\n",
+        (747, 0, 23),
+    ),
     "phpunit": ("OK (148 tests, 300 assertions)", (148, 0, 0)),
     "phpunit failing": (
         "Tests: 148, Assertions: 300, Errors: 1, Failures: 2, Skipped: 3.",
