@@ -893,8 +893,20 @@ class _Attempt:
 
     def _judge(self) -> None:
         report = self.report
+        # A version that does not exist fails with every Python, so Python was not the reason.
+        absent = {
+            re.split(r"[^\w.-]", cause.subject)[0]
+            for cause in self.known.values()
+            if cause.id == "no-such-version"
+        }
+        before = [
+            cause
+            for cause in self.before
+            if cause.id != "runtime-version"
+            or not any(cause.headline.startswith(f"{name}==") for name in absent if name)
+        ]
         report.causes = [
-            cause for cause in (*self.before, *self.known.values()) if cause.fault == "project"
+            cause for cause in (*before, *self.known.values()) if cause.fault == "project"
         ]
         for cause in self.known.values():
             if cause.fault != "project" and cause is not report.blocked:

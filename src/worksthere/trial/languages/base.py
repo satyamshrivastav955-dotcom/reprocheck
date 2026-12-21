@@ -42,8 +42,13 @@ def forced(hint: str) -> str | None:
 def readme_version(folder: Folder, name: str, number: str) -> str | None:
     """The version of a runtime that the README asks for, such as ``Python 3.9``."""
 
-    readme = folder.first("README.md", "README.rst", "README.txt", "README", "readme.md")
-    text = folder.text(readme) if readme else None
+    text = None
+    for place in dict.fromkeys((folder.path, ".")):
+        here = Folder(folder.tree, place)
+        readme = here.first("README.md", "README.rst", "README.txt", "README", "readme.md")
+        text = here.text(readme) if readme else None
+        if text and re.search(rf"\b(?:{name})\b", text, re.IGNORECASE):
+            break
     match = re.search(
         rf"\b(?:{name})(?:\s+versions?)?\s*[:=]?\s*\(?\s*(>=|≥|>)?(?:==?|~)?\s*v?({number})\b"
         r"(\s*\+|\s*(?:or|and)\s+(?:higher|above|newer|later|up)|[ \t]*[-–][ \t]*v?\d|"  # noqa: RUF001
