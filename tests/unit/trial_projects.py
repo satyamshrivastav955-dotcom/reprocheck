@@ -25,7 +25,7 @@ class MemoryTree(Tree):
 
     def __init__(
         self,
-        files: Mapping[str, str],
+        files: Mapping[str, str | bytes],
         *,
         left_out: Iterable[str] = (),
         executable: Iterable[str] = (),
@@ -34,7 +34,10 @@ class MemoryTree(Tree):
         own: bool = True,
         day: date | None = None,
     ) -> None:
-        self.content = {path: text.encode("utf-8") for path, text in files.items()}
+        self.content = {
+            path: text if isinstance(text, bytes) else text.encode("utf-8")
+            for path, text in files.items()
+        }
         marked = set(executable)
         super().__init__(
             name, (Entry(path, len(data), path in marked) for path, data in self.content.items())
@@ -127,11 +130,11 @@ def git(root: Path, *arguments: str) -> str:
     return done.stdout.decode("utf-8", "replace").strip()
 
 
-def write(root: Path, files: Mapping[str, str]) -> None:
+def write(root: Path, files: Mapping[str, str | bytes]) -> None:
     for name, text in files.items():
         path = root / name
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding="utf-8", newline="\n")
+        path.write_bytes(text if isinstance(text, bytes) else text.encode("utf-8"))
 
 
 def make_repo(root: Path, files: Mapping[str, str], later: Mapping[str, str] | None = None) -> Path:

@@ -1186,6 +1186,51 @@ CASES |= {
         "README.md:3 asks for cv2, but the package is called opencv-python.",
         step="install",
     ),
+    "Java file in an old encoding": Case(
+        {"A.java": b"// caf\xe9\nclass A {}", "B.java": "class B {}"},
+        "./A.java:1: error: unmappable character (0xE9) for encoding UTF-8\n// caf\n      ^",
+        "encoding",
+        "A.java is saved in an old Windows encoding, and Java reads UTF-8.",
+        "Save it as UTF-8 in your editor.",
+        step="build",
+    ),
+    "Python file in an old encoding": Case(
+        {"a.py": b"# caf\xe9\nprint(1)", "b.py": b"# \xe9"},
+        '  File "/home/dev/app/a.py", line 1\nSyntaxError: Non-UTF-8 code starting with '
+        "'\\xe9' on line 1, but no encoding declared",
+        "encoding",
+        "a.py and b.py are saved in an old Windows encoding, and Python reads UTF-8.",
+        "Save them as UTF-8 in your editor.",
+        step="start",
+    ),
+    "file that Git LFS holds": Case(
+        {
+            ".gitattributes": "*.wav filter=lfs diff=lfs merge=lfs -text\n",
+            "a.test.js": "",
+            "long.wav": "version https://git-lfs.github.com/spec/v1\noid sha256:"
+            + "a" * 64
+            + "\nsize 2398244\n",
+        },
+        "KEY_A is not set; accepting calls will fail\n"
+        "Error: expected mono test audio, got 11891 channels",
+        "large-files",
+        "long.wav is in Git LFS, and this check does not have the content.",
+        "Run git lfs pull in the project and check that folder.",
+        fault="room",
+    ),
+    "key that is copied while it is empty": Case(
+        {
+            "a.py": 'import os\nos.environ["KEY_A"] = os.getenv("KEY_A")\n',
+            ".env.example": "KEY_A=your-key\n",
+        },
+        'Traceback (most recent call last):\n  File "/home/dev/app/a.py", line 2, in <module>\n'
+        '    os.environ["KEY_A"] = os.getenv("KEY_A")\nTypeError: str expected, not NoneType',
+        "variable",
+        "a.py:2 needs the variable KEY_A, as .env.example says.",
+        "worksthere --env KEY_A=...",
+        step="start",
+        fault="known",
+    ),
     "server on the author's own address": Case(
         {
             "api.csproj": "<Project />",

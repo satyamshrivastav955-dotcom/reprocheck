@@ -7,16 +7,19 @@ name such as ``aux.c`` or a hook script cannot do anything here.
 from __future__ import annotations
 
 import itertools
+import os
+import posixpath
 import re
 import shutil
 import subprocess
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from pathlib import Path
-from typing import Any, Final
+from typing import IO, Any, Final
 
 from ..source import find_tool
+from . import largefiles
 from .gitcopy import GitError, commit_day, public_address, run_git, tidy
 from .tree import Entry, Tree, mentions_submodules, needs_history, reads_old_files
 
@@ -258,6 +261,7 @@ class CommitTree(Tree):
         self._numbers = itertools.count()
         self._stores: list[_Store] = []
         self._objects: dict[str, tuple[_Store, str]] = {}
+        self._large: dict[str, Path] = {}
         try:
             store = self._open(link.url, ref)
             super().__init__(link.name, self._entries(store, ""))
@@ -265,6 +269,7 @@ class CommitTree(Tree):
             self.absent_submodules = tuple(path for path, _ in store.modules())
             if self.absent_submodules and mentions_submodules(self):
                 self._add_submodules(store, "")
+            self._add_large_files()
             if needs_history(self):
                 store.deepen(whole=reads_old_files(self))
         except BaseException:
@@ -327,9 +332,39 @@ class CommitTree(Tree):
             path for path in self.absent_submodules if path not in self.submodules
         )
 
+    def _add_large_files(self) -> None:
+        """Put the content of files in Git LFS where git has only their checksum."""
+
+        rules = [path for path in self.entries if posixpath.basename(path) == ".gitattributes"]
+        if not any("filter=lfs" in (self.text(path) or "") for path in rules):
+            return
+        wanted: dict[str, dict[str, int]] = {}
+        names: dict[str, tuple[str, int]] = {}
+        for path, entry in self.entries.items():
+            if entry.link is None and 100 < entry.size < 1000:
+                found = largefiles.pointer(self.read(path))
+                if found is not None:
+                    names[path] = found
+                    wanted.setdefault(self._objects[path][0].url, {})[found[0]] = found[1]
+        have: dict[str, Path] = {}
+        for url, files in wanted.items():
+            have |= largefiles.download(url, files, self._base / "large")
+        for path, (name, size) in names.items():
+            if name in have:
+                self._large[path] = have[name]
+                self.entries[path] = replace(self.entries[path], size=size)
+
     def read(self, path: str) -> bytes:
+        if path in self._large:
+            return self._large[path].read_bytes()
         store, name = self._objects[path]
         return store.content(name)
+
+    def stream(self, path: str) -> tuple[int, IO[bytes]]:
+        if path not in self._large:
+            return super().stream(path)
+        stream = self._large[path].open("rb")
+        return os.fstat(stream.fileno()).st_size, stream
 
     def last_change(self) -> date | None:
         return commit_day(self._stores[0].location, self._stores[0].commit)
