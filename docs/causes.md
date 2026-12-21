@@ -37,7 +37,7 @@ The second row matters: a project that needs an API key and says so in its READM
 | `login` | app.py:9 needs a login at Google Cloud, and nothing tells people about it. | Say in the README which account people need. |
 | `name-clash` | random.py has the same name as Python's own module, so Python loads the file instead. | `git mv random.py my_random.py` |
 | `runtime-version` | app.py:4 uses cgi, which Python 3.13 removed. | `echo 3.12 > .python-version` |
-| `system-package` | It needs libGL.so.1, and nothing tells people to install it. | Mention `sudo apt install libgl1` in the README. |
+| `system-package` | app.py:3 needs the program ffmpeg, and nothing tells people to install it. | Mention `sudo apt install ffmpeg` in the README. |
 | `service` | It needs PostgreSQL on port 5432, and nothing tells people to start it. | Mention it, or add a compose.yml that starts it. |
 | `language-data` | app.py:3 needs the spaCy model en_core_web_sm, and nothing tells people to download it. | Mention the download command in the README. |
 | `lockfile` | go.sum does not match go.mod. | `go mod tidy` |
@@ -83,6 +83,8 @@ you see which tests failed.
 - `not-installed`: only the README says which package to install. The check installs it.
 - `run-first` and `language-data`: the README tells people to do it first. The check does it.
 - `browser`: Playwright downloads its browsers with a command of its own. The check runs it.
+- `system-package`: a library such as libGL.so.1, which every Linux desktop has and a server does
+  not. The check installs it and says so.
 - `login`: the README says which account people need.
 - `secret-file`: the README explains how to create the file.
 
