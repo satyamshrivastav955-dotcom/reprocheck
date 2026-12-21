@@ -632,6 +632,24 @@ def test_a_new_room_keeps_only_the_better_explanation(scripted: Callable[..., Re
     assert [room.image.split("python")[1][:4] for room in ScriptedRoom.rooms] == ["3.12", "3.9-"]
 
 
+def test_what_the_files_prove_is_no_guess(scripted: Callable[..., Report], tmp_path: Path) -> None:
+    workflow = (
+        "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n"
+        "    steps:\n      - uses: actions/checkout@v4\n      - run: make everything\n"
+        "      - run: python -m pytest -x\n"
+    )
+    files = {**PY, ".gitignore": "helper.py\n", ".github/workflows/ci.yml": workflow}
+    root = make_repo(tmp_path / "app", files, {"helper.py": "X = 1"})
+    fails = (1, MISSING[1] + "==== 3 failed, 1 passed in 0.10s ====\n")
+
+    part = scripted(
+        FolderTree(root), {"make everything": [(2, "strange\n")] * 3, "pytest": [fails] * 6}
+    ).parts[0]
+
+    assert part.verdict is Verdict.BROKEN
+    assert [cause.id for cause in part.causes] == ["not-committed"]
+
+
 def test_a_version_that_nobody_published_is_not_blamed_on_python(
     scripted: Callable[..., Report],
 ) -> None:
