@@ -851,6 +851,14 @@ def _wanted(folder: Folder, found: Imports, notebooks: list[str]) -> list[str]:
     )
 
 
+# Code is left out of these on purpose, so they stop with an error for everybody.
+_TO_FILL_IN: Final = re.compile(
+    r"(?:^|/)(?:blanks?|exercises?|assignments?|homeworks?|students?|unsolved)/|"
+    r"[_-](?:blank|exercises?|students?)\.ipynb$",
+    re.IGNORECASE,
+)
+
+
 def _own_notebooks(folder: Folder, part: Part) -> list[str]:
     """The notebooks that can run here; the others are only mentioned."""
 
@@ -870,6 +878,10 @@ def _own_notebooks(folder: Folder, part: Part) -> list[str]:
             others.setdefault("made for Google Colab", []).append(path)
         else:
             kept.append(path)
+    blank = [path for path in kept if _TO_FILL_IN.search(path)]
+    if blank and len(blank) < len(kept):
+        kept = [path for path in kept if path not in blank]
+        others["for readers to fill in"] = blank
     for reason, names in others.items():
         verb = "is" if len(names) == 1 else "are"
         pronoun = "it was" if len(names) == 1 else "they were"

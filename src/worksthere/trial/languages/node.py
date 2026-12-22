@@ -221,7 +221,7 @@ def recipe(folder: Folder, hint: str = "") -> Part | None:
         language="node",
         runtime=f"Node {version}",
         manager=manager,
-        image=f"node:{version}-bookworm",
+        image=f"node:{version}-{'bullseye' if version in {'12', '14'} else 'bookworm'}",
         notes=notes,
         env={
             "npm_config_update_notifier": "false",
