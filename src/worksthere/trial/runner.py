@@ -910,7 +910,11 @@ class _Attempt:
         ]
         for cause in self.known.values():
             if cause.fault != "project" and cause is not report.blocked:
-                report.notes.append(cause.headline)
+                report.notes.append(
+                    "It opens a window, so it ran with a screen that nobody can see."
+                    if cause.id == "display"
+                    else cause.headline
+                )
         report.warnings = [*self.part.warnings, *report.warnings]
         report.notes = [*self.part.notes, *report.notes]
         failed = report.failed
