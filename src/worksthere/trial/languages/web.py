@@ -115,7 +115,7 @@ def php_tools(folder: Folder, also: Iterable[str] = ()) -> str:
                 if re.fullmatch(r"ext-[\w-]+", name):
                     names.add(name.removeprefix("ext-").lower())
     names |= {name.lower() for name in also}
-    names -= {"none", "opcache", "mysql", "ereg", "mssql", "sybase_ct"}
+    names -= {"none", "opcache", "mysql", "sqlite", "ereg", "mssql", "sybase_ct"}
     return f"{_INSTALLER} @composer {' '.join(sorted(names - _BUILT_IN))}".rstrip()
 
 

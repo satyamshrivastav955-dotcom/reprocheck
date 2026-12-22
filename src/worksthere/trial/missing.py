@@ -191,6 +191,7 @@ _PATTERNS: Final[tuple[tuple[str, re.Pattern[str]], ...]] = tuple(
         ("program", r"[Ee]rror: (?P<name>(?:pg|mysql|gdal|krb5|geos)[_-]config) (?:executable )?"),
         ("program", r"make(?:\[\d+\])?: (?P<name>[\w.+-]+): No such file or directory"),
         ("program", r"(?:Warning|Error): not found: (?P<name>[\w.+-]+)\b"),
+        ("program", r"\bis `(?P<name>[\w.+-]+)` not installed\?"),
         (
             "tool",
             r"(?:make(?:\[\d+\])?|(?:/bin/)?(?:ba|da)?sh: (?:line )?\d+): "

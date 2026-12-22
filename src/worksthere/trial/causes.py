@@ -1234,6 +1234,9 @@ def _variable(e: Evidence) -> Cause | None:
                 continue
             if used is None and number not in {2, 3, 4, 5, 7, 8}:
                 continue
+            if used is None and number == 8 and "_" not in name:
+                # "JNDI environment is not available" is not about a variable.
+                continue
             name = _asked_for(e, name, line)
             used = variable_use(e.facts, name)
             return _variable_cause(e, name, used or e.at(match.start()))
@@ -1306,7 +1309,8 @@ def variable_use(facts: Facts, name: str) -> str | None:
 
 _REFUSED: Final = re.compile(
     r"(?:ECONNREFUSED|[Cc]onnection refused|[Cc]ould not connect|[Cc]an't connect|"
-    r"actively refused|failed: Connection refused|connect: connection refused)"
+    r"actively refused|failed: Connection refused|connect: connection refused|"
+    r"connection to server on socket)"
 )
 
 
@@ -1387,7 +1391,12 @@ def _service_cause(e: Evidence, name: str, position: int, host: str = "") -> Cau
     service, documented = e.facts.service(name)
     where = e.at(position)
     port = f" on port {service.ports[0]}" if service.ports else ""
-    repairs = () if e.local else (Repair("service", (host,) if host else (), service),)
+    repairs: tuple[Repair, ...] = ()
+    if not e.local:
+        repairs = (Repair("service", (host,) if host else (), service),)
+    if repairs and "connection to server on socket" in e.output:
+        # The service runs beside the project, where it is reached through the network only.
+        repairs += (Repair("variable", ("PGHOST=localhost", "PGUSER=postgres")),)
     if documented:
         return Cause(
             "service",
