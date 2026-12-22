@@ -1469,6 +1469,19 @@ CASES |= {
         "app has packages of its own, which have to be installed there too.",
         fault="known",
     ),
+    "scripts of folders with packages of their own": Case(
+        {
+            "package.json": '{"scripts": {"test": "npm run build --prefix one/code && '
+            'npm run build --prefix two"}, "devDependencies": {"tsx": "1"}}',
+            "one/code/package.json": '{"devDependencies": {"typescript": "^7"}}',
+            "two/package.json": '{"devDependencies": {"typescript": "^7"}}',
+        },
+        "> npm run build --prefix one/code && npm run build --prefix two\n\n> build\n> tsc\n\n"
+        "sh: 1: tsc: not found\n",
+        "not-installed",
+        "one/code and two have packages of their own, which have to be installed there too.",
+        fault="known",
+    ),
     "path for Windows": Case(
         {
             "UnitTests/T.cs": "",

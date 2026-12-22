@@ -1008,6 +1008,8 @@ def _node_program(e: Evidence, name: str) -> Cause | None:
         Folder(e.facts.tree).json("package.json")
     ):
         return None
+    if cause := _prefixes(e, package):
+        return cause
     its = "it" if package == name else f"its package {package}"
     told = _told(e, package)
     return Cause(
@@ -1226,6 +1228,40 @@ def _apart(e: Evidence, package: str, where: str) -> Cause | None:
             )
         folder = posixpath.dirname(folder)
     return None
+
+
+def _prefixes(e: Evidence, package: str) -> Cause | None:
+    """Scripts of folders that have packages of their own: "npm run build --prefix docs"."""
+
+    named = re.findall(
+        r"(?:--prefix|--cwd|-C|--dir|\bcd)[ =](?:\./)?([\w./-]+)(?= |$)", e.output, re.MULTILINE
+    )
+    lists = {
+        folder.rstrip("/"): dependencies(e.facts.here.json(f"{folder.rstrip('/')}/package.json"))
+        for folder in dict.fromkeys(named)
+        if ".." not in folder
+    }
+    if not any(package in names for names in lists.values()):
+        return None
+    folders = [folder for folder, names in lists.items() if names]
+    several = len(folders) > 1
+    return Cause(
+        "not-installed",
+        f"{listed(folders)} {'have' if several else 'has'} packages of "
+        f"{'their' if several else 'its'} own, which have to be installed there too.",
+        "known",
+        subject=", ".join(folders),
+        repairs=(
+            Repair(
+                "project",
+                tuple(
+                    f"cd {shlex.quote(e.facts.here.full(folder))} && "
+                    f"{manager_of(Folder(e.facts.tree, e.facts.here.full(folder)))[0]} install"
+                    for folder in folders
+                ),
+            ),
+        ),
+    )
 
 
 def _node_install(e: Evidence, package: str, *, dev: bool) -> str:
