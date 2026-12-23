@@ -1681,6 +1681,17 @@ CASES |= {
         "environment.yml:3 asks for numpi=1.0, which conda cannot find.",
         step="install",
     ),
+    "package that needs another one while it is built": Case(
+        {"requirements.txt": "mmyolo\n", "a.py": ""},
+        "Collecting mmyolo@ git+https://github.com/onuralpszr/mmyolo.git\n"
+        "  Getting requirements to build wheel: finished with status 'error'\n"
+        '        File "/tmp/pip-build-env-2juk/overlay/lib/setuptools/build_meta.py", line 317\n'
+        "      ModuleNotFoundError: No module named 'torch'\n",
+        "build-needs",
+        "mmyolo needs torch while it is built, but does not say so, and pip builds it without.",
+        "pip install torch",
+        step="install",
+    ),
     "GTK without a screen": Case(
         {"Cargo.toml": "[package]\nname = 'a'\n"},
         'init_test failed: BoolError { message: "Failed to initialize GTK" }\n',
