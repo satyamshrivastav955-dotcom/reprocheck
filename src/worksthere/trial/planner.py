@@ -408,6 +408,9 @@ def _from_job(recipe: Part, job: Job, here: Folder) -> Part | None:
         warnings=[],
         alternative=None,
     )
+    if any(re.search(r"\btox-gh\b|\btox-gh-actions\b", line.command) for line in lines):
+        # With this variable, tox runs only what belongs to the Python version of the job.
+        planned.env["GITHUB_ACTIONS"] = "true"
     if job.of("browser"):
         planned.notes.append("Browser tests from the workflow were not run.")
     if job.image and recipe.language == "c":

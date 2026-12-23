@@ -1809,6 +1809,13 @@ CASES |= {
 }
 
 
+def test_a_path_in_the_name_of_a_test_that_passed_is_no_problem() -> None:
+    files = {"tests/test_a.py": "URL = 'whoosh:///home/search/index'\n"}
+    output = "tests/test_a.py::test_url[whoosh:///home/search/index] PASSED [ 97%]\n"
+
+    assert explain(files, output, step="test", command="pytest") is None
+
+
 def test_an_environment_is_not_always_a_variable() -> None:
     output = "  - @ConditionalOnJndi JNDI environment is not available (OnJndiCondition)\n"
 

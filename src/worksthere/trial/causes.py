@@ -1463,6 +1463,10 @@ def _own_path(e: Evidence) -> Cause | None:
         path = match[0].rstrip(".,;:)]")
         if path.startswith(("/home/dev", e.project)):
             continue
+        if "://" in e.output[max(0, match.start() - 3) : match.start() + 1]:
+            # A part of an address, such as sqlite:///home/me/a.db in a list of tests.
+            if re.search(r"\bPASSED\b|\bok$", _line_at(e.output, match.start())):
+                continue
         used = _text_use(e.facts, path)
         if used is not None:
             return own_path(used, path)
