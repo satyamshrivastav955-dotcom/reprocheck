@@ -577,6 +577,13 @@ def _java_runtime(e: Evidence) -> Cause | None:
     elif match := re.search(r"Unsupported class file major version (\d+)", e.output):
         wanted = max((n for n in versions.JAVA_MAJORS if n < int(match[1]) - 44), default=8)
         why = f"The project's build tools are too old for Java {current}."
+    elif match := re.search(
+        r"Java \d+ \(\d+\) is not supported by the current version of Byte Buddy which "
+        r"officially supports Java (\d+)",
+        e.output,
+    ):
+        wanted = max((n for n in versions.JAVA_MAJORS if n <= int(match[1])), default=8)
+        why = f"The library that its tests use for mocks is too old for Java {current}."
     elif match := re.search(r"wrong version (\d+)\.0, should be \d+", e.output):
         wanted = int(match[1]) - 44
         why = f"A dependency needs Java {wanted}, not Java {current}."

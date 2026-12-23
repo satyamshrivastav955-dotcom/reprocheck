@@ -1536,6 +1536,15 @@ CASES |= {
         command="python agent.py",
         fault="known",
     ),
+    "mocks for an older Java": Case(
+        {"pom.xml": "<project/>"},
+        "Caused by: java.lang.IllegalArgumentException: Java 21 (65) is not supported by the "
+        "current version of Byte Buddy which officially supports Java 20 (64) - update Byte Buddy "
+        "or set net.bytebuddy.experimental as a VM property\n",
+        "runtime-version",
+        "The library that its tests use for mocks is too old for Java 21.",
+        "echo 17 > .java-version",
+    ),
     "Java version that a badge names": Case(
         {
             "pom.xml": "<project/>",
