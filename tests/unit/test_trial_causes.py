@@ -1644,6 +1644,43 @@ CASES |= {
         step="build",
         fault="room",
     ),
+    "library that only Windows has": Case(
+        {"CMakeLists.txt": "project(a CXX)\ntarget_link_libraries(a ws2_32)\n", "a.cpp": ""},
+        "/usr/bin/ld: cannot find -lws2_32: No such file or directory\n",
+        "windows-only",
+        "The program is linked with ws2_32, which only Windows has.",
+        step="build",
+    ),
+    "conda environment from Windows": Case(
+        {
+            "environment.yml": "dependencies:\n  - python=3.9\n  - vs2015_runtime=14.27=h1\n",
+            "a.py": "",
+        },
+        "error    libmamba Could not solve for environment specs\n    The following package could "
+        "not be installed\n    └─ vs2015_runtime 14.27** h1 does not exist (perhaps a typo).\n",
+        "own-computer-line",
+        "environment.yml lists packages for Windows, such as vs2015_runtime, so only Windows can "
+        "use it.",
+        "conda env export --from-history > environment.yml",
+        step="install",
+    ),
+    "conda environment with exact builds": Case(
+        {
+            "environment.yml": "dependencies:\n  - python=3.9.1=h12_0\n  - boltons=23.0=py39_0\n",
+            "a.py": "",
+        },
+        "    ├─ boltons 23.0** py39_0 does not exist (perhaps a typo or a missing channel);\n",
+        "own-computer-line",
+        "environment.yml names the exact builds of one computer, and conda cannot find boltons.",
+        step="install",
+    ),
+    "conda package that does not exist": Case(
+        {"environment.yml": "dependencies:\n  - python=3.9\n  - numpi=1.0\n", "a.py": ""},
+        "    └─ numpi 1.0**  does not exist (perhaps a typo or a missing channel).\n",
+        "no-such-version",
+        "environment.yml:3 asks for numpi=1.0, which conda cannot find.",
+        step="install",
+    ),
     "GTK without a screen": Case(
         {"Cargo.toml": "[package]\nname = 'a'\n"},
         'init_test failed: BoolError { message: "Failed to initialize GTK" }\n',

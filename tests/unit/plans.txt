@@ -93,7 +93,7 @@ def test_a():
 --- plan
 Python 3.11 · conda in ghcr.io/astral-sh/uv:python3.11-bookworm
 root: install micromamba
-install: micromamba create -y -q -p /home/dev/env -f environment.yml
+install: micromamba create -y -p /home/dev/env -f environment.yml
 install: uv pip install pytest
 test: pytest (or: python -m pytest)
 warning: pytest is not declared. Add it to the project's development dependencies.
