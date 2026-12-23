@@ -1663,6 +1663,9 @@ def _cmake_modules(e: Evidence) -> Cause | None:
         "It uses C++20, and CMake 3.28 and newer can build that with Ninja only, not with make"
         + (f", as {said} says." if said else "."),
         "known" if said else "project",
+        details=("C++ modules also need GCC 14 or Clang 16, or a newer one.",)
+        if "CXX_MODULES" in (e.facts.here.text("CMakeLists.txt") or "")
+        else (),
         fix=("cmake -S . -B build -G Ninja",),
         subject="ninja",
         repairs=()
