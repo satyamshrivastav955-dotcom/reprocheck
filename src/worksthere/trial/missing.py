@@ -197,6 +197,10 @@ _PATTERNS: Final[tuple[tuple[str, re.Pattern[str]], ...]] = tuple(
             r"(?:make(?:\[\d+\])?|(?:/bin/)?(?:ba|da)?sh: (?:line )?\d+): "
             r"(?P<name>/[\w./+-]*/[\w.+-]+): (?:No such file|not found)",
         ),
+        (
+            "tool",
+            r"^\S+\.sh: line \d+: (?P<name>/[\w./+-]*/[\w.+-]+): No such file",
+        ),
         # Shell commands that name a file
         (
             "file",

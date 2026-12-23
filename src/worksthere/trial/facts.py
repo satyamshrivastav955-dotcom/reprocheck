@@ -154,6 +154,8 @@ class Facts:
 
         books = [path for path in self.tree.entries if path.endswith(".ipynb")]
         texts = [*self.documents.values(), *(self.tree.text(path) or "" for path in books[:4])]
+        if books and all(re.search(r"(?:^|[/_-])colab\b", path, re.I) for path in books):
+            return True
         return bool(books) and any("colab.research.google.com/" in text for text in texts)
 
     def documented(self, *names: str) -> str | None:

@@ -990,6 +990,7 @@ def _entry(folder: Folder, found: Imports, packaged: bool) -> tuple[str, str] | 
             name
             for name in scripts
             if name not in {"setup.py", "conftest.py", "__init__.py", "config.py", "settings.py"}
+            and not re.search(r"^(?:code_?)?(?:format|lint|release|bump|changelog)", name)
         ]
         guarded = [name for name in own if "__main__" in (folder.text(name) or "")]
         names = guarded if len(guarded) == 1 else (own if len(own) == 1 else [])

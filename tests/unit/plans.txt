@@ -1075,6 +1075,51 @@ install: cargo fetch
 build: cargo build --workspace (or: cargo build --workspace --all-features)
 test: cargo test --workspace (or: cargo test --workspace --all-features)
 
+=== java exercises that repeat a name
+--- one/Main.java
+public class Main {}
+--- two/Main.java
+public class Main {}
+--- plan
+Java 21 in eclipse-temurin:21-jdk
+build: find . -name '*.java' > /tmp/sources; bad=0; while IFS= read -r file; do javac -d "$(mktemp -d)" -sourcepath "$(dirname "$file")" "$file" || bad=1; done < /tmp/sources; exit $bad
+
+=== python module for a board
+--- micropython.cmake
+--- driver.c
+--- codeformat.py
+if __name__ == "__main__": pass
+--- plan
+Python 3.12 · pip in ghcr.io/astral-sh/uv:python3.12-bookworm
+refused: It is built into MicroPython for a board, as micropython.cmake shows, and this check has no board.
+tool: python -m venv /home/dev/venv
+check: python -m compileall -q .
+
+=== workflow that puts the project in a folder
+--- go.mod
+module example.com/shop
+go 1.22
+--- a_test.go
+--- .github/workflows/ci.yml
+on: push
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: src/github.com/me/shop
+      - run: |
+          export GOPATH=$(pwd)
+          cd src/github.com/me/shop
+          ./hack/build.sh
+          ./hack/test-all.sh
+--- plan
+Go 1.22 · modules in golang:1.22-bookworm
+build: ./hack/build.sh
+test: ./hack/test-all.sh
+else: go build ./... ; go test ./...
+
 === java gradle
 --- build.gradle.kts
 plugins { java }
@@ -1097,7 +1142,7 @@ public class Main {
 }
 --- plan
 Java 21 in eclipse-temurin:21-jdk
-build: find . -name '*.java' > /tmp/sources && javac -d /tmp/classes @/tmp/sources
+build: find . -name '*.java' -printf '"%p"\n' > /tmp/sources && javac -d /tmp/classes @/tmp/sources
 start: java -cp /tmp/classes Main (may stay up, only a hint)
 
 === java loose swing
@@ -1108,7 +1153,7 @@ public class Main {
 }
 --- plan
 Java 21 in eclipse-temurin:21-jdk
-build: find . -name '*.java' > /tmp/sources && javac -d /tmp/classes @/tmp/sources
+build: find . -name '*.java' -printf '"%p"\n' > /tmp/sources && javac -d /tmp/classes @/tmp/sources
 
 === java loose two
 --- A.java
@@ -1117,7 +1162,7 @@ class A { public static void main(String[] a) {} }
 class B { public static void main(String[] a) {} }
 --- plan
 Java 21 in eclipse-temurin:21-jdk
-build: find . -name '*.java' > /tmp/sources && javac -d /tmp/classes @/tmp/sources
+build: find . -name '*.java' -printf '"%p"\n' > /tmp/sources && javac -d /tmp/classes @/tmp/sources
 
 === java maven
 --- pom.xml
