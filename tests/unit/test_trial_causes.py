@@ -171,6 +171,63 @@ CASES = {
         "The project's build tools are too old for Node 17 and newer.",
         "echo 16 > .nvmrc",
     ),
+    "module that this Python does not have yet": Case(
+        {**PY, ".python-version": "3.9\n", "app.py": "import tomllib\n"},
+        TRACE.format(file="app.py", line=1) + "ModuleNotFoundError: No module named 'tomllib'",
+        "runtime-version",
+        "app.py:1 uses tomllib, which Python 3.9 does not have yet.",
+        "echo 3.11 > .python-version",
+        details=(".python-version allows Python 3.9.",),
+    ),
+    "statement that this Python does not know yet": Case(
+        {**PY, ".python-version": "3.9\n", "app.py": "match 1:\n    case 1: pass\n"},
+        '  File "$PROJECT/app.py", line 1\n    match 1:\n          ^\nSyntaxError: invalid syntax',
+        "runtime-version",
+        "app.py:1 uses a match statement, which Python 3.9 does not have yet.",
+        "echo 3.10 > .python-version",
+    ),
+    "text that this Python does not understand yet": Case(
+        {**PY, ".python-version": "3.11\n", "app.py": 'd = {}\nprint(f"{d.get("a")}")\n'},
+        '  File "$PROJECT/app.py", line 2\n    print(f"{d.get("a")}")\n                    ^\n'
+        "SyntaxError: f-string: unmatched '('",
+        "runtime-version",
+        "app.py:2 is written in a way that Python 3.11 does not understand yet.",
+        "echo 3.12 > .python-version",
+    ),
+    "function that this Node does not have yet": Case(
+        {**JS, ".nvmrc": "16\n"},
+        "$PROJECT/src/App.js:3\nfetch('/')\n^\n\nReferenceError: fetch is not defined\n"
+        "    at Object.<anonymous> ($PROJECT/src/App.js:3:1)\n",
+        "runtime-version",
+        "src/App.js:3 uses fetch, which Node 16 does not have yet.",
+        "echo 18 > .nvmrc",
+    ),
+    "crate that needs a newer Rust": Case(
+        {
+            "Cargo.toml": '[package]\nname = "a"\nversion = "0.1.0"\n',
+            "rust-toolchain": "1.70\n",
+            "src/main.rs": "fn main() {}\n",
+        },
+        "error: package `clap_builder v4.5.0` cannot be built because it requires rustc 1.74 or "
+        "newer, while the currently active rustc version is 1.70.0\n",
+        "runtime-version",
+        "clap_builder needs Rust 1.74 or newer, and the project uses Rust 1.70.",
+        "echo 1.74 > rust-toolchain",
+        step="build",
+    ),
+    "code that needs the nightly Rust": Case(
+        {
+            "Cargo.toml": '[package]\nname = "a"\nversion = "0.1.0"\n',
+            "src/main.rs": "#![feature(test)]\nfn main() {}\n",
+        },
+        "error[E0554]: `#![feature]` may not be used on the stable release channel\n"
+        " --> src/main.rs:1:12\n",
+        "runtime-version",
+        "The project uses features that only the nightly Rust compiler has.",
+        "echo nightly > rust-toolchain",
+        step="build",
+        details=("Nothing in the project says which Rust it needs.",),
+    ),
     # 5. letter case
     "letter case in an import": Case(
         JS,

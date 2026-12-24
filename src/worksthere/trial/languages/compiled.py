@@ -63,13 +63,16 @@ def rust(folder: Folder, hint: str = "") -> Part | None:
     part = Part(
         folder=folder.path,
         language="rust",
-        runtime=f"Rust {request.version if request else 'stable'}",
+        runtime=f"Rust {forced(hint) or (request.version if request else 'stable')}",
         manager="cargo",
         image="rust:1-bookworm",
         env={"CARGO_TERM_COLOR": "never", "CARGO_INCREMENTAL": "0"},
         programs=("cargo",),
     )
-    if request is None and hint.startswith("nightly"):
+    if wanted := forced(hint):
+        # Stronger than the project's own rust-toolchain file.
+        part.env["RUSTUP_TOOLCHAIN"] = wanted
+    elif request is None and hint.startswith("nightly"):
         part.runtime = "Rust nightly"
         part.env["RUSTUP_TOOLCHAIN"] = "nightly"
     if re.search(r"prost|tonic|protobuf", text):
@@ -317,10 +320,9 @@ def dotnet(folder: Folder, hint: str = "") -> Part | None:
     if classic or windows or re.search(r"<Use(?:WPF|WindowsForms)>\s*true", text, re.IGNORECASE):
         part.refusal = "It is built for Windows only, and the clean room runs Linux."
         return part
-    what = f" {solutions[0]}" if len(solutions) > 1 else ""
-    if not solutions and len(projects) > 1:
-        what = f" {projects[0]}"
-    source = solutions[0] if solutions else projects[0]
+    source = solutions[0] if solutions else _main_project(folder, projects)
+    alone = len(solutions or projects) == 1 and "/" not in source
+    what = "" if alone else f" {source}"
     part.steps += [
         Step("install", f"dotnet restore{what}", source),
         Step("build", f"dotnet build{what} --no-restore", source),
@@ -328,6 +330,16 @@ def dotnet(folder: Folder, hint: str = "") -> Part | None:
     if re.search(r"Microsoft\.NET\.Test\.Sdk|xunit|nunit|MSTest|TUnit", text):
         part.steps.append(Step("test", f"dotnet test{what} --no-build", "test projects"))
     return part
+
+
+def _main_project(folder: Folder, projects: list[str]) -> str:
+    """Without a solution: the tests, which also build what they test, or a program."""
+
+    for pattern in (r"Microsoft\.NET\.Test\.Sdk|TUnit", r"<OutputType>\s*(?:Win)?Exe|Sdk\.Web"):
+        for path in projects:
+            if re.search(pattern, folder.text(path) or "", re.IGNORECASE):
+                return path
+    return projects[0]
 
 
 class _Hint:

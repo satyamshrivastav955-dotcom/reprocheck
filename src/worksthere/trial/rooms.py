@@ -246,9 +246,11 @@ def find_engine() -> Engine | None:
     """
 
     stopped = None
+    # For computers that have both.
+    chosen = os.environ.get("WORKSTHERE_ENGINE", "").lower()
     for title in ("Docker", "Podman"):
         program = shutil.which(title.lower())
-        if program is None:
+        if program is None or chosen and chosen != title.lower():
             continue
         try:
             completed = subprocess.run(
@@ -666,6 +668,8 @@ class LocalRoom:
 
     def _missing_program(self, path: str) -> str | None:
         for name in self.part.programs:
+            if name == "python" and self.part.interpreter:
+                continue
             names = (name, "python3") if name == "python" else (name,)
             if not any(shutil.which(item, path=path) for item in names):
                 return name

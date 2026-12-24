@@ -15,11 +15,16 @@ from .plan import Service, variables
 from .system import SERVICES, known_service
 from .tree import Folder, FolderTree, Tree
 
+# Texts for people, and scripts that set a computer up.  A list of packages is neither.
 _DOCUMENTS: Final = re.compile(
-    r"^(?:readme|install|installation|contributing|development|developing|hacking|setup|usage|"
-    r"getting[-_]?started|building|build|quickstart|requirements)\b[^/]*$|"
+    r"^(?!requirements[^/]*\.(?:txt|in)$)(?:readme|install|installation|contributing|development|"
+    r"developing|hacking|setup|usage|getting[-_]?started|building|build|quickstart|bootstrap|"
+    r"requirements)\b[^/]*(?<!\.py)(?<!\.cfg)(?<!\.rs)(?<!\.xml)(?<!\.gradle)(?<!\.kts)$|"
     r"^(?:\.github|docs?|documentation|wiki)/[^/]*(?:readme|install|contribut|develop|setup|"
-    r"getting|build|quick|start|usage|config|environment)[^/]*\.(?:md|rst|txt|adoc|mdx)$",
+    r"getting|build|quick|start|usage|config|environment)[^/]*\.(?:md|rst|txt|adoc|mdx)$|"
+    r"^(?:\.devcontainer/)?(?:Dockerfile[^/]*|Aptfile|apt\.txt|packages\.txt|Brewfile|"
+    r"shell\.nix|flake\.nix|Vagrantfile)$|^(?:scripts?|tools|bin)/[^/]*(?:setup|install|bootstrap)"
+    r"[^/]*\.(?:sh|bash)$",
     re.IGNORECASE,
 )
 _ENV_EXAMPLES: Final[tuple[str, ...]] = (

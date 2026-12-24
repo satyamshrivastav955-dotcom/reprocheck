@@ -17,6 +17,7 @@ from .counts import Counts
 from .facts import Absent, Facts
 from .missing import Miss, candidates, misses, place, relative
 from .plan import Part, Service, Step
+from .pyimports import Imports, scan
 from .rooms import Outcome
 
 
@@ -118,7 +119,16 @@ class Evidence:
     def where(self, miss: Miss) -> str:
         if miss.user and miss.user in self.facts.tree.entries:
             return f"{miss.user}:{miss.line}" if miss.line else miss.user
-        return self.at(miss.position)
+        found = self.at(miss.position)
+        if found or miss.kind not in {"python", "python-name"}:
+            return found
+        # The check of the import lines names a module, but not who imports it.
+        use = self.imports.outside.get(miss.name.split(".", 1)[0])
+        return f"{self.facts.here.full(use.file)}:{use.line}" if use is not None else ""
+
+    @cached_property
+    def imports(self) -> Imports:
+        return scan(self.facts.here, notebooks=True)
 
     def manifest(self, *names: str) -> str:
         """The project's file that lists dependencies."""
@@ -303,12 +313,17 @@ def _missing_file(e: Evidence) -> Cause | None:
     """Something exists on one computer only, under another name or outside the project."""
 
     for miss in e.misses:
-        absent = e.facts.absent(candidates(miss, e.part.folder, e.project))
-        if absent is not None:
-            cause = _absent(e, miss, absent)
-            if cause is not None and cause.key not in e.known:
-                return cause
+        cause = absent_file(e, miss)
+        if cause is not None and cause.key not in e.known:
+            return cause
     return _missing_by_name(e)
+
+
+def absent_file(e: Evidence, miss: Miss) -> Cause | None:
+    """Why a file that belongs to the project is not there for other people."""
+
+    absent = e.facts.absent(candidates(miss, e.part.folder, e.project))
+    return _absent(e, miss, absent) if absent is not None else None
 
 
 def _absent(e: Evidence, miss: Miss, absent: Absent) -> Cause | None:
@@ -758,17 +773,20 @@ def _own_path(e: Evidence) -> Cause | None:
         if path.startswith(("/home/dev", e.project)):
             continue
         used = _text_use(e.facts, path)
-        if used is None:
-            continue
-        shown = path.replace("\\\\", "\\")
-        return Cause(
-            "own-path",
-            f"{used} uses {shown}, a folder on one person's computer.",
-            fix=("Use a path that starts in the project's own folder.",),
-            where=used,
-            subject=shown,
-        )
+        if used is not None:
+            return own_path(used, path)
     return None
+
+
+def own_path(where: str, path: str) -> Cause:
+    shown = path.replace("\\\\", "\\")
+    return Cause(
+        "own-path",
+        f"{where} uses {shown}, a folder on one person's computer.",
+        fix=("Use a path that starts in the project's own folder.",),
+        where=where,
+        subject=shown,
+    )
 
 
 def _text_use(facts: Facts, path: str) -> str | None:
@@ -962,10 +980,12 @@ __all__ = [
     "Evidence",
     "HOME_PATH",
     "Repair",
+    "absent_file",
     "case_edits",
     "diagnose",
     "essence",
     "failed_tests",
     "missing_folder",
+    "own_path",
     "variable_use",
 ]

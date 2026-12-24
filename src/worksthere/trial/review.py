@@ -15,10 +15,12 @@ from functools import cached_property
 from pathlib import Path
 from typing import Final
 
-from .causes import HOME_PATH, Cause, case_edits
+from .causes import HOME_PATH, Cause, Evidence, absent_file, case_edits, own_path
 from .facts import Facts
 from .languages.base import make_targets
 from .missing import Miss, candidates
+from .plan import Part, Step
+from .rooms import Outcome
 from .tree import Folder
 
 _MAX_FILES: Final[int] = 2500
@@ -29,9 +31,12 @@ _CODE: Final = re.compile(
 _SCRIPT: Final = re.compile(r"\.(?:[cm]?[jt]sx?|vue|svelte)$")
 _NATIVE: Final = re.compile(r"\.(?:c|h|cc|cpp|cxx|hpp)$")
 _ELSEWHERE: Final = re.compile(
-    r"(?:^|/)(?:tests?|__tests__|spec|specs|e2e|testdata|fixtures?|docs?|examples?|samples?|"
-    r"node_modules|vendor|third_party|dist|build|\.\w+)/|(?:^|/)(?:test_[^/]*|conftest\.py|"
-    r"[^/]*[._-](?:test|spec|tests)\.\w+)$|\.d\.ts$|\.min\.js$"
+    r"(?:^|/)(?:testdata|test_data|fixtures?|__mocks__|docs?|examples?|samples?|templates?|"
+    r"node_modules|vendor|third_party|dist|build|\.\w+)/|\.d\.ts$|\.min\.js$"
+)
+_TESTS: Final = re.compile(
+    r"(?:^|/)(?:tests?|__tests__|specs?|e2e)/|(?:^|/)(?:test_[^/]*|conftest\.py|"
+    r"[^/]*[._-](?:test|spec|tests)\.\w+)$"
 )
 _COMMENT: Final = re.compile(r"^\s*(?:#(?!include|import)|//|\*|/\*|<!--|--|%|;)")
 _IMPORT: Final = re.compile(
@@ -41,6 +46,22 @@ _INCLUDE: Final = re.compile(r"^\s*#\s*include\s*\"([^\"\n]+)\"")
 _FILE_NAME: Final = re.compile(
     r"['\"]((?:\./)?[\w./ -]{1,120}\.(?:csv|tsv|json|txt|xlsx?|png|jpe?g|gif|svg|ico|db|sqlite3?|"
     r"ya?ml|toml|html|css|pkl|pickle|pth?|h5|npy|npz|parquet|wav|mp3|ttf|ini|cfg|xml|sql))['\"]"
+)
+_USUAL: Final[frozenset[str]] = frozenset(
+    "HOME PATH USER TEMP TMP TMPDIR SHELL LANG TERM DISPLAY APPDATA LOCALAPPDATA USERPROFILE "
+    "PROGRAMFILES SYSTEMROOT VIRTUAL_ENV CONDA_PREFIX PWD HOSTNAME".split()
+)
+# A call that reads the file it names; one that may write it says nothing about others.
+_READS: Final = re.compile(
+    r"(?:\bopen|\bread_\w+|\bloadtxt|\bgenfromtxt|\bimread|\bimage\.load|\bImage\.open|\breadFile|"
+    r"\breadFileSync|\bcreateReadStream|\bfopen|\bfile_get_contents|\bifstream\s*\w*|"
+    r"\bFileReader|\bFile\.read|\bread\.csv|\breadRDS)\s*[({]\s*(?:pathlib\.)?(?:Path\(\s*)?"
+    r"[rRbBuU]{0,2}(?P<quote>['\"])(?P<name>[^'\"\n]{1,200})(?P=quote)\s*"
+    r"(?:\)|\}|,\s*(?:['\"](?:r[bt]?|utf-?8)['\"]|\w+\s*=|[({]))"
+)
+_WRITES: Final = re.compile(
+    r"['\"][wax][bt+]?['\"]|\bwrite|\bsave|\bdump|\bto_\w+\(|\bexists|\bis_file|\bisfile|\bcreate",
+    re.IGNORECASE,
 )
 
 
@@ -52,6 +73,12 @@ class Review:
 
     @cached_property
     def _sources(self) -> list[str]:
+        """The project's own programs, without its tests."""
+
+        return [path for path in self._code if not _TESTS.search(path)]
+
+    @cached_property
+    def _code(self) -> list[str]:
         found = []
         for path in self.facts.here.files:
             if _CODE.search(path) and not _ELSEWHERE.search(path):
@@ -78,7 +105,7 @@ class Review:
         """Imports whose file is spelled with other capital letters."""
 
         found: dict[str, Cause] = {}
-        for path in self._sources:
+        for path in self._code:
             pattern = (
                 _IMPORT if _SCRIPT.search(path) else _INCLUDE if _NATIVE.search(path) else None
             )
@@ -133,7 +160,48 @@ class Review:
                         )
         return list(found.values())
 
+    # --- files that only this computer has ---------------------------------------------
+
+    def files(self, part: Part) -> list[Cause]:
+        """Files that the program reads and that other people do not have."""
+
+        if not self.facts.tree.left_out:
+            return []
+        outcome = Outcome(1, 0.0, "")
+        evidence = Evidence(self.facts, part, Step("start", ""), outcome, "/")
+        found: dict[str, Cause] = {}
+        written: set[str] = set()
+        for path in self._sources:
+            for number, line in self._lines(path):
+                if _WRITES.search(line):
+                    written.update(re.findall(r"['\"]([^'\"\n]+)['\"]", line))
+                    continue
+                for match in _READS.finditer(line):
+                    name = match["name"].replace("\\\\", "\\")
+                    miss = Miss("file", name.replace("\\", "/"), 0, path, number)
+                    places = candidates(miss, self.facts.folder, "/")
+                    if any(self.facts.left_out(place) for place in places):
+                        cause = absent_file(evidence, miss)
+                        if cause is not None and cause.fault == "project":
+                            found.setdefault(name, cause)
+        kept: dict[str, Cause] = {}
+        for name, cause in found.items():
+            if name not in written:
+                kept.setdefault(cause.subject, cause)
+        return list(kept.values())
+
     # --- one person's computer ---------------------------------------------------------
+
+    def opened_paths(self) -> list[Cause]:
+        """Reads of a file in the home folder of one person."""
+
+        found: dict[str, Cause] = {}
+        for path in self._sources:
+            for number, line in self._lines(path):
+                for match in _READS.finditer(line):
+                    if HOME_PATH.match(match["name"]):
+                        found.setdefault(path, own_path(f"{path}:{number}", match["name"]))
+        return list(found.values())
 
     def own_paths(self) -> list[str]:
         found: dict[str, str] = {}
@@ -147,6 +215,29 @@ class Review:
                     shown = match[0].rstrip(".,;:)]").replace("\\\\", "\\")
                     text_ = f"{path}:{number} uses {shown[:80]}, a folder on one person's computer."
                     found.setdefault(path, text_)
+        return list(found.values())
+
+    def variables(self) -> list[str]:
+        """Settings that Python code cannot do without and that nothing explains."""
+
+        found: dict[str, str] = {}
+        for path in self._sources:
+            if not path.endswith(".py"):
+                continue
+            text = self.facts.tree.text(path) or ""
+            given = set(
+                re.findall(r"environ\[['\"](\w+)['\"]\]\s*=[^=]|setdefault\(['\"](\w+)", text)
+            )
+            ready = {name for pair in given for name in pair}
+            for number, line in self._lines(path):
+                for name in re.findall(r"\benviron\[\s*['\"]([A-Z][A-Z0-9_]+)['\"]\s*\]", line):
+                    if name in ready or name in _USUAL or self.facts.variable_documented(name):
+                        continue
+                    found.setdefault(
+                        name,
+                        f"{path}:{number} needs the variable {name}, and nothing tells people to "
+                        "set it.",
+                    )
         return list(found.values())
 
     # --- the README --------------------------------------------------------------------
@@ -167,11 +258,11 @@ class Review:
         """Commands in the README that cannot work."""
 
         here = self.facts.here
+        found = self._workflow_scripts()
         name = next((n for n in here.top("*") if re.match(r"readme(?:\.\w+)?$", n, re.I)), None)
         text = here.text(name) if name else None
         if not name or not text:
-            return []
-        found: dict[str, str] = {}
+            return list(found.values())
         shown = here.full(name)
         manifest = here.first("package.json")
         targets = make_targets(here) if here.first("Makefile") else set()
@@ -202,6 +293,25 @@ class Review:
                     )
         return list(found.values())
 
+    def _workflow_scripts(self) -> dict[str, str]:
+        """Scripts that a GitHub workflow runs and no package.json has."""
+
+        found: dict[str, str] = {}
+        tree = self.facts.tree
+        for path in tree.entries if self._scripts else ():
+            if not re.fullmatch(r"\.github/workflows/[^/]+\.ya?ml", path):
+                continue
+            for number, line in enumerate((tree.text(path) or "").splitlines(), 1):
+                match = re.search(r"\b(?:npm|yarn|pnpm) run ([a-z][\w:.-]*\w)(?![\w$}{])", line)
+                if match is None or "--if-present" in line or line.lstrip().startswith("#"):
+                    continue
+                if match[1] not in self._scripts:
+                    found[match[1]] = (
+                        f"{path} line {number} says {match[0]}, but there is no script named "
+                        f"{match[1]}."
+                    )
+        return found
+
     def _other_makefiles(self) -> bool:
         here = self.facts.here
         text = here.text("Makefile") or ""
@@ -210,13 +320,15 @@ class Review:
 
     # --- everything together -----------------------------------------------------------
 
-    def warnings(self, known: Iterable[Cause] = ()) -> list[str]:
+    def warnings(self, part: Part, known: Iterable[Cause] = ()) -> list[str]:
         """At most a handful of things worth fixing that decide nothing."""
 
         said = {cause.subject for cause in known}
-        found = [cause.headline for cause in self.imports() if cause.subject not in said]
+        seen = [*self.imports(), *self.files(part)[:3]]
+        found = [cause.headline for cause in seen if cause.subject not in said]
         found += self.file_names()[:2]
         found += self.own_paths()[:2]
+        found += self.variables()[:2]
         found += self.instructions()[:3]
         pointers = self.facts.large_file_pointers
         if pointers:

@@ -40,7 +40,8 @@ def call(method: str, url: str, token: str, body: dict[str, str] | None = None) 
 def main() -> int:
     token, repo, pull = (os.environ.get(name, "") for name in ("GH_TOKEN", "REPO", "PR"))
     if not (token and repo and pull and len(sys.argv) == 2):
-        print("usage: GH_TOKEN=… REPO=owner/name PR=number upsert_comment.py BODY.md", file=sys.stderr)
+        usage = "usage: GH_TOKEN=… REPO=owner/name PR=number upsert_comment.py BODY.md"
+        print(usage, file=sys.stderr)
         return 2
     with open(sys.argv[1], encoding="utf-8") as stream:
         body = stream.read()

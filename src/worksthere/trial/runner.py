@@ -90,6 +90,8 @@ class PartReport:
     no_tests: bool = False
     # Files that the build made and their checksums; only for a comparison.
     outputs: dict[str, str] = field(default_factory=dict)
+    # The command that would start the program, when it was left out here.
+    not_started: str = ""
 
     @property
     def failed(self) -> Result | None:
@@ -262,9 +264,19 @@ class _Attempt:
     def _steps(self) -> list[Step]:
         if not self.settings.local:
             return self.part.steps
-        kept = [step for step in self.part.steps if not step.stays_up]
-        if len(kept) < len(self.part.steps):
-            self.report.notes.append("The program was not started, to keep this computer safe.")
+        kept = []
+        for step in self.part.steps:
+            if not step.stays_up:
+                kept.append(step)
+                continue
+            self.report.not_started = step.command
+            self.report.notes.append(
+                "The program was not started, to keep this computer safe. To start it as well: "
+                f'worksthere --local --run "{step.command}"'
+            )
+            check = _syntax_check(self.part, step)
+            if check is not None:
+                kept.append(check)
         return kept
 
     def _record(self, result: Result) -> None:
@@ -672,6 +684,18 @@ class _Attempt:
         judge(self.tree, report)
 
 
+def _syntax_check(part: Part, start: Step) -> Step | None:
+    """What can be said about a program without starting it."""
+
+    if part.language == "python":
+        command = "python -m compileall -q ."
+        return Step("check", command, start.source, shown="the Python files", folder=start.folder)
+    script = re.fullmatch(r"node (\S+\.[cm]?js)", start.command)
+    if script:
+        return Step("check", f"node --check {script[1]}", start.source, folder=start.folder)
+    return None
+
+
 _LOCKFILE: Final = re.compile(
     r"in sync|frozen|lock ?-?file|out[- ]of[- ]date|outdated|--locked|needs? to be updated|"
     r"immutable|not up[- ]to[- ]date|not in sync|does not satisfy|Pipfile\.lock|\.lock\b",
@@ -734,6 +758,7 @@ _CANNOT: Final[dict[str, str]] = {
     "install": "cannot be installed",
     "build": "cannot be built",
     "setup": "cannot be set up",
+    "check": "has a file that is not valid",
     "test": "does not pass its tests",
     "imports": "misses a package it imports",
     "start": "does not start",
@@ -799,14 +824,17 @@ def _works(thing: str, does: list[str], report: PartReport) -> str:
         return f"{thing} {_listed([*does, 'starts'])}. It has no tests."
     if "files" in passed:
         return "Every file that the pages use is there."
+    rest = "It has no tests" + (", and it was not started." if report.not_started else ".")
     if "imports" in passed:
         if does:
-            return f"{thing} installs, and everything it imports is there. It has no tests."
-        return "Everything it imports is there. It has no tests."
-    if "check" in passed:
+            return f"{thing} installs, and everything it imports is there. {rest}"
+        return f"Everything it imports is there. {rest}"
+    if "check" in passed and not report.not_started:
         return "Every file is valid. Nothing was run, because there are no tests."
     if does:
-        return f"{thing} {_listed(does)}. It has no tests."
+        return f"{thing} {_listed(does)}. {rest}"
+    if "check" in passed:
+        return f"Every file is valid. {rest}"
     return f"{thing} was copied, and there was nothing to run."
 
 
@@ -938,16 +966,21 @@ def _review(tree: Tree, report: PartReport) -> None:
     """Add what can be seen without running anything."""
 
     review = Review(Facts(tree, report.part.folder))
+    found: list[Cause] = []
     if report.room == "local" and ignores_case(Path.cwd()):
         # Here "./Helper" finds helper.js; on Linux it does not.
-        known = {cause.key for cause in report.causes}
-        found = [cause for cause in review.imports() if cause.key not in known]
-        if found and report.verdict is not Verdict.UNKNOWN:
-            report.causes += found
-            report.verified = False
-            judge(tree, report)
+        found += review.imports()
+    if report.not_started:
+        # Nobody saw this program run, so its text has to tell.
+        found += [*review.files(report.part), *review.opened_paths()]
+    known = {cause.key for cause in report.causes}
+    found = [cause for cause in found if cause.key not in known]
+    if found and report.verdict is not Verdict.UNKNOWN:
+        report.causes += found
+        report.verified = False
+        judge(tree, report)
     report.warnings += [
-        text for text in review.warnings(report.causes) if text not in report.warnings
+        text for text in review.warnings(report.part, report.causes) if text not in report.warnings
     ]
 
 
