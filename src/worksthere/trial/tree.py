@@ -16,7 +16,7 @@ import re
 import time
 import tomllib
 from collections.abc import Callable, Iterable, Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, TYPE_CHECKING, Any, Final
 
@@ -407,28 +407,22 @@ def mentions_submodules(tree: Tree) -> bool:
 # --- sending a tree --------------------------------------------------------------------
 
 
-@dataclass
-class Shipment:
-    """What a tar stream should hold besides the project's own files."""
+def write_tar(tree: Tree, output: IO[bytes]) -> int:
+    """Write the project as a tar stream; return how many of its files were sent.
 
-    prefix: str
-    owner: int = CONTAINER_USER
-    extra: dict[str, bytes] = field(default_factory=dict)
-
-
-def write_tar(tree: Tree, output: IO[bytes], shipment: Shipment) -> int:
-    """Write the project as a tar stream; return how many of its files were sent."""
+    All names are relative to the project.  An entry for a folder above it would make
+    ``tar`` change a folder that belongs to somebody else, and fail.
+    """
 
     import tarfile
 
     # Equal times keep "make" from rebuilding generated files, as after a git clone.
     moment = int(time.time()) - 10
     made: set[str] = set()
-    base = shipment.prefix.strip("/")
 
     def header(path: str) -> tarfile.TarInfo:
         info = tarfile.TarInfo(path)
-        info.uid = info.gid = shipment.owner
+        info.uid = info.gid = CONTAINER_USER
         info.uname = info.gname = ""
         info.mtime = moment
         return info
@@ -452,30 +446,26 @@ def write_tar(tree: Tree, output: IO[bytes], shipment: Shipment) -> int:
             info.size, info.mode = size, mode
             archive.addfile(info, stream)
 
-        folder(base)
         for path in sorted(tree.entries):
             entry = tree.entries[path]
-            target = posixpath.join(base, path)
             if entry.link is not None:
-                folder(posixpath.dirname(target))
-                info = header(target)
+                folder(posixpath.dirname(path))
+                info = header(path)
                 info.type, info.linkname = tarfile.SYMTYPE, entry.link
                 archive.addfile(info)
                 continue
             size, stream = tree.stream(path)
             with stream:
-                add(target, size, stream, 0o755 if entry.executable else 0o644)
-        for path, data in sorted(shipment.extra.items()):
-            add(posixpath.join(base, path), len(data), io.BytesIO(data), 0o644)
+                add(path, size, stream, 0o755 if entry.executable else 0o644)
         git = tree.git_directory()
         if git is not None:
             for location in _files_below(git):
                 name = location.relative_to(git).as_posix()
                 with location.open("rb") as stream:
                     size = os.fstat(stream.fileno()).st_size
-                    add(f"{base}/.git/{name}", size, stream, 0o644)
+                    add(f".git/{name}", size, stream, 0o644)
             for name in ("refs/heads", "refs/tags", "objects/info", "objects/pack"):
-                folder(f"{base}/.git/{name}")
+                folder(f".git/{name}")
     return len(tree.entries)
 
 
@@ -491,7 +481,6 @@ __all__ = [
     "Entry",
     "Folder",
     "FolderTree",
-    "Shipment",
     "Tree",
     "decode",
     "mentions_submodules",

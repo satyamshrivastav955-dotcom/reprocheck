@@ -18,7 +18,7 @@ from ..terminal.style import color_enabled, safe_text, terminal_width, truncate_
 from .causes import Cause
 from .languages.base import plural
 from .plan import Part, Plan
-from .runner import PartReport, Report, Result, Verdict, Watch
+from .runner import PartReport, Report, Result, Verdict, Watch, not_checked
 
 _STYLES: Final[dict[str, str]] = {
     "accent": "36",
@@ -367,6 +367,8 @@ class Screen(Watch):
                     self.print(" " * 12 + self.paint(f"{where}from {step.source}", "quiet"))
             for text in part.notes:
                 self.field("Note", text)
+        for text in [*plan.notes, *([not_checked(plan.others)] if plan.others else [])]:
+            self.field("Note", text)
         self.print()
         self.paragraph("Nothing was run.", "  ", "quiet")
 

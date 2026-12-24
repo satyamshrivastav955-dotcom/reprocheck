@@ -12,7 +12,7 @@ from .plan import Part
 from .planner import project_folder
 from .rooms import LABEL, run_program
 from .runner import DEFAULT_LIMIT, PartReport, Result, Settings, Verdict, Watch, judge
-from .tree import Entry, Shipment, Tree, write_tar
+from .tree import Entry, Tree, write_tar
 
 
 class _Below(Tree):
@@ -52,7 +52,7 @@ def check_dockerfile(tree: Tree, part: Part, settings: Settings, watch: Watch) -
     context = _Below(tree, part.folder)
 
     def send(stream: IO[bytes]) -> None:
-        write_tar(context, stream, Shipment(""))
+        write_tar(context, stream)
 
     watch.begin("build", step.text)
     started = time.monotonic()

@@ -9,11 +9,20 @@ import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Final, NoReturn
+from typing import Any, Final, NoReturn
 
 from ..helptext import HELP
+from .plan import Plan
 from .planner import ConfigError, Options, make_plan
-from .report import EXIT_CODES, as_dict, as_log, as_markdown, github_marks, overall
+from .report import (
+    EXIT_CODES,
+    as_dict,
+    as_log,
+    as_markdown,
+    github_marks,
+    overall,
+    plan_as_dict,
+)
 from .rooms import Engine, RoomError, find_engine
 from .runner import Report, Settings, Verdict, check
 from .screen import Screen, enable_terminal
@@ -225,35 +234,54 @@ class Session:
             windows=local and os.name == "nt",
         )
 
-    def check(self, argument: str) -> Report | None:
-        """Check one target; ``None`` after a dry run."""
+    def _open(self, argument: str) -> Target:
+        try:
+            return open_target(argument)
+        except TargetError as error:
+            raise Refusal(str(error), error.hint, USAGE_ERROR) from None
+
+    def _plan(self, target: Target, options: Options) -> Plan:
+        try:
+            plan = make_plan(target.tree, target.folder, options)
+        except ConfigError as error:
+            raise Refusal(str(error), code=USAGE_ERROR) from None
+        if not plan.parts:
+            raise Refusal(
+                f"There is nothing in {target.title} that this tool knows how to check.",
+                'Name the command yourself: worksthere --run "make test"',
+            )
+        return plan
+
+    def describe(self, argument: str) -> dict[str, Any]:
+        """``--dry-run``: show what would run, and return the same as data."""
+
+        target = self._open(argument)
+        try:
+            plan = self._plan(target, self.options(local=bool(self.arguments.local)))
+        finally:
+            target.close()
+        if not self.screen.quiet:
+            self.screen.plan(target.title, plan)
+        return plan_as_dict(target.title, argument, plan)
+
+    def check(self, argument: str) -> Report:
+        """Check one target."""
 
         from .store import save
 
-        if not self.arguments.local and not self.arguments.dry_run:
+        if not self.arguments.local:
             self.search = self.search or _Search()
-        try:
-            target = open_target(argument)
-        except TargetError as error:
-            raise Refusal(str(error), error.hint, USAGE_ERROR) from None
+        target = self._open(argument)
         try:
             options = self.options(local=bool(self.arguments.local))
-            plan = make_plan(target.tree, target.folder, options)
-            if not plan.parts:
-                raise Refusal(
-                    f"There is nothing in {target.title} that this tool knows how to check.",
-                    'Name the command yourself: worksthere --run "make test"',
-                )
-            if self.arguments.dry_run:
-                self.screen.plan(target.title, plan)
-                return None
+            plan = self._plan(target, options)
             engine = None
             if any(not part.refusal and part.language != "pages" for part in plan.parts):
                 engine = self.room(target)
                 if engine is None and not options.local:
                     # A workflow's bash commands cannot be used on Windows.
                     options = self.options(local=True)
-                    plan = make_plan(target.tree, target.folder, options)
+                    plan = self._plan(target, options)
             settings = Settings(
                 engine, options, cache=not self.arguments.no_cache, twice=self.arguments.twice
             )
@@ -266,13 +294,18 @@ class Session:
                 title=target.title,
                 argument=target.argument,
             )
-        except ConfigError as error:
-            raise Refusal(str(error), code=USAGE_ERROR) from None
         finally:
             target.close()
         root = getattr(target.tree, "root", None) if target.tree.kind in {"git", "folder"} else None
         save(argument, as_dict([report]), as_log(report), root)
         return report
+
+
+def open_session(argv: list[str]) -> Session:
+    """A session for another program: it prints nothing and asks nothing."""
+
+    arguments = _parser().parse_intermixed_args(argv)
+    return Session(arguments, Screen(quiet=True), trusted=True)
 
 
 def run(argv: list[str]) -> int:
@@ -320,9 +353,14 @@ def _check(argv: list[str]) -> int:
         compact=many and not arguments.verbose,
     )
     session = Session(arguments, screen, trusted=arguments.yes)
-    reports = _many(session, targets) if many else _one(session, targets)
-    if not reports:
+    if arguments.dry_run:
+        plans = [session.describe(text) for text in targets]
+        if arguments.json:
+            import json
+
+            print(json.dumps(plans, ensure_ascii=False, indent=2))
         return 0
+    reports = _many(session, targets) if many else _one(session, targets)
     if arguments.json:
         import json
 
@@ -336,7 +374,7 @@ def _check(argv: list[str]) -> int:
 
 
 def _one(session: Session, targets: list[str]) -> list[Report]:
-    reports = [report for text in targets if (report := session.check(text)) is not None]
+    reports = [session.check(text) for text in targets]
     for report in reports:
         session.screen.report(report)
     return reports
@@ -356,9 +394,8 @@ def _many(session: Session, targets: list[str]) -> list[Report]:
             if refusal.code != USAGE_ERROR and not reports:
                 raise
             report = Report(name, text, "", 0, "", problem=str(refusal))
-        if report is not None:
-            reports.append(report)
-            screen.row(name, report)
+        reports.append(report)
+        screen.row(name, report)
     screen.summary(reports)
     return reports
 
@@ -407,4 +444,4 @@ _COMMANDS: Final[dict[str, Callable[[list[str]], int]]] = {
     "log": _log,
 }
 
-__all__ = ["HELP", "Parser", "Refusal", "Session", "USAGE_ERROR", "run"]
+__all__ = ["HELP", "Parser", "Refusal", "Session", "USAGE_ERROR", "open_session", "run"]

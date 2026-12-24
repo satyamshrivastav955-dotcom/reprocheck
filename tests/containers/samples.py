@@ -491,9 +491,9 @@ NODE = [
             ),
             "src/calc.ts": "export const add = (a: number, b: number): number => a + b;\n",
             "src/calc.test.ts": (
-                "import assert from 'node:assert';\nimport { test } from 'node:test';\n"
+                "import { strictEqual } from 'node:assert';\nimport { test } from 'node:test';\n"
                 "import { add } from './calc';\n\n"
-                "test('numbers', () => assert.strictEqual(add(2, 3), 5));\n"
+                "test('numbers', () => strictEqual(add(2, 3), 5));\n"
             ),
         },
         passed=1,

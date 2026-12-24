@@ -34,6 +34,7 @@ from .engine import (
     LOCAL_LIMITATION,
     LocalHome,
     container_engine,
+    container_user,
     engine_environment,
     engine_image,
     installs_with_pip,
@@ -692,6 +693,12 @@ class SubprocessExecutor:
     ) -> tuple[str, ...]:
         network = "bridge" if planned.network_required else "none"
         env_args: list[str] = []
+        user = container_user(self.docker_executable)
+        if user is not None and "HOME" not in environment:
+            # The image does not know this user, and tools keep their caches at home.
+            from .profiles._helpers import RELATIVE_CACHE_DIR
+
+            env_args.extend(("--env", f"HOME={mount}/{RELATIVE_CACHE_DIR}/home"))
         for name in sorted(environment):
             env_args.extend(("--env", f"{name}={environment[name]}"))
         return (
@@ -704,6 +711,7 @@ class SubprocessExecutor:
             network,
             "--cap-drop=ALL",
             "--security-opt=no-new-privileges",
+            *(("--user", user) if user is not None else ()),
             # SELinux systems otherwise hide the workspace from the container.
             *(("--security-opt=label=disable",) if is_podman(self.docker_executable) else ()),
             *(

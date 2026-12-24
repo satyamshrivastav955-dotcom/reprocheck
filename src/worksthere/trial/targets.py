@@ -113,7 +113,7 @@ def _folder(path: Path, text: str) -> Target:
             "This is not a project folder.",
             "Go to a project first, or name one: worksthere path/to/project",
         )
-    top = _repository(root)
+    top = repository_of(root)
     folder = "." if top == root else root.relative_to(top).as_posix()
     try:
         tree = FolderTree(top)
@@ -126,7 +126,7 @@ def _folder(path: Path, text: str) -> Target:
     return Target(tree, folder, title, text)
 
 
-def _repository(root: Path) -> Path:
+def repository_of(root: Path) -> Path:
     """The top of the repository that tracks ``root``, else ``root`` itself.
 
     Somebody else receives the whole repository, so a folder inside it may rely on
@@ -145,4 +145,4 @@ def _repository(root: Path) -> Path:
     return top if tracked and os.path.samefile(top, top.resolve()) else root
 
 
-__all__ = ["Target", "TargetError", "is_link", "open_target"]
+__all__ = ["Target", "TargetError", "is_link", "open_target", "repository_of"]

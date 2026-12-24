@@ -11,10 +11,12 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path
 from typing import Final
 
@@ -100,6 +102,33 @@ def engine_environment(executable: str) -> dict[str, str]:
 
     names = ("USERPROFILE", *(_PODMAN_NAMES if is_podman(executable) else ()))
     return {name: os.environ[name] for name in names if name in os.environ}
+
+
+@lru_cache(maxsize=8)
+def container_user(executable: str) -> str | None:
+    """The user a container must have to work in a folder of this computer.
+
+    On Linux, Docker shows files with their real owner, and root without capabilities may
+    not open the folder of somebody else.  Podman, Docker without root and Docker Desktop
+    translate the owner themselves, so there root is right.
+    """
+
+    if sys.platform != "linux" or is_podman(executable) or os.getuid() == 0:
+        return None
+    try:
+        done = subprocess.run(
+            [executable, "info", "--format", "{{.OperatingSystem}} {{.SecurityOptions}}"],
+            env={k: v for k, v in os.environ.items() if k.upper() not in _REMOTE_NAMES},
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if done.returncode or "Docker Desktop" in done.stdout or "rootless" in done.stdout:
+        return None
+    return f"{os.getuid()}:{os.getgid()}"
 
 
 def pull_image(executable: str, reference: str) -> int:
@@ -253,6 +282,7 @@ __all__ = [
     "LocalHome",
     "clean_path",
     "container_engine",
+    "container_user",
     "engine_environment",
     "engine_image",
     "installs_with_pip",

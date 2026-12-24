@@ -14,6 +14,7 @@ from worksthere import cli
 from worksthere.application.contracts import freeze_plan, launch_environment_for
 from worksthere.terminal.render import render_plan
 from worksthere.verification import docker_identity, engine
+from worksthere.verification import executor as executor_module
 from worksthere.verification.executor import (
     SubprocessExecutor,
     _is_podman_startup_error,
@@ -113,6 +114,8 @@ def test_both_engines_report_the_same_image_identity(monkeypatch, name, printed)
 
 
 def test_podman_runs_with_the_same_limits_and_its_own_spelling(monkeypatch, project):
+    monkeypatch.setattr(executor_module, "container_user", lambda engine: None)
+
     def argv(name):
         install(monkeypatch, name)
         executor = SubprocessExecutor(backend="docker")
@@ -133,6 +136,41 @@ def test_podman_runs_with_the_same_limits_and_its_own_spelling(monkeypatch, proj
         "docker.io/library/node:22-slim",
         "--security-opt=label=disable",
     }
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="other systems translate file owners")
+@pytest.mark.parametrize(
+    ("name", "printed", "code", "translated"),
+    [
+        ("docker", "Ubuntu 24.04 LTS [name=apparmor name=seccomp,profile=builtin]", 0, False),
+        ("docker", "Ubuntu 24.04 LTS [name=seccomp,profile=builtin name=rootless]", 0, True),
+        ("docker", "Docker Desktop [name=seccomp,profile=unconfined]", 0, True),
+        ("docker", "", 1, True),
+        ("podman", "unused", 0, True),
+    ],
+)
+def test_a_container_may_open_the_workspace(monkeypatch, name, printed, code, translated):
+    engine.container_user.cache_clear()
+    monkeypatch.setattr(os, "getuid", lambda: 1001)
+    monkeypatch.setattr(os, "getgid", lambda: 118)
+    monkeypatch.setattr(
+        engine.subprocess,
+        "run",
+        lambda argv, **kwargs: subprocess.CompletedProcess(argv, code, printed, ""),
+    )
+    assert engine.container_user(name) == (None if translated else "1001:118")
+    engine.container_user.cache_clear()
+
+
+def test_a_container_with_a_user_gets_a_home_it_may_write_to(monkeypatch, project):
+    monkeypatch.setattr(executor_module, "container_user", lambda engine: "1001:118")
+    install(monkeypatch, "docker")
+    with freeze_plan(project, "generic") as frozen:
+        argv = SubprocessExecutor(backend="docker")._docker_argv(
+            frozen.plan.commands[0], workspace=project, environment={}, image="node:22-slim"
+        )
+    assert argv[argv.index("--user") + 1] == "1001:118"
+    assert "HOME=/workspace/.worksthere-cache/home" in argv
 
 
 @pytest.mark.parametrize(
@@ -355,5 +393,9 @@ def test_programs_planted_in_the_current_folder_do_not_run(monkeypatch, tmp_path
     engine.refuse_planted_programs()
     assert shutil.which("docker") is None
     assert engine.container_engine() is None
-    with pytest.raises(FileNotFoundError):
-        subprocess.run(["docker"], capture_output=True, check=False)
+    # Windows also looks in its own folders, where a computer may have the real Docker.
+    try:
+        done = subprocess.run(["docker"], capture_output=True, text=True, check=False)
+    except FileNotFoundError:
+        return
+    assert os.environ["USERNAME"].lower() not in done.stdout.lower()

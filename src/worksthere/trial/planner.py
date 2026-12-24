@@ -62,6 +62,7 @@ def make_plan(tree: Tree, folder: str, options: Options) -> Plan:
     # Loose files at the top, such as a script beside two projects, decide nothing.
     if found and (found[0][1] is not None or not _projects_below(here)):
         plan.parts.append(_part(here, found[0][0], jobs, options, found))
+        plan.others = _apart(here, plan.parts[0])
     elif options.run:
         plan.parts.append(_custom(here, options))
     else:
@@ -82,6 +83,35 @@ def make_plan(tree: Tree, folder: str, options: Options) -> Plan:
     for part in plan.parts:
         _apply(part, options)
     return plan
+
+
+def _apart(here: Folder, main: Part) -> list[str]:
+    """Projects in another language below this one, such as a website beside a server.
+
+    Those in the same language are usually members of one workspace.  A project that a
+    command or a file of the main one mentions is part of its build.
+    """
+
+    said = "\n".join(
+        [*(step.command for step in main.steps), *(here.text(name) or "" for name in _BUILD_FILES)]
+    )
+    apart = []
+    for path in _projects_below(here):
+        found = ranked(Folder(here.tree, here.full(path)))
+        if not found or found[0][1] is None or found[0][0].name == main.language:
+            continue
+        if not re.search(rf"(?<![\w-]){re.escape(path)}(?![\w-])", said):
+            apart.append(here.full(path))
+    return apart
+
+
+# Files that say which folders belong to one build.
+_BUILD_FILES: Final[tuple[str, ...]] = (
+    "package.json", "pnpm-workspace.yaml", "pyproject.toml", "setup.py", "setup.cfg",
+    "MANIFEST.in", "Makefile", "CMakeLists.txt", "meson.build", "Cargo.toml", "go.work",
+    "pom.xml", "settings.gradle", "settings.gradle.kts", "build.gradle", "build.gradle.kts",
+    "tox.ini", "noxfile.py", "justfile", "composer.json", "Gemfile", "Rakefile",
+)  # fmt: skip
 
 
 def _projects_below(here: Folder) -> list[str]:
