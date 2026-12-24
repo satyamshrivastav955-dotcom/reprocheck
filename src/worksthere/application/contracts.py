@@ -114,6 +114,19 @@ def source_metadata_digest(repository: Path) -> str:
     return sha256(dumps_json(payload).encode()).hexdigest()
 
 
+def launch_environment_for(
+    repository: Path, backend: str, source: Mapping[str, str] | None = None
+) -> dict[str, str]:
+    """The variables a run starts from; local runs lose the project's own tools."""
+    from ..verification.engine import clean_path
+    from ..verification.executor import sanitize_environment
+
+    environment = sanitize_environment(source=source)
+    if backend == "host":
+        environment["PATH"] = clean_path(environment["PATH"], repository)
+    return environment
+
+
 def execution_contract(
     frozen: FrozenPlan,
     *,
@@ -132,11 +145,11 @@ def execution_contract(
         DEFAULT_TIMEOUT_SECONDS,
         docker_image_for_plan,
         docker_memory_for_plan,
-        sanitize_environment,
     )
 
-    environment = sanitize_environment(source=launch_environment)
+    environment = launch_environment_for(frozen.repository, backend, launch_environment)
     from ..verification.docker_identity import inspect_image
+    from ..verification.engine import container_engine
 
     image_evidence = (
         inspect_image(docker_image_for_plan(frozen.plan)) if backend == "docker" else None
@@ -154,6 +167,7 @@ def execution_contract(
         "plan": plan_payload(frozen.plan),
         "executor_policy": "workbench-v2",
         "backend": backend,
+        "container_engine": container_engine() if backend == "docker" else None,
         "mode": mode,
         "runs": 2 if mode == "experiment" else 1,
         "artifacts": list(artifacts),
@@ -164,7 +178,9 @@ def execution_contract(
         "variation": list(current_variation()[0]) if mode == "experiment" else [],
         "attribute": current_variation()[1] if mode == "experiment" else False,
         "docker_pull_policy": "never; install image explicitly before review",
-        "environment_policy": "allowlisted host values; Docker removes host platform paths",
+        "environment_policy": "allowlisted host values; an empty temporary home"
+        if backend == "host"
+        else "allowlisted host values; Docker removes host platform paths",
         "launch_environment_digest": sha256(dumps_json(environment).encode()).hexdigest(),
         "host_executable_inputs": executable_inputs(frozen.plan, environment)
         if backend == "host"

@@ -111,6 +111,7 @@ def plan_payload(
 ) -> dict[str, Any]:
     from .application.contracts import execution_contract, freeze_plan
     from .verification.artifacts import normalize_artifact_paths
+    from .verification.engine import pull_command
     from .verification.planner import ProfileError, select_artifacts
 
     _configure(vary, skip_tests, attribute)
@@ -126,6 +127,8 @@ def plan_payload(
     except ProfileError as error:
         raise ToolFailure(f"no verification plan: {error}") from error
     image = contract.get("image_evidence")
+    engine = contract.get("container_engine")
+    reference = str(contract.get("image_reference"))
     return {
         "profile": frozen.plan.profile,
         "ecosystem": frozen.plan.ecosystem.value,
@@ -140,10 +143,11 @@ def plan_payload(
         "blockers": [
             text
             for text, active in (
+                ("neither Docker nor Podman is installed; install one of them", engine is None),
                 (
-                    f"image {contract.get('image_reference')} is not installed; "
-                    f"run: docker pull {contract.get('image_reference')}",
-                    image is None,
+                    f"image {reference} is not installed; "
+                    f"run: {pull_command(str(engine), reference)}",
+                    engine is not None and image is None,
                 ),
                 ("no artifacts are selected; pass artifacts=[...]", not selected),
             )
@@ -317,6 +321,9 @@ def build_server(*, allow_execution: bool = False, roots: Sequence[Path] = ()) -
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    from .verification.engine import refuse_planted_programs
+
+    refuse_planted_programs()
     parser = argparse.ArgumentParser(
         prog="worksthere-mcp",
         description="WorksThere MCP server (stdio). Plans are read-only; execution is opt-in.",

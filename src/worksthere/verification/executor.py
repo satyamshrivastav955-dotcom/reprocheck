@@ -13,6 +13,7 @@ import subprocess
 import sysconfig
 import threading
 import time
+from contextlib import nullcontext
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from enum import Enum
@@ -29,6 +30,16 @@ from ..models import (
     VerificationClass,
     VerificationRun,
 )
+from .engine import (
+    LOCAL_LIMITATION,
+    LocalHome,
+    container_engine,
+    engine_environment,
+    engine_image,
+    installs_with_pip,
+    is_podman,
+    local_home,
+)
 from .planner import PlannedCommand, PlanPhase, VerificationPlan
 from .redaction import bounded_redact
 from .variation import BASE_MOUNT, RunVariation, relocate, set_tree_mtime
@@ -39,7 +50,9 @@ DEFAULT_DOCKER_CPUS = "1"
 DEFAULT_DOCKER_MEMORY = "512m"
 DEFAULT_DOCKER_PIDS_LIMIT = "128"
 DEFAULT_TIMEOUT_SECONDS = 600.0
-DEFAULT_HOST_CPU_SECONDS = 120
+# A stop for runaway processes only.  The time limit is what bounds a slow build; a
+# compiler using every core passes two CPU minutes long before that.
+DEFAULT_HOST_CPU_SECONDS = 3600
 PYTHON_DOCKER_IMAGE = "ghcr.io/astral-sh/uv:python3.12-bookworm-slim"
 NODE_DOCKER_IMAGE = "node:22-slim"
 DEFAULT_ENV_ALLOWLIST = frozenset(
@@ -74,6 +87,13 @@ _DOCKER_STARTUP_ERROR_RE = re.compile(
     re.IGNORECASE | re.MULTILINE,
 )
 _DOCKER_CLIENT_EXIT_CODES = frozenset({1, 125, 126, 127})
+# Podman starts its own failures with a bare "Error:", which programs print too.  Its
+# exit code 125 is reserved for Podman itself; 126 and 127 also need the runtime's name.
+_PODMAN_ERROR_RE = re.compile(r"^Error: ", re.MULTILINE)
+_PODMAN_RUNTIME_ERROR_RE = re.compile(
+    r"^Error: .*\b(?:crun|runc|OCI runtime|cannot connect to podman)\b",
+    re.IGNORECASE | re.MULTILINE,
+)
 _CONTAINER_HOST_ENV_NAMES = frozenset(
     {"PATH", "PATHEXT", "HOME", "USER", "USERNAME", "TEMP", "TMP", "TMPDIR", "SYSTEMROOT"}
 )
@@ -172,11 +192,18 @@ def _is_docker_startup_error(stderr: str, exit_code: int | None = None) -> bool:
     return _DOCKER_STARTUP_ERROR_RE.search(stderr) is not None
 
 
+def _is_podman_startup_error(stderr: str, exit_code: int | None) -> bool:
+    if exit_code == 125:
+        return _PODMAN_ERROR_RE.search(stderr) is not None
+    return exit_code in {126, 127} and _PODMAN_RUNTIME_ERROR_RE.search(stderr) is not None
+
+
 def sanitize_environment(
     source: Mapping[str, str] | None = None,
     *,
     overrides: Mapping[str, str] | None = None,
     allowlist: frozenset[str] = DEFAULT_ENV_ALLOWLIST,
+    default_path: bool = True,
 ) -> dict[str, str]:
     """Return only explicitly allowlisted, non-secret environment variables."""
 
@@ -189,7 +216,8 @@ def sanitize_environment(
     for name, value in (overrides or {}).items():
         if _is_allowed_name(name, allowlist) and isinstance(value, str):
             sanitized[name] = value
-    sanitized.setdefault("PATH", os.defpath)
+    if default_path:
+        sanitized.setdefault("PATH", os.defpath)
     return sanitized
 
 
@@ -442,6 +470,10 @@ def _run_argv(
             creationflags=creationflags,
             preexec_fn=preexec,
         )
+    except FileNotFoundError:
+        return _ProcessOutcome(
+            None, "", "", False, bounded_redact(f"{argv[0]} was not found on this computer.")
+        )
     except (OSError, ValueError) as error:
         return _ProcessOutcome(None, "", "", False, bounded_redact(str(error)))
 
@@ -566,7 +598,7 @@ class SubprocessExecutor:
         *,
         backend: str = "host",
         allow_host_exec: bool = False,
-        docker_executable: str = "docker",
+        docker_executable: str | None = None,
         docker_image: str | None = None,
         docker_cpus: str = DEFAULT_DOCKER_CPUS,
         docker_memory: str = DEFAULT_DOCKER_MEMORY,
@@ -588,7 +620,7 @@ class SubprocessExecutor:
             raise ValueError("max_output_bytes must be non-negative")
         self.backend = backend
         self.allow_host_exec = allow_host_exec
-        self.docker_executable = docker_executable
+        self.docker_executable = docker_executable or container_engine() or "docker"
         self.docker_image = docker_image
         self.docker_evidence = docker_evidence
         if variation is not None and variation.factors and backend != "docker":
@@ -615,6 +647,18 @@ class SubprocessExecutor:
     @property
     def docker_available(self) -> bool:
         return shutil.which(self.docker_executable) is not None
+
+    def _engine_process_environment(self) -> dict[str, str]:
+        """What the engine's own process sees; the container gets only ``--env`` values."""
+
+        return {**self.launch_environment, **engine_environment(self.docker_executable)}
+
+    def _startup_failed(self, outcome: _ProcessOutcome) -> bool:
+        if self.backend != "docker":
+            return False
+        if is_podman(self.docker_executable):
+            return _is_podman_startup_error(outcome.stderr, outcome.exit_code)
+        return _is_docker_startup_error(outcome.stderr, outcome.exit_code)
 
     def _environment(self, command: CommandSpec) -> tuple[dict[str, str], tuple[str, ...]]:
         explicit = dict(command.env)
@@ -660,6 +704,8 @@ class SubprocessExecutor:
             network,
             "--cap-drop=ALL",
             "--security-opt=no-new-privileges",
+            # SELinux systems otherwise hide the workspace from the container.
+            *(("--security-opt=label=disable",) if is_podman(self.docker_executable) else ()),
             *(
                 ("--hostname", self.variation.hostname)
                 if self.variation and self.variation.hostname
@@ -679,7 +725,7 @@ class SubprocessExecutor:
             mount
             + ("/" + (planned.command.cwd or "") if planned.command.cwd not in {None, "."} else ""),
             *env_args,
-            image,
+            engine_image(self.docker_executable, image),
             *planned.argv,
         )
 
@@ -691,6 +737,7 @@ class SubprocessExecutor:
                 return "Owned container cleanup: invalid container ID; no removal attempted."
             completed = subprocess.run(
                 [self.docker_executable, "rm", "--force", container_id],
+                env=self._engine_process_environment(),
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
@@ -710,6 +757,7 @@ class SubprocessExecutor:
                         "--filter",
                         f"id={container_id}",
                     ],
+                    env=self._engine_process_environment(),
                     stdin=subprocess.DEVNULL,
                     stdout=subprocess.PIPE,
                     stderr=subprocess.DEVNULL,
@@ -848,12 +896,11 @@ class SubprocessExecutor:
             return self._control_result(
                 plan,
                 VerificationStatus.BLOCKED,
-                "Docker backend is unavailable because its executable was not found.",
+                "No container engine was found. Install Docker or Podman, or use --local to "
+                "run on this computer from an empty home folder.",
                 environment=environment,
                 run_id=effective_run_id,
-                limitations=(
-                    "Docker sandbox backend is unavailable; sandbox completeness is not claimed.",
-                ),
+                limitations=("Neither Docker nor Podman is available; nothing was executed.",),
             )
 
         limitations: set[str] = set(plan.limitations)
@@ -861,6 +908,7 @@ class SubprocessExecutor:
             limitations.add(
                 "Host execution is not a complete sandbox; repository commands may affect the host."
             )
+            limitations.add(LOCAL_LIMITATION)
         else:
             limitations.add(
                 "Child runtime and dependency resolution versions are not measured separately. "
@@ -872,7 +920,8 @@ class SubprocessExecutor:
                 )
             )
             limitations.add(
-                "Docker execution is backend-isolated, but sandbox completeness is not claimed."
+                "Container execution is isolated from this computer, but sandbox completeness "
+                "is not claimed."
             )
             from .profiles import get_profile
 
@@ -896,6 +945,7 @@ class SubprocessExecutor:
         run_error: str | None = None
         overall_status = VerificationStatus.PASS
         cleanup_failures: list[str] = []
+        home: LocalHome | None = None
         try:
             source = workspace_source or plan.repository
             from ..application.contracts import source_metadata_digest
@@ -903,7 +953,12 @@ class SubprocessExecutor:
 
             source_identity = fingerprint_repository(source)
             source_metadata = source_metadata_digest(source)
-            with materialize_workspace(source) as workspace:
+            with (
+                materialize_workspace(source) as workspace,
+                local_home(plan.repository, safe_environment)
+                if self.backend == "host"
+                else nullcontext() as home,
+            ):
                 if (
                     fingerprint_repository(workspace) != source_identity
                     or source_metadata_digest(workspace) != source_metadata
@@ -913,6 +968,10 @@ class SubprocessExecutor:
                     )
                 if self.variation is not None and self.variation.mtime is not None:
                     set_tree_mtime(workspace, self.variation.mtime)
+                if home is not None and installs_with_pip(item.argv for item in plan.commands):
+                    problem = home.use_virtualenv(safe_environment)
+                    if problem is not None:
+                        raise WorkspaceError(problem)
                 emit(self.event_sink, "workspace", effective_run_id, "Independent workspace ready")
                 for index, planned in enumerate(plan.commands):
                     if self.cancellation is not None and self.cancellation.is_set():
@@ -954,6 +1013,23 @@ class SubprocessExecutor:
                                 mount=self.mount,
                             )
                             cwd = workspace
+                        # Only the process sees these; evidence keeps the declared values.
+                        if home is not None:
+                            process_environment = {
+                                **command_environment,
+                                **home.environment,
+                                **sanitize_environment(
+                                    source={},
+                                    overrides=command.env,
+                                    allowlist=self.environment_allowlist,
+                                    default_path=False,
+                                ),
+                            }
+                        else:
+                            process_environment = {
+                                **command_environment,
+                                **engine_environment(self.docker_executable),
+                            }
                         timeout = command.timeout_seconds or self.default_timeout_seconds
                         if timeout <= 0:
                             raise ValueError("command timeout must be positive")
@@ -970,7 +1046,7 @@ class SubprocessExecutor:
                             process_outcome = _run_argv(
                                 argv,
                                 cwd=cwd,
-                                environment=command_environment,
+                                environment=process_environment,
                                 timeout_seconds=timeout,
                                 maximum_output_bytes=self.max_output_bytes,
                                 cpu_seconds=self.cpu_seconds,
@@ -1006,9 +1082,7 @@ class SubprocessExecutor:
                         elif process_outcome.error is not None:
                             command_status = VerificationStatus.INFRA_ERROR
                             result_state = ResultState.NOT_VERIFIED
-                        elif self.backend == "docker" and _is_docker_startup_error(
-                            process_outcome.stderr, process_outcome.exit_code
-                        ):
+                        elif self._startup_failed(process_outcome):
                             command_status = VerificationStatus.INFRA_ERROR
                             result_state = ResultState.NOT_VERIFIED
                         elif process_outcome.exit_code == 0:
@@ -1109,6 +1183,8 @@ class SubprocessExecutor:
             )
 
         finished = _now()
+        if home is not None:
+            limitations.update(home.warnings)
         if cleanup_failures:
             limitations.update(cleanup_failures)
             run_error = bounded_redact("; ".join(filter(None, (run_error, *cleanup_failures))))

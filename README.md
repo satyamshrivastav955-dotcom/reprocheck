@@ -201,7 +201,7 @@ Missing or unselected artifacts cannot establish reproducibility.
 Need the full walkthrough or a trusted-fixture host execution? See the
 [guided Docker demo](docs/reproducibility-drift-demo.md) and
 [recorded host recipe](docs/assets/README.md#reproduce-the-captured-host-workflow).
-Host execution always requires `--backend host --allow-host-exec` and is not a sandbox.
+Without Docker or Podman, `--local` runs on this computer from an empty home. It is not a sandbox.
 
 ## How it works
 
@@ -374,7 +374,7 @@ not establish dependency determinism. [Supported layouts and limits →](docs/su
 
 - **Docker** is the default and the required backend for the documented isolated
   experiment. Missing Docker blocks execution; there is no silent host fallback.
-- **Host** requires `--backend host --allow-host-exec`. It is a local-only,
+- **Host** requires `--local` (short for `--backend host --allow-host-exec`). It is a local-only,
   explicit local execution with no enforced network isolation.
 
 ## Architecture
@@ -403,7 +403,7 @@ not run README commands, package scripts, CI jobs, Dockerfiles or installers.
 
 **After approval:** dependency installers, build backends and test/package
 scripts can execute repository-controlled code. The executor uses argv arrays
-with `shell=False`, regular-file workspaces, containment/symlink checks, an
+with `shell=False`, workspaces holding only what git tracks, containment/symlink checks, an
 environment allowlist, bounded redacted output, timeouts, process-group cleanup
 and best-effort Unix resource limits.
 
@@ -460,8 +460,8 @@ of a Docker or native PowerShell run.
 
 | Situation | Meaning and next step |
 |---|---|
-| Missing uv or wrong Python | Install uv, then `uv python install 3.12` and `uv sync --locked --dev`. Python must be `>=3.12,<3.13`. |
-| Docker unavailable | Static scans still work. Docker execution stays blocked; it never silently uses the host. |
+| Missing uv or wrong Python | Install uv, then `uv python install 3.12` and `uv sync --locked --dev`. Python must be `>=3.12`. |
+| Docker unavailable | Podman is used when installed. With neither, add `--local` to run on this computer; it is never chosen for you. |
 | Preview is denied/incomplete | Expected without approval. Review the plan before adding `--approve`. |
 | Profile rejected | Check `uv run --locked worksthere verify --help` and the target's required manifests, lockfile and test dependencies. |
 | Artifact missing | Select a workspace-relative path actually written by the verification commands; the fixture writes its file during pytest. |

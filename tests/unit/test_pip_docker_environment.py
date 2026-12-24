@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 from worksthere.verification import execute_plan, plan_verification
 from worksthere.verification import executor as executor_module
+from worksthere.verification.engine import LocalHome
 from worksthere.verification.executor import VerificationStatus, _ProcessOutcome
 
 
@@ -92,6 +93,8 @@ class PipDockerEnvironmentTests(unittest.TestCase):
                     "_run_argv",
                     return_value=_ProcessOutcome(0, "", "", False),
                 ),
+                # Nothing really runs here, so there is no Python to build one with.
+                patch.object(LocalHome, "use_virtualenv", return_value=None),
             ):
                 results = [execute_plan(plan, approved=True, backend="host", allow_host_exec=True)]
                 results.extend(

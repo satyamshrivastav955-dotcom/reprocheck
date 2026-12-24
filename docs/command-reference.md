@@ -18,11 +18,13 @@ Use `worksthere --version`, `worksthere --help`, or any command's `--help`.
 | `diff FIRST_FILE SECOND_FILE --deep` | Optional host-installed diffoscope |
 | `receipt validate FILE [--repository PATH]` | Integrity/invariants and optional source correspondence |
 | `receipt compare FIRST SECOND` | Changes and qualified recheck compatibility |
+| `pull [PATH]` | Download the image the plan needs, with Docker or Podman |
 | `doctor` | Executable capabilities; presence does not prove daemon availability |
 
 Execution options: `--profile python-uv|python-pip-editable|node-npm|python-build`,
-`--backend docker|host`, `--approve`, `--approve-plan DIGEST`,
-`--allow-host-exec`, `--receipt FILE`. Artifacts are repeatable:
+`--local`, `--backend docker|host`, `--approve`, `--approve-plan DIGEST`,
+`--allow-host-exec`, `--receipt FILE`. `--backend docker` uses Docker, or Podman when
+Docker is not installed. Artifacts are repeatable:
 `--artifact dist --artifact manifest.json`. `plan` and `run` accept
 `--mode verify|experiment`.
 
@@ -57,8 +59,10 @@ digest=$(python -c 'import json; print(json.load(open(".worksthere/plan.json"))[
 worksthere experiment examples/reproducibility-drift-python --artifact reprocheck-demo-artifact.txt --approve-plan "$digest" --receipt .worksthere/drift.json
 ```
 
-Select `--backend host` when planning host execution. Executing commands additionally
-require `--allow-host-exec`. It has no network or filesystem isolation. `--approve` approves the
+Without Docker or Podman, add `--local` to `plan`, `verify`, `experiment` or `run`. It is
+short for `--backend host --allow-host-exec` and runs on this computer from a temporary
+folder with an empty home. It has no network or filesystem isolation, so use it only for
+projects you trust. `--approve` approves the
 fresh operation in the current invocation; it does not bind a prior preview.
 Changed source, permissions, argv, environment, criteria or image invalidate a
 digest. Missing images require explicit installation and a new plan review.
@@ -91,8 +95,9 @@ diffoscope, or interactive dependency is required for static/core usage.
 ## Troubleshooting
 
 `doctor` shows installed executables. Use `docker info` separately to check the
-daemon; install the image explicitly when missing. Never substitute host execution
-without acknowledging its risks. A missing root lockfile needs that lockfile or
+daemon; `worksthere pull` installs a missing image. "not in git, so nobody else has it"
+names files that only exist on this computer: run `git add` on them if others need them.
+Local execution is never substituted for a container automatically. A missing root lockfile needs that lockfile or
 an explicitly selected supported profile. Ambiguous roots/monorepos need the
 actual package directory or a profile; nested lockfiles cannot authorize root
 commands. Pip test dependencies must be explicit; uv does not synchronize during

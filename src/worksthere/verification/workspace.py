@@ -117,13 +117,19 @@ def _unlink_quietly(path: Path) -> None:
         pass
 
 
-def _retry_after_making_writable(function: Any, path: str, error: BaseException) -> None:
+def retry_after_making_writable(function: Any, path: str, error: BaseException) -> None:
     """``rmtree`` error handler: read-only entries (common on Windows, or files made
-    by a container user) are made writable once and the removal is retried."""
+    by a container user) are made writable once and the removal is retried.
+
+    Deleting a file needs a writable folder, and Go's module cache has none.
+    """
 
     if isinstance(error, FileNotFoundError):
         return
     try:
+        parent = os.path.dirname(path)
+        if not os.access(parent, os.W_OK):
+            os.chmod(parent, stat.S_IRWXU)
         os.chmod(path, stat.S_IRWXU)
         function(path)
     except FileNotFoundError:
@@ -145,7 +151,7 @@ class MaterializedWorkspace:
         forget_snapshot(self.path)
         if self._owned:
             try:
-                shutil.rmtree(self.path, onexc=_retry_after_making_writable)
+                shutil.rmtree(self.path, onexc=retry_after_making_writable)
             except FileNotFoundError:
                 pass
             except OSError as error:
