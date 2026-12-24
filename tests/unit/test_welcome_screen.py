@@ -14,6 +14,7 @@ from unittest.mock import patch
 
 import pytest
 
+from worksthere import __version__
 from worksthere.cli import _argument_parser, _ParserExit, main
 from worksthere.terminal.style import known_terminal_size
 from worksthere.welcome import layout_for, render_welcome
@@ -212,7 +213,7 @@ def test_color_always_on_a_pipe_is_cyan_only_and_never_the_wordmark():
         assert main(["--color", "always"]) == 0
     text = out.getvalue()
     assert set(SEQUENCE.findall(text)) <= {"\x1b[36m", "\x1b[0m"}
-    assert SEQUENCE.sub("", text) == golden("standard")
+    assert SEQUENCE.sub("", text) == golden("standard").replace("0.1.0", __version__)
 
 
 def test_no_color_keeps_the_wordmark_text_on_a_known_tty():

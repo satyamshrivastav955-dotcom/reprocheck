@@ -10,7 +10,6 @@ import json
 import os
 import queue
 import re
-import secrets
 import shutil
 import signal
 import subprocess
@@ -306,10 +305,12 @@ class ContainerRoom:
     # Downloads may be kept between runs; only for the person's own projects.
     cache: bool = False
     hosts: tuple[str, ...] = ()
-    name: str = field(default_factory=lambda: f"worksthere-{secrets.token_hex(5)}")
+    name: str = field(default_factory=lambda: f"worksthere-{os.urandom(5).hex()}")
     services: list[str] = field(default_factory=list)
     shell: str = "bash"
     kind: str = "container"
+    # Everything newer than this file was made by the project's own commands.
+    marker: str = "/tmp/.worksthere-start"
     _oom: int = 0
 
     @property
@@ -412,6 +413,7 @@ class ContainerRoom:
             raise RoomError(
                 "The project could not be copied into the container.", outcome.output[-400:]
             )
+        self._exec(f"touch {self.marker}", root=False, limit=30)
         return sent
 
     # --- services --------------------------------------------------------------------
@@ -592,22 +594,22 @@ class LocalRoom:
     kind = "local"
     title = "this computer"
 
-    def __init__(self, part: Part, project: str) -> None:
+    def __init__(self, part: Part, project: str, cache: Path | None = None) -> None:
         self.part = part
         # The path that plans use, and the real folders behind it.
         self.project = project
         self.home = Path()
         self.root = Path()
+        self.cache = cache
         self._context: Any = None
-        self._environment: dict[str, str] = {}
-        self.warnings: list[str] = []
+        self._home: Any = None
+        self._launch = dict(os.environ)
 
     def open(self) -> None:
         from ..verification.engine import local_home
 
-        launch = dict(os.environ)
-        self._context = local_home(Path.cwd().resolve(), launch)
-        home = self._context.__enter__()
+        self._context = local_home(Path.cwd().resolve(), self._launch)
+        home = self._home = self._context.__enter__()
         self.home = home.path
         self.root = home.path / self.project.rsplit("/", 1)[-1]
         self.root.mkdir()
@@ -618,12 +620,49 @@ class LocalRoom:
                 f"{missing} is not installed on this computer.",
                 "Install it, or use Docker or Podman, which bring their own.",
             )
-        if self.part.venv:
-            error = home.use_virtualenv(launch)
-            if error:
-                self.close()
-                raise RoomError(error)
-        self._environment = home.environment
+        # Windows programs cannot even create random numbers without SYSTEMROOT.
+        for name in ("SYSTEMROOT", "PATHEXT"):
+            if name in os.environ:
+                home.environment[name] = os.environ[name]
+        temporary = home.path / "tmp"
+        temporary.mkdir()
+        for name in ("TEMP", "TMP", "TMPDIR"):
+            home.environment[name] = str(temporary)
+        if self.cache is not None:
+            for name, folder in _CACHE_VARIABLES.items():
+                home.environment[name] = str(self.cache / folder)
+
+    def add_python(self) -> None:
+        """Give the project a Python environment of its own.
+
+        Plain pip would otherwise install into this computer's Python.
+        """
+
+        home = self._home
+        environment = {**self._launch, **home.environment}
+        target = home.path / "venv"
+        python = self.part.interpreter or shutil.which("python3", path=environment["PATH"])
+        python = python or shutil.which("python", path=environment["PATH"])
+        if python is None:
+            raise RoomError("Python was not found on this computer.")
+        uv = shutil.which("uv", path=environment["PATH"])
+        # uv makes the same environment much faster.
+        commands = (
+            [[uv, "venv", "--quiet", "--seed", "--no-project", "--python", python]] if uv else []
+        )
+        commands.append([python, "-m", "venv"])
+        for command in commands:
+            made = run_program([*command, str(target)], limit=180, env=environment, cwd=home.path)
+            if made.ok:
+                programs = target / ("Scripts" if os.name == "nt" else "bin")
+                home.environment["PATH"] = str(programs) + os.pathsep + home.environment["PATH"]
+                home.environment["VIRTUAL_ENV"] = str(target)
+                return
+            shutil.rmtree(target, ignore_errors=True)
+        raise RoomError(
+            "This computer's Python could not make a new environment.",
+            made.output.strip()[-300:],
+        )
 
     def _missing_program(self, path: str) -> str | None:
         for name in self.part.programs:
@@ -666,7 +705,7 @@ class LocalRoom:
         return [service.name for service in services]
 
     def environment(self, part: Part) -> dict[str, str]:
-        values = {**self._environment, "TERM": "dumb"}
+        values = {**self._home.environment, "TERM": "dumb"}
         for name, value in part.env.items():
             if name != "VIRTUAL_ENV":
                 values[name] = self._real(value)

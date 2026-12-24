@@ -1,0 +1,1043 @@
+"""Run a plan in a clean room, repair what can be repaired and judge the result.
+
+A repair changes only the copy in the clean room.  It answers two questions at once:
+does the suggested fix help, and is something else wrong behind the first problem?
+"""
+
+from __future__ import annotations
+
+import re
+import time
+from collections.abc import Iterable
+from dataclasses import dataclass, field, replace
+from enum import StrEnum
+from pathlib import Path
+from typing import IO, Final
+
+from .. import versions
+from .causes import Cause, Evidence, Repair, diagnose, essence, failed_tests
+from .counts import Counts, count_tests
+from .facts import Facts
+from .languages.base import plural
+from .localtools import settle
+from .plan import Part, Plan, Step
+from .planner import Options, make_plan, project_folder
+from .review import Review, ignores_case
+from .rooms import ContainerRoom, Engine, LocalRoom, Outcome, Room, RoomError
+from .store import cache_folder
+from .tree import Entry, FolderTree, Tree
+from .twice import differences, outputs, with_packaging
+
+DEFAULT_LIMIT: Final[float] = 1200.0
+_MAX_REPAIRS: Final[int] = 8
+_MAX_RESTARTS: Final[int] = 3
+# A second look at a few failing tests is worth this much time.
+_RETRY_SECONDS: Final[float] = 120.0
+
+
+class Verdict(StrEnum):
+    WORKS = "works"
+    BROKEN = "broken"
+    UNKNOWN = "unknown"
+
+
+@dataclass
+class Result:
+    """What one step did."""
+
+    name: str
+    text: str
+    # ok; fixed: passed, but only with the suggested changes; failed; skipped
+    status: str = "ok"
+    seconds: float = 0.0
+    # Exactly what ran, where the command came from and what it printed.
+    command: str = ""
+    source: str = ""
+    folder: str = "."
+    output: str = ""
+    code: int = 0
+    counts: Counts | None = None
+    note: str = ""
+
+    @property
+    def ok(self) -> bool:
+        return self.status in {"ok", "fixed"}
+
+
+@dataclass
+class PartReport:
+    """The verdict about one part of a project."""
+
+    part: Part
+    room: str
+    results: list[Result] = field(default_factory=list)
+    verdict: Verdict = Verdict.UNKNOWN
+    headline: str = ""
+    # What the project should change, in the order it was found.
+    causes: list[Cause] = field(default_factory=list)
+    # With all of these changes, every step passed.
+    verified: bool = False
+    # Why the check could not finish, when that is not the project's fault.
+    blocked: Cause | None = None
+    # Things to know and things worth fixing that do not decide the verdict.
+    notes: list[str] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+    # The real error lines, when nothing explains the failure.
+    excerpt: list[str] = field(default_factory=list)
+    failures: list[str] = field(default_factory=list)
+    counts: Counts | None = None
+    # The test command ran and found nothing to test.
+    no_tests: bool = False
+    # Files that the build made and their checksums; only for a comparison.
+    outputs: dict[str, str] = field(default_factory=dict)
+
+    @property
+    def failed(self) -> Result | None:
+        return next((result for result in self.results if result.status == "failed"), None)
+
+    @property
+    def seconds(self) -> float:
+        return sum(result.seconds for result in self.results)
+
+    @property
+    def passed(self) -> set[str]:
+        return {result.name for result in self.results if result.ok}
+
+
+@dataclass
+class Report:
+    """The verdict about a project."""
+
+    title: str
+    argument: str
+    kind: str
+    files: int
+    room: str
+    commit: str | None = None
+    parts: list[PartReport] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
+    others: list[str] = field(default_factory=list)
+    # Why the project could not even be opened.
+    problem: str = ""
+
+    @property
+    def verdict(self) -> Verdict:
+        found = {part.verdict for part in self.parts}
+        if Verdict.BROKEN in found:
+            return Verdict.BROKEN
+        if Verdict.UNKNOWN in found or not found:
+            return Verdict.UNKNOWN
+        return Verdict.WORKS
+
+    @property
+    def seconds(self) -> float:
+        return sum(part.seconds for part in self.parts)
+
+
+class Watch:
+    """Hears about progress.  The screen overrides these."""
+
+    def part(self, part: Part) -> None:
+        pass
+
+    def begin(self, name: str, text: str) -> None:
+        pass
+
+    def line(self, text: str) -> None:
+        pass
+
+    def tick(self) -> None:
+        pass
+
+    def end(self, result: Result) -> None:
+        pass
+
+    def say(self, text: str) -> None:
+        pass
+
+    def judged(self, report: PartReport) -> None:
+        pass
+
+
+@dataclass
+class Settings:
+    """How to run, as chosen by the person."""
+
+    engine: Engine | None
+    options: Options = field(default_factory=Options)
+    # Keep downloads between runs.  Only for the person's own projects.
+    cache: bool = True
+    # Build a second time in another room and compare the results.
+    twice: bool = False
+
+    @property
+    def local(self) -> bool:
+        return self.engine is None
+
+
+class _Restart(Exception):
+    """The part has to start again with another runtime version."""
+
+    def __init__(self, language: str, version: str) -> None:
+        super().__init__(language)
+        self.language = language
+        self.version = version
+
+
+# --- one attempt -----------------------------------------------------------------------
+
+
+class _Picked(Tree):
+    """A few files of this computer that git does not track, sent as a repair."""
+
+    def __init__(self, tree: FolderTree, names: Iterable[str]) -> None:
+        self.root = tree.root
+        entries = []
+        for name in names:
+            location = tree.root / name
+            found = sorted(location.rglob("*")) if location.is_dir() else [location]
+            for path in found[:20_000]:
+                if path.is_file() and not path.is_symlink():
+                    relative = path.relative_to(tree.root).as_posix()
+                    entries.append(Entry(relative, path.stat().st_size))
+        super().__init__(tree.name, entries)
+
+    def read(self, path: str) -> bytes:
+        return (self.root / path).read_bytes()
+
+    def stream(self, path: str) -> tuple[int, IO[bytes]]:
+        stream = (self.root / path).open("rb")
+        return (self.root / path).stat().st_size, stream
+
+
+class _Attempt:
+    """One clean room and everything that happens in it."""
+
+    def __init__(self, tree: Tree, part: Part, settings: Settings, watch: Watch) -> None:
+        self.tree = tree
+        self.part = part
+        self.settings = settings
+        self.watch = watch
+        self.project = project_folder(tree)
+        self.facts = Facts(tree, part.folder)
+        self.room = self._make_room()
+        self.report = PartReport(part, self.room.kind)
+        self.env: dict[str, str] = {}
+        self.path = list(part.path)
+        self.known: dict[tuple[str, str], Cause] = {}
+        self.no_tests = False
+        self._updated = False
+        self._example_used = False
+
+    def _make_room(self) -> Room:
+        engine = self.settings.engine
+        if engine is None:
+            return LocalRoom(
+                self.part, self.project, cache_folder() if self.settings.cache else None
+            )
+        return ContainerRoom(
+            engine, self.part.image, self.project, cache=self.settings.cache and self.tree.own
+        )
+
+    # --- the course of events ----------------------------------------------------------
+
+    def run(self) -> PartReport:
+        try:
+            try:
+                self._prepare()
+            except RoomError as error:
+                self._block(Cause("room", str(error), "room", (error.hint,) if error.hint else ()))
+                return self.report
+            for step in self._steps():
+                if not self._step(step):
+                    break
+            else:
+                if self.settings.twice and isinstance(self.room, ContainerRoom):
+                    self.report.outputs = outputs(self.room, self.part.folder)
+        finally:
+            self.room.close()
+        self._judge()
+        return self.report
+
+    def _steps(self) -> list[Step]:
+        if not self.settings.local:
+            return self.part.steps
+        kept = [step for step in self.part.steps if not step.stays_up]
+        if len(kept) < len(self.part.steps):
+            self.report.notes.append("The program was not started, to keep this computer safe.")
+        return kept
+
+    def _record(self, result: Result) -> None:
+        self.report.results.append(result)
+        self.watch.end(result)
+
+    def _block(self, cause: Cause) -> None:
+        self.report.blocked = cause
+        self.report.verdict = Verdict.UNKNOWN
+        self.report.headline = cause.headline
+
+    def _prepare(self) -> None:
+        room, part = self.room, self.part
+        if isinstance(room, ContainerRoom) and not room.has_image():
+            started = time.monotonic()
+            self.watch.begin("download", part.runtime)
+            room.pull(self.watch.line, self.watch.tick)
+            self._record(
+                Result("download", f"{part.runtime} image", seconds=time.monotonic() - started)
+            )
+        started = time.monotonic()
+        self.watch.begin("copy", "")
+        room.open()
+        count = room.send(self.tree)
+        word = {"git": "committed file"}.get(self.tree.kind, "file")
+        self._record(Result("copy", plural(count, word), seconds=time.monotonic() - started))
+        if isinstance(room, LocalRoom) and part.venv:
+            started = time.monotonic()
+            self.watch.begin("set up", "a new Python environment")
+            room.add_python()
+            self._record(
+                Result("set up", "a new Python environment", seconds=time.monotonic() - started)
+            )
+        self.env = room.environment(part)
+        if isinstance(room, ContainerRoom):
+            self._set_up(room)
+
+    def _set_up(self, room: ContainerRoom) -> None:
+        """Packages and tools that the plan needs, before the project's own commands."""
+
+        part = self.part
+        started = time.monotonic()
+        names = [*part.packages, *(["tools"] if part.prepare or part.tools else [])]
+        quiet = not names and not part.services
+        if quiet:
+            return
+        shown = [name for name in part.packages] or [part.manager or part.runtime]
+        shown += [service.name for service in part.services]
+        self.watch.begin("set up", ", ".join(shown))
+        output: list[str] = []
+        if part.packages:
+            self._install_packages(part.packages, output)
+        for command, root in [(c, True) for c in part.prepare] + [(c, False) for c in part.tools]:
+            outcome = room.run(
+                command,
+                env=self.env,
+                path=self.path,
+                root=root,
+                limit=900,
+                listen=self.watch.line,
+                tick=self.watch.tick,
+            )
+            output += [f"$ {command}", outcome.output]
+            if not outcome.ok:
+                self._record(
+                    Result(
+                        "set up",
+                        ", ".join(shown),
+                        "failed",
+                        time.monotonic() - started,
+                        command,
+                        output="\n".join(output),
+                        code=outcome.code,
+                    )
+                )
+                lines = essence(outcome.output, 1)
+                raise RoomError("The clean room could not be prepared.", *lines)
+        failed = room.start_services(part.services, self.watch.tick)
+        for name in failed:
+            self.report.notes.append(f"The service {name} did not start.")
+        self._record(
+            Result(
+                "set up",
+                ", ".join(shown),
+                seconds=time.monotonic() - started,
+                output="\n".join(output),
+            )
+        )
+
+    def _install_packages(self, names: Iterable[str], output: list[str] | None = None) -> bool:
+        """Install Debian packages; unknown names are reported and skipped."""
+
+        room = self.room
+        if not isinstance(room, ContainerRoom):
+            return False
+        names = list(dict.fromkeys(names))
+        update = "" if self._updated else "apt-get update -qq && "
+        install = "apt-get install -y -qq --no-install-recommends "
+
+        def run(command: str) -> Outcome:
+            outcome = room.run(
+                command,
+                env={},
+                root=True,
+                limit=900,
+                listen=self.watch.line,
+                tick=self.watch.tick,
+            )
+            if output is not None:
+                output.extend([f"$ {command}", outcome.output])
+            return outcome
+
+        if run(update + install + " ".join(names)).ok:
+            self._updated = True
+            return True
+        self._updated = run("apt-get update -qq").ok
+        missing = [name for name in names if not run(install + name).ok] if self._updated else names
+        if missing and len(missing) < len(names):
+            self.report.notes.append(f"Not available here: {', '.join(missing)}.")
+        return len(missing) < len(names)
+
+    # --- steps -------------------------------------------------------------------------
+
+    def _execute(self, step: Step, command: str) -> Outcome:
+        limit = step.limit or DEFAULT_LIMIT
+        outcome = self.room.run(
+            command,
+            folder=step.folder,
+            env={**self.env, **dict(step.env)},
+            path=self.path,
+            limit=limit,
+            listen=self.watch.line,
+            tick=self.watch.tick,
+        )
+        for value in dict(self.settings.options.env).values():
+            # Values given with --env may be passwords.
+            if len(value) >= 4:
+                outcome.output = outcome.output.replace(value, "***")
+        if "GITHUB_" in command:
+            values, folders = self.room.settings_from_steps()
+            self.env.update(values)
+            self.path = [*folders, *(item for item in self.path if item not in folders)]
+        return outcome
+
+    def _command(self, step: Step) -> str:
+        return step.windows if step.windows and self._windows else step.command
+
+    @property
+    def _windows(self) -> bool:
+        return self.settings.options.windows and self.settings.local
+
+    def _step(self, step: Step) -> bool:
+        """Run one step; ``False`` ends the attempt."""
+
+        self.watch.begin(step.name, step.text)
+        command = self._command(step)
+        started = time.monotonic()
+        outcome = self._execute(step, command)
+        if not self._good(step, outcome) and step.fallback:
+            second = self._fallback(step, outcome)
+            if second is not None:
+                outcome, command = second, step.fallback
+        repairs = 0
+        cause = None
+        blamed = False
+        while not self._good(step, outcome):
+            cause = self._explain(step, outcome)
+            if cause is None and self._use_example(step):
+                outcome = self._execute(step, command)
+                continue
+            if cause is None:
+                again = self._again(step, command, outcome)
+                if again is not None:
+                    outcome = again
+                break
+            self._remember(cause)
+            if repairs >= _MAX_REPAIRS or not self._repair(cause, step):
+                break
+            repairs += 1
+            blamed = blamed or cause.fault == "project"
+            self.watch.begin(step.name, step.text)
+            outcome = self._execute(step, command)
+            cause = None
+        counts = self._counts(step, outcome)
+        good = self._good(step, outcome)
+        result = Result(
+            step.name,
+            step.text,
+            # Somebody without the fixes would see this step fail.
+            ("fixed" if blamed else "ok") if good else "failed",
+            time.monotonic() - started,
+            command,
+            step.source,
+            step.folder,
+            outcome.output,
+            outcome.code,
+            counts,
+            self._note(step, outcome, counts),
+        )
+        if not good and step.advisory:
+            result.status = "skipped"
+            self.report.warnings.append(f"{step.text} fails.")
+            self._record(result)
+            return True
+        self._record(result)
+        if not good:
+            self._failed(step, outcome, counts, cause)
+        return good
+
+    def _good(self, step: Step, outcome: Outcome) -> bool:
+        if outcome.ok:
+            return True
+        if step.stays_up:
+            return outcome.timed_out or _waits(outcome.output)
+        return step.name == "test" and _found_no_tests(outcome)
+
+    def _counts(self, step: Step, outcome: Outcome) -> Counts | None:
+        if step.name != "test":
+            return None
+        counts = count_tests(outcome.output)
+        if _found_no_tests(outcome) or counts is not None and not counts.total:
+            self.no_tests = True
+            return None
+        return counts
+
+    def _note(self, step: Step, outcome: Outcome, counts: Counts | None) -> str:
+        if counts is not None:
+            return counts.text()
+        if step.name == "test" and _found_no_tests(outcome):
+            return "no tests found"
+        if step.stays_up and outcome.timed_out:
+            return f"still running after {step.limit:.0f} s"
+        if step.stays_up and not outcome.ok:
+            return "starts, then asks for input"
+        return ""
+
+    def _fallback(self, step: Step, first: Outcome) -> Outcome | None:
+        """A strict install failed: is only the lockfile out of date?"""
+
+        if first.timed_out or not _LOCKFILE.search(first.output):
+            return None
+        second = self._execute(step, step.fallback)
+        if second.ok and step.warning:
+            self.report.warnings.append(step.warning)
+        return second
+
+    def _use_example(self, step: Step) -> bool:
+        """Copy the template of the settings, as every README asks people to."""
+
+        example = self.facts.env_example
+        if self._example_used or example is None or self.settings.local:
+            return False
+        self._example_used = True
+        if self.facts.here.has(".env"):
+            return False
+        outcome = self.room.run(
+            f"cp {example} .env", folder=step.folder, env=self.env, path=self.path, limit=30
+        )
+        if outcome.ok:
+            self.report.notes.append(f"{example} was copied to .env.")
+        return outcome.ok
+
+    def _again(self, step: Step, command: str, outcome: Outcome) -> Outcome | None:
+        """Repeat a quick test run: a test that passes now is not reliable."""
+
+        counts = count_tests(outcome.output) if step.name == "test" else None
+        if counts is None or not counts.failed or counts.failed > max(3, counts.total // 20):
+            return None
+        if outcome.seconds > _RETRY_SECONDS or outcome.timed_out:
+            return None
+        self.watch.say("Running the tests a second time")
+        second = self._execute(step, command)
+        if not second.ok:
+            return None
+        self.report.warnings.append(
+            f"{plural(counts.failed, 'test')} failed at first and passed when repeated: "
+            + "; ".join(name.split(": ")[0] for name in failed_tests(outcome.output)[:3])
+        )
+        return second
+
+    # --- causes and repairs ------------------------------------------------------------
+
+    def _explain(self, step: Step, outcome: Outcome) -> Cause | None:
+        counts = count_tests(outcome.output) if step.name == "test" else None
+        evidence = Evidence(
+            self.facts,
+            self.part,
+            step,
+            outcome,
+            self.project,
+            counts,
+            self.settings.local,
+            set(self.known),
+        )
+        return diagnose(evidence)
+
+    def _remember(self, cause: Cause) -> None:
+        self.known[cause.key] = cause
+
+    def _repair(self, cause: Cause, step: Step) -> bool:
+        """Apply the suggested fix to the copy; ``False`` when that is impossible."""
+
+        applied = bool(cause.repairs)
+        for repair in cause.repairs:
+            self.watch.begin("fix", _describe(cause))
+            applied = applied and self._apply(repair, cause, step)
+        return applied
+
+    def _apply(self, repair: Repair, cause: Cause, step: Step) -> bool:
+        room = self.room
+        if repair.kind == "packages":
+            return self._install_packages(repair.values)
+        if repair.kind == "screen":
+            return self._add_screen(repair)
+        if repair.kind == "service" and repair.service and isinstance(room, ContainerRoom):
+            for host in repair.values:
+                entry = f"echo '127.0.0.1 {host}' >> /etc/hosts"
+                room.run(entry, env={}, root=True, limit=30)
+            return not room.start_services([repair.service], self.watch.tick)
+        if repair.kind == "files" and isinstance(self.tree, FolderTree):
+            picked = _Picked(self.tree, repair.values)
+            return bool(picked.entries) and bool(room.send(picked))
+        if repair.kind == "version" and not self.settings.local:
+            raise _Restart(*repair.values)
+        if repair.kind == "python-for" and isinstance(room, ContainerRoom):
+            version = self._python_for(*repair.values)
+            if version is None:
+                return False
+            self._remember(_needs_python(cause, repair.values, version))
+            raise _Restart("python", version)
+        if repair.kind in {"run", "project"}:
+            if self.settings.local and self._windows and repair.kind == "project":
+                return False
+            return all(
+                room.run(
+                    command,
+                    folder=step.folder if repair.kind == "run" else ".",
+                    env=self.env,
+                    path=self.path,
+                    limit=600,
+                    listen=self.watch.line,
+                    tick=self.watch.tick,
+                ).ok
+                for command in repair.values
+            )
+        return False
+
+    def _add_screen(self, repair: Repair) -> bool:
+        """An invisible screen for programs that insist on opening a window."""
+
+        room = self.room
+        if not isinstance(room, ContainerRoom) or not self._install_packages(repair.values):
+            return False
+        room.run(
+            "(Xvfb :99 -screen 0 1280x1024x24 > /dev/null 2>&1 &); sleep 1",
+            env=self.env,
+            limit=30,
+        )
+        self.env["DISPLAY"] = ":99"
+        for name in ("SDL_VIDEODRIVER", "QT_QPA_PLATFORM"):
+            self.env.pop(name, None)
+        return True
+
+    def _python_for(self, name: str, version: str) -> str | None:
+        """The newest Python for which a package version is ready to install."""
+
+        outcome = self.room.run(
+            f"python -c '{_WHEELS}' {name} {version}", env=self.env, path=self.path, limit=90
+        )
+        current = int(re.sub(r"\D*3\.", "", self.part.runtime) or 0)
+        found = [int(item) for item in outcome.output.split() if item.isdigit()]
+        fitting = [n for n in found if n in versions.PYTHON_MINORS and n < current]
+        return f"3.{max(fitting)}" if outcome.ok and fitting else None
+
+    # --- the verdict -------------------------------------------------------------------
+
+    def _failed(
+        self, step: Step, outcome: Outcome, counts: Counts | None, cause: Cause | None
+    ) -> None:
+        self.report.counts = counts
+        if counts is not None and counts.failed:
+            self.report.failures = failed_tests(outcome.output)
+        if cause is None:
+            self.report.excerpt = essence(outcome.output)
+        elif cause.fault != "project":
+            self.report.blocked = cause
+            if counts is None:
+                self.report.excerpt = []
+
+    def _judge(self) -> None:
+        report = self.report
+        report.causes = [cause for cause in self.known.values() if cause.fault == "project"]
+        for cause in self.known.values():
+            if cause.fault != "project" and cause is not report.blocked:
+                report.notes.append(cause.headline)
+        report.warnings = [*self.part.warnings, *report.warnings]
+        report.notes = [*self.part.notes, *report.notes]
+        failed = report.failed
+        if failed is None:
+            report.verified = bool(report.causes)
+            tested = [result.counts for result in report.results if result.counts is not None]
+            for counts in tested:
+                report.counts = counts if report.counts is None else report.counts + counts
+        report.no_tests = self.no_tests
+        judge(self.tree, report)
+
+
+_LOCKFILE: Final = re.compile(
+    r"in sync|frozen|lock ?-?file|out[- ]of[- ]date|outdated|--locked|needs? to be updated|"
+    r"immutable|not up[- ]to[- ]date|not in sync|does not satisfy|Pipfile\.lock|\.lock\b",
+    re.IGNORECASE,
+)
+_NO_TESTS: Final = re.compile(
+    r"^(?:=+ )?no tests ran|^NO TESTS RAN|No tests? (?:files? )?(?:were )?found|"
+    r"no test files found|No tests executed|Error: No test files",
+    re.IGNORECASE | re.MULTILINE,
+)
+# Printed by a program that started well and then wanted something from a person.
+_WAITS: Final = re.compile(
+    r"EOFError|^usage: |^Usage: |the following arguments are required|"
+    r"(?:Missing|Expected|Too few) (?:argument|command|option)|"
+    r"sys\.argv\[\d\][^\n]*\n(?:[^\n]*\n)*?IndexError|NoSuchElementException: No line found|"
+    r"Inappropriate ioctl for device|(?:Input|stdin) is not a (?:terminal|tty)",
+    re.MULTILINE | re.IGNORECASE,
+)
+_WHEELS: Final = (
+    "import json,re,sys,urllib.request as u;"
+    'd=json.load(u.urlopen("https://pypi.org/pypi/%s/%s/json"%tuple(sys.argv[1:3]),timeout=30));'
+    'f=[x["filename"] for x in d["urls"]];'
+    's={int(m) for n in f if "linux" in n for m in re.findall(r"cp3(\\d+)-",n)};'
+    "print(*sorted(s))"
+)
+
+
+def _waits(output: str) -> bool:
+    return bool(_WAITS.search(output))
+
+
+def _found_no_tests(outcome: Outcome) -> bool:
+    if outcome.timed_out or re.search(r"\b\d+ (?:failed|errors?)\b", outcome.output):
+        return False
+    return bool(_NO_TESTS.search(outcome.output))
+
+
+def _describe(cause: Cause) -> str:
+    return cause.fix[0] if cause.fix else cause.headline
+
+
+def _needs_python(cause: Cause, wanted: tuple[str, ...], version: str) -> Cause:
+    name, exact = wanted
+    asks = f"{cause.where} asks for" if cause.where else "The project asks for"
+    return replace(
+        cause,
+        headline=f"{asks} {name} {exact}, which exists only for Python {version} and older.",
+        details=(),
+        fix=(f"echo {version} > .python-version",),
+    )
+
+
+# --- words for a verdict ---------------------------------------------------------------
+
+_DOES: Final[tuple[tuple[str, str], ...]] = (
+    ("install", "installs"),
+    ("build", "builds"),
+)
+_CANNOT: Final[dict[str, str]] = {
+    "install": "cannot be installed",
+    "build": "cannot be built",
+    "setup": "cannot be set up",
+    "test": "does not pass its tests",
+    "imports": "misses a package it imports",
+    "start": "does not start",
+}
+_ONLY_HERE: Final[frozenset[str]] = frozenset(
+    {"not-committed", "letter-case", "own-path", "secret-file", "own-computer-line"}
+)
+
+
+def _listed(words: list[str]) -> str:
+    return words[0] if len(words) == 1 else f"{', '.join(words[:-1])} and {words[-1]}"
+
+
+def judge(tree: Tree, report: PartReport) -> None:
+    """Choose the verdict and say it in one sentence."""
+
+    cloned = tree.kind in {"git", "link"} and report.room != "local"
+    thing = "A fresh clone" if cloned else "A fresh copy"
+    does = [word for name, word in _DOES if name in report.passed]
+    failed = report.failed
+    if failed is None and not report.causes:
+        report.verdict = Verdict.WORKS
+        report.headline = _works(thing, does, report)
+        return
+    if report.causes:
+        report.verdict = Verdict.BROKEN
+        only_here = tree.own and any(cause.id in _ONLY_HERE for cause in report.causes)
+        if only_here:
+            report.headline = "Works here, fails for everyone else."
+        elif failed is not None:
+            report.headline = f"{thing} {_CANNOT.get(failed.name, 'does not work')}."
+        else:
+            report.headline = f"{thing} does not work without changes."
+        return
+    assert failed is not None
+    counts = report.counts
+    tests = counts is not None and counts.failed > 0
+    before = _listed(does).capitalize() if does else ""
+    if tests and counts is not None:
+        some = f"{counts.failed:,} of {plural(counts.total, 'test')}"
+        verb = "fails" if counts.failed == 1 else "fail"
+        if report.blocked is not None:
+            report.verdict = Verdict.UNKNOWN
+            report.headline = f"{some} {verb}. {report.blocked.headline}"
+        else:
+            report.verdict = Verdict.BROKEN
+            report.headline = f"{before}, but {some} {verb}." if before else f"{some} {verb}."
+        return
+    report.verdict = Verdict.UNKNOWN
+    if report.blocked is not None:
+        report.headline = report.blocked.headline
+    else:
+        what = failed.text if len(failed.text) < 60 else f"The {failed.name} step"
+        report.headline = f"{what} failed, and the reason is not clear."
+
+
+def _works(thing: str, does: list[str], report: PartReport) -> str:
+    passed = report.passed
+    if "test" in passed and not report.no_tests:
+        here = " on this computer" if report.room == "local" else ""
+        return f"{thing} {_listed([*does, 'passes its tests'])}{here}."
+    if "start" in passed:
+        return f"{thing} {_listed([*does, 'starts'])}. It has no tests."
+    if "files" in passed:
+        return "Every file that the pages use is there."
+    if "imports" in passed:
+        if does:
+            return f"{thing} installs, and everything it imports is there. It has no tests."
+        return "Everything it imports is there. It has no tests."
+    if "check" in passed:
+        return "Every file is valid. Nothing was run, because there are no tests."
+    if does:
+        return f"{thing} {_listed(does)}. It has no tests."
+    return f"{thing} was copied, and there was nothing to run."
+
+
+# --- several attempts ------------------------------------------------------------------
+
+
+def _try(tree: Tree, part: Part, settings: Settings, watch: Watch) -> PartReport:
+    """One plan, started again when it needs another runtime version."""
+
+    wanted = dict(settings.options.versions)
+    known: dict[tuple[str, str], Cause] = {}
+    for restarts in range(_MAX_RESTARTS + 1):
+        attempt = _Attempt(tree, part, settings, watch)
+        attempt.known = dict(known)
+        try:
+            return attempt.run()
+        except _Restart as restart:
+            known = attempt.known
+            again = wanted.get(restart.language) == restart.version
+            wanted[restart.language] = restart.version
+            settings = replace(
+                settings,
+                options=replace(settings.options, versions=tuple(wanted.items())),
+            )
+            if again or restarts == _MAX_RESTARTS:
+                break
+            part = _replanned(tree, part, settings.options)
+            watch.say(f"Starting again with {part.runtime}")
+    report = attempt.report
+    report.causes = [cause for cause in known.values() if cause.fault == "project"]
+    judge(tree, report)
+    return report
+
+
+def _replanned(tree: Tree, part: Part, options: Options) -> Part:
+    plan = make_plan(tree, part.folder, options)
+    if not plan.parts:
+        return part
+    main = plan.parts[0]
+    for candidate in (main, main.alternative):
+        if candidate is not None and candidate.source == part.source:
+            return candidate
+    return main
+
+
+# Another plan does not help against these.
+_FINAL: Final[frozenset[str]] = frozenset(
+    {"memory", "disk", "network", "gpu", "android", "variable", "room", "secret-file"}
+)
+
+
+def _progress(report: PartReport) -> tuple[int, int, int]:
+    rank = {Verdict.WORKS: 2, Verdict.BROKEN: 1, Verdict.UNKNOWN: 0}[report.verdict]
+    passed = report.counts.passed if report.counts is not None else 0
+    return rank, len(report.passed & {"install", "build", "test", "start"}), passed
+
+
+def check_part(tree: Tree, part: Part, settings: Settings, watch: Watch) -> PartReport:
+    """Check one part, and look for problems that a run does not show."""
+
+    if settings.local:
+        part = settle(part)
+    watch.part(part)
+    twice = settings.twice and not settings.local and part.language not in {"pages", "dockerfile"}
+    if twice:
+        part = with_packaging(part)
+    report = _check_part(tree, part, settings, watch)
+    if twice and report.verdict is Verdict.WORKS:
+        _compare(tree, report, settings, watch)
+    if tree.own and not part.refusal:
+        _review(tree, report)
+    watch.judged(report)
+    return report
+
+
+class _Quiet(Watch):
+    """Shows a whole second run as one step."""
+
+    def __init__(self, watch: Watch) -> None:
+        self._watch = watch
+
+    def line(self, text: str) -> None:
+        self._watch.line(text)
+
+    def tick(self) -> None:
+        self._watch.tick()
+
+
+def _compare(tree: Tree, report: PartReport, settings: Settings, watch: Watch) -> None:
+    """Build the same part again and compare the files that come out."""
+
+    text = "everything again in a new container"
+    if not report.outputs:
+        report.notes.append("The build makes no files, so there was nothing to compare.")
+        return
+    watch.begin("repeat", text)
+    second = _try(tree, report.part, settings, _Quiet(watch))
+    different = differences(report.outputs, second.outputs)
+    same = len(report.outputs) - len(different)
+    result = Result(
+        "repeat",
+        text,
+        "failed" if different else "ok",
+        second.seconds,
+        output="\n".join(different),
+        note=f"{len(different)} of {plural(len(report.outputs), 'file')} differ"
+        if different
+        else f"{plural(same, 'file')} identical",
+    )
+    report.results.append(result)
+    watch.end(result)
+    if not different:
+        report.notes.append("Two builds gave exactly the same files.")
+        return
+    shown = ", ".join(different[:4]) + (f" and {len(different) - 4} more" if different[4:] else "")
+    report.causes = [
+        Cause(
+            "not-reproducible",
+            f"Two builds of the same files gave different results: {shown}",
+            details=("Usual reasons are the time of the build, random names and file order.",),
+            subject=different[0],
+        )
+    ]
+    report.verdict = Verdict.BROKEN
+    report.headline = "It works, but every build gives different files."
+
+
+def _review(tree: Tree, report: PartReport) -> None:
+    """Add what can be seen without running anything."""
+
+    review = Review(Facts(tree, report.part.folder))
+    if report.room == "local" and ignores_case(Path.cwd()):
+        # Here "./Helper" finds helper.js; on Linux it does not.
+        known = {cause.key for cause in report.causes}
+        found = [cause for cause in review.imports() if cause.key not in known]
+        if found and report.verdict is not Verdict.UNKNOWN:
+            report.causes += found
+            report.verified = False
+            judge(tree, report)
+    report.warnings += [
+        text for text in review.warnings(report.causes) if text not in report.warnings
+    ]
+
+
+def _check_part(tree: Tree, part: Part, settings: Settings, watch: Watch) -> PartReport:
+    """Follow the project's workflow; when that is impossible, use its own files."""
+
+    if part.refusal:
+        blocked = Cause("unsupported", part.refusal, "room")
+        return PartReport(
+            part, "none", verdict=Verdict.UNKNOWN, headline=part.refusal, blocked=blocked
+        )
+    if part.language == "pages":
+        from .webpages import check_pages
+
+        return check_pages(tree, part, watch)
+    if part.language == "dockerfile":
+        from .dockerfile import check_dockerfile
+
+        return check_dockerfile(tree, part, settings, watch)
+    first = _try(tree, part, settings, watch)
+    explained = first.causes or (first.blocked is not None and first.blocked.id in _FINAL)
+    if first.verdict is Verdict.WORKS or explained or part.alternative is None:
+        return first
+    source = part.source or part.steps[0].source
+    other = part.alternative.source or "the project's own files"
+    watch.say(f"{source} could not be followed, so trying {other}")
+    second = _try(tree, part.alternative, settings, watch)
+    if _progress(second) <= _progress(first):
+        return first
+    second.notes.append(f"The commands of {source} did not work here.")
+    return second
+
+
+def check(
+    tree: Tree, plan: Plan, settings: Settings, watch: Watch, *, title: str, argument: str
+) -> Report:
+    """Check every part of a project."""
+
+    engine = settings.engine
+    report = Report(
+        title,
+        argument,
+        tree.kind,
+        len(tree.entries),
+        engine.title if engine is not None else "this computer",
+        tree.commit,
+        notes=[*plan.notes, *tree.notes],
+        others=plan.others,
+    )
+    for part in plan.parts:
+        report.parts.append(check_part(tree, part, settings, watch))
+    if isinstance(tree, FolderTree):
+        report.notes += _about_folder(tree)
+    if any(part.room == "local" for part in report.parts):
+        report.notes.append(
+            "Differences between Windows, macOS and Linux were not tested. "
+            "With Docker or Podman installed, they are."
+        )
+    if plan.others:
+        report.notes.append(f"Not checked: {_listed(plan.others[:6])}.")
+    return report
+
+
+def _about_folder(tree: FolderTree) -> list[str]:
+    """How this copy differs from what other people receive right now."""
+
+    notes = []
+    changed = tree.changed()
+    if changed:
+        verb = "has" if changed == 1 else "have"
+        notes.append(
+            f"{plural(changed, 'file')} {verb} changes that are not committed. "
+            "They were checked as they are now."
+        )
+    for path, names in tree.exposed.items():
+        notes.append(
+            f"{path} was not copied: it is in git and seems to hold real secrets "
+            f"({', '.join(names[:3])})."
+        )
+    return notes
+
+
+__all__ = [
+    "PartReport",
+    "Report",
+    "Result",
+    "Settings",
+    "Verdict",
+    "Watch",
+    "check",
+    "check_part",
+    "judge",
+]

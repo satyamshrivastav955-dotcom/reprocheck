@@ -1093,7 +1093,6 @@ wheels = [
 
 [[package]]
 name = "worksthere"
-version = "0.1.0"
 source = { editable = "." }
 
 [package.optional-dependencies]
@@ -1124,7 +1123,7 @@ requires-dist = [
     { name = "prompt-toolkit", marker = "extra == 'terminal'", specifier = ">=3.0.52,<4" },
     { name = "rich", marker = "extra == 'terminal'", specifier = ">=14,<15" },
 ]
-provides-extras = ["terminal", "mcp"]
+provides-extras = ["mcp", "terminal"]
 
 [package.metadata.requires-dev]
 dev = [
