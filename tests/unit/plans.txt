@@ -2247,3 +2247,60 @@ install: pip install "torch==1.13.1" numpy
 imports: run-imports "import numpy" "import torch"
 start: python train.py (may stay up)
 note: Only README.md says which packages to install. With a requirements.txt, one command would install them all.
+
+=== php library with tests of its website
+--- composer.json
+{"require": {"php": "^8.4"}, "require-dev": {"phpunit/phpunit": "^12"}}
+--- package.json
+{"scripts": {"test": "node --test"}}
+--- phpunit.xml
+<phpunit/>
+--- tests/ATest.php
+<?php
+--- .github/workflows/tests.yml
+on: push
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    services:
+      redis: {image: "redis:7"}
+      mysql: {image: "mysql:8"}
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker run -d typesense/typesense
+      - run: vendor/bin/phpunit
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with: {php-version: "8.4"}
+      - run: npm ci
+      - run: npm test
+--- plan
+PHP 8.4 · Composer in php:8.4-cli
+apt: git unzip
+service: redis:7
+service: mysql:8
+root: install-php-extensions @composer
+install: composer install --no-progress
+test: vendor/bin/phpunit
+
+=== python tox that calls pip
+--- tox.ini
+[tox]
+envlist=py312
+[testenv]
+deps=pytest
+commands=pip install {toxinidir}/filebytes/
+ pytest {toxinidir}/testcases/
+--- setup.py
+from setuptools import setup
+setup(name='x')
+--- testcases/test_a.py
+def test_a():
+    pass
+--- plan
+Python 3.12 · tox in ghcr.io/astral-sh/uv:python3.12-bookworm
+tool: uv tool install --quiet tox --with tox-uv
+test: tox run -e py

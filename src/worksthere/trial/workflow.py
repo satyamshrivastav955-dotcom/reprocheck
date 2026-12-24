@@ -833,6 +833,11 @@ def fitness(job: Job, language: str) -> float:
     others = {name for name in job.versions if name != language and name in _TYPICAL}
     if not typical and language not in job.versions:
         score -= 6 + 4 * bool(others)
+    tests = [line.command for line in job.of("test")]
+    if tests and not any(re.search(pattern, test) for test in tests):
+        # The tests of the website of a PHP library say nothing about the library.
+        foreign = "|".join(_TYPICAL[name] for name in _TYPICAL if name not in {language, "c"})
+        score -= 30 * all(re.search(foreign, test) for test in tests)
     return score
 
 

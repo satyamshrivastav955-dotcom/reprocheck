@@ -86,6 +86,16 @@ def test_the_plan_of(example: Example) -> None:
     assert plan_of(example.files) == example.plan
 
 
+def test_tox_gets_pip_when_its_commands_use_it() -> None:
+    for command, wanted in (("pip install ./more", "testenv.uv_seed=true"), ("pytest", "")):
+        files = {
+            "tox.ini": f"[tox]\nenvlist=py312\n[testenv]\ndeps=pytest\ncommands={command}\n",
+            "setup.py": "from setuptools import setup\nsetup(name='x')\n",
+            "tests/test_a.py": "def test_a():\n    pass\n",
+        }
+        assert plan_part(MemoryTree(files)).env.get("TOX_OVERRIDE", "") == wanted
+
+
 # --- the project's own settings --------------------------------------------------------
 
 
