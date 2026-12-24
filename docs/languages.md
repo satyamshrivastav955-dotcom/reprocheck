@@ -63,6 +63,8 @@ your own computer.
 | iOS apps, macOS programs | They need a Mac |
 | Android and Flutter apps | Their SDK needs a license that only you can accept, and several gigabytes |
 | Projects that need a graphics card, a camera or a microphone | A container has none |
+| Firmware and MicroPython modules for a board | A container is not a board |
+| Python 2, when the README asks for it | It has been retired since 2020, and the images have Python 3 only |
 | Programs for Windows only | The container runs Linux. The check says so, and does not call them broken. Console programs of Visual Studio are the exception: they are built with g++. |
 
 All these end with COULDN'T TELL, not with BROKEN.
