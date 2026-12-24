@@ -6,6 +6,7 @@ import difflib
 import hashlib
 import json
 import os
+import re
 import stat
 import time
 from itertools import islice
@@ -13,13 +14,24 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from .models import JSONValue
-from .verification.redaction import bounded_redact
 
 if TYPE_CHECKING:
     from .verification.artifacts import ArtifactManifest
 
+
+def bounded_redact(value: str, max_chars: int = 4000) -> str:
+    """Redact lazily: importing the verification package at module load is circular."""
+
+    from .verification.redaction import bounded_redact as redact
+
+    return redact(value, max_chars=max_chars)
+
+
 MAX_PREVIEW_BYTES = 64 * 1024
 MAX_TOTAL_PREVIEW_BYTES = 256 * 1024
+MAX_BINARY_BYTES = 4 * 1024 * 1024
+MAX_BINARY_STRINGS = 5000
+_PRINTABLE_RUN = re.compile(rb"[\x20-\x7e]{8,200}")
 
 
 def capture_archive_artifacts(workspace: Path, manifest: ArtifactManifest) -> dict[str, JSONValue]:
@@ -97,6 +109,73 @@ def capture_text_artifacts(workspace: Path, manifest: ArtifactManifest) -> dict[
     return previews
 
 
+def capture_binary_strings(workspace: Path, manifest: ArtifactManifest) -> dict[str, list[str]]:
+    """Printable strings of small binary files, to explain a hash difference.
+
+    Text files and archives have their own explanations; this covers executables and
+    other binaries, where the readable strings (timestamps, paths, identifiers) are the
+    only human-checkable evidence.  Bounded, and kept only while the bytes still match
+    the manifest.
+    """
+
+    from .archives import ARCHIVE_SUFFIXES
+
+    captured: dict[str, list[str]] = {}
+    used = 0
+    for item in manifest.files:
+        if (
+            item.size_bytes > MAX_BINARY_BYTES
+            or used + item.size_bytes > 4 * MAX_BINARY_BYTES
+            or item.path.lower().endswith(ARCHIVE_SUFFIXES)
+        ):
+            continue
+        candidate = workspace.joinpath(*Path(item.path).parts)
+        try:
+            candidate.resolve(strict=True).relative_to(workspace.resolve(strict=True))
+            if any(
+                path.is_symlink() or path.is_junction()
+                for path in (candidate, *candidate.parents)
+                if path != workspace
+            ):
+                continue
+            descriptor = os.open(
+                candidate, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+            )
+            with os.fdopen(descriptor, "rb") as stream:
+                if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+                    continue
+                value = stream.read(MAX_BINARY_BYTES + 1)
+        except (OSError, ValueError, RuntimeError):
+            continue
+        if len(value) > MAX_BINARY_BYTES or hashlib.sha256(value).hexdigest() != item.sha256:
+            continue
+        if b"\x00" not in value:
+            try:
+                value.decode("utf-8")
+                continue  # plain text: the text diff explains it
+            except UnicodeError:
+                pass
+        used += len(value)
+        unique: dict[str, None] = {}
+        for match in _PRINTABLE_RUN.finditer(value):
+            unique.setdefault(match.group(0).decode("ascii"), None)
+            if len(unique) >= MAX_BINARY_STRINGS:
+                break
+        captured[item.path] = list(unique)
+    return captured
+
+
+def _string_diff(left: list[str], right: list[str]) -> dict[str, JSONValue]:
+    only_left = [text for text in left if text not in set(right)]
+    only_right = [text for text in right if text not in set(left)]
+    return {
+        "only_in_run_a": [bounded_redact(text, max_chars=160) for text in only_left[:10]],
+        "only_in_run_b": [bounded_redact(text, max_chars=160) for text in only_right[:10]],
+        "differing_strings": len(only_left) + len(only_right),
+        "policy": "printable strings of a binary, bounded and redacted; hashes decide equality",
+    }
+
+
 def _json_changes(first: object, second: object, path: str = "$", depth: int = 0) -> list[str]:
     if depth > 12:
         return [path + " (depth limit)"]
@@ -168,6 +247,8 @@ def compare_artifact_details(
     second_text: dict[str, str],
     first_archives: dict[str, JSONValue] | None = None,
     second_archives: dict[str, JSONValue] | None = None,
+    first_strings: dict[str, list[str]] | None = None,
+    second_strings: dict[str, list[str]] | None = None,
 ) -> list[JSONValue]:
     before = {item.path: item for item in first.files}
     after = {item.path: item for item in second.files}
@@ -191,6 +272,13 @@ def compare_artifact_details(
             item.update(explain_text(first_text[path], second_text[path], path))
         else:
             item["preview_policy"] = "binary, oversized, missing, or unavailable text preview"
+        if (
+            first_strings is not None
+            and second_strings is not None
+            and path in first_strings
+            and path in second_strings
+        ):
+            item["string_diff"] = _string_diff(first_strings[path], second_strings[path])
         left_archive = (first_archives or {}).get(path)
         right_archive = (second_archives or {}).get(path)
         if isinstance(left_archive, dict) and isinstance(right_archive, dict):

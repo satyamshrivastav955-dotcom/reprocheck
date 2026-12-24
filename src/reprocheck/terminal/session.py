@@ -50,12 +50,13 @@ HELP = """ReproCheck Interactive Commands:
     /quit               Leave the workspace (Ctrl+D; /exit also accepted)
 
   Run Options:
-    --profile PROFILE   Target build profile (e.g. python-uv, python-pip, node-npm)
+    --profile PROFILE   Target profile (python-uv, node-npm, rust-cargo, go, maven, ...)
     --backend BACKEND   Execution sandbox: docker (default, isolated) or host
     --mode MODE         verify (single run) or experiment (dual-run comparison)
     --artifact PATH     Tracked artifact path to capture and compare (repeatable)
     --approve           Pre-approve plan execution without interactive prompt
     --allow-host-exec   Permit host execution (requires typed confirmation)
+    --skip-tests        Plan acquisition and build only, not the project test suite
 
   Keyboard Shortcuts:
     Tab completes commands and paths. Up/Down recalls input. Ctrl+C cancels a run.
@@ -135,7 +136,7 @@ def guided_run(
     from ..cli import _validate_approval, experiment_repository, verify_repository
 
     if mode == "experiment":
-        artifacts = select_artifacts(profile, tuple(artifacts))
+        artifacts = select_artifacts(profile, tuple(artifacts), repository)
     selected = normalize_artifact_paths(artifacts)
     if mode not in {"verify", "experiment"} or backend not in {"host", "docker"}:
         raise ValueError("Unsupported workflow mode or backend.")
@@ -280,7 +281,22 @@ def _arguments(command: str, tokens: list[str], repository: Path) -> argparse.Na
         path = Path(tokens[0]).expanduser()
         if not path.is_absolute():
             tokens = [str(repository / path), *tokens[1:]]
-    return _argument_parser().parse_args([command, *tokens])
+    from ..application.contracts import set_include_tests
+
+    parsed = _argument_parser().parse_args([command, *tokens])
+    set_include_tests(not getattr(parsed, "skip_tests", False))
+    from ..application.contracts import set_resources, set_variation
+    from ..verification.variation import parse_factors
+
+    set_resources(getattr(parsed, "docker_cpus", None), getattr(parsed, "docker_memory", None))
+    from ..application.contracts import set_timeout
+
+    set_timeout(getattr(parsed, "timeout", None))
+
+    set_variation(
+        parse_factors(getattr(parsed, "vary", "none")), getattr(parsed, "attribute", False)
+    )
+    return parsed
 
 
 def launch_session(repository: Path, *, plain: bool = False, color: str = "auto") -> int:
@@ -370,6 +386,7 @@ def launch_session(repository: Path, *, plain: bool = False, color: str = "auto"
                     "--artifact",
                     "--approve",
                     "--allow-host-exec",
+                    "--skip-tests",
                 ):
                     if flag.startswith(word):
                         yield Completion(flag, start_position=-len(word))
@@ -468,7 +485,9 @@ def launch_session(repository: Path, *, plain: bool = False, color: str = "auto"
                     arguments.output,
                     getattr(arguments, "receipt", None),
                     artifacts=normalize_artifact_paths(
-                        select_artifacts(arguments.profile, tuple(arguments.artifact))
+                        select_artifacts(
+                            arguments.profile, tuple(arguments.artifact), Path(arguments.path)
+                        )
                         if arguments.mode == "experiment"
                         else tuple(arguments.artifact)
                     ),
@@ -476,7 +495,9 @@ def launch_session(repository: Path, *, plain: bool = False, color: str = "auto"
                 if command == "plan":
                     with freeze_plan(Path(arguments.path), arguments.profile) as frozen:
                         selected = normalize_artifact_paths(
-                            select_artifacts(arguments.profile, tuple(arguments.artifact))
+                            select_artifacts(
+                                arguments.profile, tuple(arguments.artifact), Path(arguments.path)
+                            )
                             if arguments.mode == "experiment"
                             else tuple(arguments.artifact)
                         )

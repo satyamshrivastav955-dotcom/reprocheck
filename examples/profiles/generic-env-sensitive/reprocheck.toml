@@ -1,0 +1,9 @@
+# Deterministic on its own, but every output depends on one environment factor.
+[generic]
+image = "debian:bookworm-slim"
+artifacts = ["out"]
+
+[[generic.commands]]
+argv = ["sh", "-c", "mkdir -p out && date -d @0 +%H > out/tz.txt && pwd > out/path.txt && cat /etc/hostname > out/host.txt && stat -c %Y input.txt > out/mtime.txt && echo ${LC_ALL:-unset} > out/locale.txt && echo stable > out/stable.txt"]
+phase = "verification"
+purpose = "Write outputs that depend on tz, path, host name, file time and locale"

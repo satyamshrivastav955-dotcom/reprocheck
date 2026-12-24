@@ -7,25 +7,30 @@ name = "reprocheck"
 version = "0.1.0"
 description = "Evidence-backed reproducibility audits and clean-room verification for software repositories."
 readme = "README.md"
-requires-python = ">=3.12,<3.13"
+requires-python = ">=3.12"
 license = { file = "LICENSE" }
 authors = [{ name = "Satyam Shrivastav", email = "satyamshrivastav955@gmail.com" }]
 dependencies = []
 
 [project.optional-dependencies]
 terminal = ["rich>=14,<15", "prompt-toolkit>=3.0.52,<4"]
+mcp = ["mcp>=2.3,<3"]
 
 [project.scripts]
 reprocheck = "reprocheck.cli:main"
+reprocheck-mcp = "reprocheck.mcp_server:main"
 
 [dependency-groups]
 dev = [
   "build>=1.2,<2",
+  "jsonschema>=4.23,<5",
+  "pyyaml>=6,<7",
   "mypy>=1.13,<2",
   "pytest>=8.3,<9",
   "ruff>=0.8,<1",
   "rich>=14,<15",
   "prompt-toolkit>=3.0.52,<4",
+  "mcp>=2.3,<3",
 ]
 
 [tool.hatch.build.targets.wheel]

@@ -1,0 +1,9 @@
+{
+  "name": "node-pnpm-clean",
+  "version": "1.0.0",
+  "packageManager": "pnpm@10.11.0",
+  "main": "dist/index.js",
+  "scripts": {
+    "build": "node -e \"require('fs').mkdirSync('dist',{recursive:true});require('fs').writeFileSync('dist/index.js','module.exports=1')\""
+  }
+}
