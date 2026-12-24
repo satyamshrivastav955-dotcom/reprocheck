@@ -11,12 +11,14 @@ from typing import Protocol
 from .discovery import (
     _open_regular_file,
     adopt_descriptor,
-    discover_repository,
+    legacy_files,
     resolve_repository_root,
 )
-from .models import ContentFingerprint, RepoFile
+from .models import ContentFingerprint
+from .source import lf_chunks, select_source
 
-FILESYSTEM_FINGERPRINT_ALGORITHM = "filesystem-v2"
+FILESYSTEM_FINGERPRINT_ALGORITHM = "filesystem-v3"
+_LEGACY_ALGORITHMS = frozenset({"filesystem-v1", "filesystem-v2"})
 
 
 class _Digest(Protocol):
@@ -24,32 +26,32 @@ class _Digest(Protocol):
         """Add bytes to a digest."""
 
 
-def _safe_file_path(root: Path, repo_file: RepoFile) -> Path:
+def _safe_file_path(root: Path, path: str) -> Path:
     """Resolve a discovered relative path while rejecting path escapes."""
 
-    relative = PurePosixPath(repo_file.path)
+    relative = PurePosixPath(path)
     if (
-        not repo_file.path
+        not path
         or relative.is_absolute()
         or relative == PurePosixPath(".")
         or any(part in {"", ".", ".."} for part in relative.parts)
-        or relative.as_posix() != repo_file.path
+        or relative.as_posix() != path
     ):
-        raise ValueError(f"invalid repository-relative path: {repo_file.path!r}")
+        raise ValueError(f"invalid repository-relative path: {path!r}")
 
     candidate = root.joinpath(*relative.parts)
     try:
         resolved_candidate = candidate.resolve(strict=False)
         resolved_candidate.relative_to(root)
     except (OSError, RuntimeError, ValueError) as error:
-        raise ValueError(f"path escapes repository root: {repo_file.path!r}") from error
+        raise ValueError(f"path escapes repository root: {path!r}") from error
     return candidate
 
 
-def _update_file_record(digest: _Digest, repo_file: RepoFile, path: Path) -> None:
+def _update_file_record(digest: _Digest, name: str, path: Path) -> None:
     """Add one path-and-bytes record using the filesystem-v1 framing."""
 
-    path_bytes = repo_file.path.encode("utf-8")
+    path_bytes = name.encode("utf-8")
     file_descriptor = _open_regular_file(path)
     with adopt_descriptor(file_descriptor, "rb") as stream:
         file_status = os.fstat(stream.fileno())
@@ -68,36 +70,61 @@ def _update_file_record(digest: _Digest, repo_file: RepoFile, path: Path) -> Non
             raise OSError(f"repository file changed while reading: {path}")
 
 
+def _update_normalized_record(digest: _Digest, name: str, path: Path) -> None:
+    """The same record for a file whose committed content uses LF line endings."""
+
+    with adopt_descriptor(_open_regular_file(path), "rb") as stream:
+        if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+            raise OSError(f"repository entry is not a regular file: {path}")
+        content = b"".join(lf_chunks(stream, True))
+    path_bytes = name.encode("utf-8")
+    digest.update(len(path_bytes).to_bytes(8, "big"))
+    digest.update(path_bytes)
+    digest.update(len(content).to_bytes(8, "big"))
+    digest.update(content)
+
+
+def _legacy_fingerprint(root: Path, algorithm: str) -> ContentFingerprint:
+    digest = sha256()
+    file_count = 0
+    for repo_file in legacy_files(root, include_tool_state=algorithm == "filesystem-v1"):
+        if repo_file.is_symlink:
+            continue
+        _update_file_record(digest, repo_file.path, _safe_file_path(root, repo_file.path))
+        file_count += 1
+    return ContentFingerprint(algorithm, digest.hexdigest(), file_count)
+
+
 def fingerprint_repository(
     repository: Path, *, algorithm: str = FILESYSTEM_FINGERPRINT_ALGORITHM
 ) -> ContentFingerprint:
-    """Return a deterministic SHA-256 fingerprint of repository file content.
+    """Return a deterministic SHA-256 fingerprint of the project's shared content.
 
-    ``filesystem-v2`` excludes root ``.worksthere`` evidence and tool state.
-    ``filesystem-v1`` retains the historical discovery selection. Both sort paths and hash each
-    regular file as a length-prefixed path, a length-prefixed byte count, and
-    the file bytes.  Skipped directories, symlinks, and symlink targets are
-    absent from the manifest.  The implementation validates every generated
-    path again before opening it so a path substitution cannot escape the
-    resolved repository root.
+    ``filesystem-v3`` covers exactly the files a workspace receives: the ones git
+    tracks (or the folder without junk), never private files, with symlinks recorded
+    as path and target.  ``filesystem-v1`` and ``-v2`` reproduce the selection of
+    older receipts.  Every version sorts paths and hashes a file as a length-prefixed
+    path, a length-prefixed byte count, and the bytes.  Each generated path is
+    validated again before it is opened so a substitution cannot escape the root.
     """
 
-    if algorithm not in {"filesystem-v1", "filesystem-v2"}:
-        raise ValueError(f"unsupported source fingerprint algorithm: {algorithm}")
     root = resolve_repository_root(repository)
-    summary = discover_repository(root, include_tool_state=algorithm == "filesystem-v1")
+    if algorithm in _LEGACY_ALGORITHMS:
+        return _legacy_fingerprint(root, algorithm)
+    if algorithm != FILESYSTEM_FINGERPRINT_ALGORITHM:
+        raise ValueError(f"unsupported source fingerprint algorithm: {algorithm}")
+    entries = select_source(root).copied
     digest = sha256()
-    regular_files = (repo_file for repo_file in summary.files if not repo_file.is_symlink)
-    file_count = 0
-    for repo_file in regular_files:
-        path = _safe_file_path(root, repo_file)
-        _update_file_record(digest, repo_file, path)
-        file_count += 1
-    return ContentFingerprint(
-        algorithm=algorithm,
-        digest=digest.hexdigest(),
-        file_count=file_count,
-    )
+    for entry in entries:
+        if entry.link_target is not None:
+            for text in ("symlink", entry.path, entry.link_target):
+                data = text.encode("utf-8", errors="surrogateescape")
+                digest.update(len(data).to_bytes(8, "big"))
+                digest.update(data)
+            continue
+        record = _update_normalized_record if entry.normalize_eol else _update_file_record
+        record(digest, entry.path, _safe_file_path(root, entry.path))
+    return ContentFingerprint(algorithm, digest.hexdigest(), len(entries))
 
 
 def filesystem_fingerprint(repository: Path) -> ContentFingerprint:
