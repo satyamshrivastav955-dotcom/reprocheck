@@ -11,7 +11,7 @@ from __future__ import annotations
 import itertools
 import re
 from collections.abc import Iterator, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Final
 
 from .. import versions
@@ -484,7 +484,10 @@ class _Reader:
                 if re.search(r"pwsh|powershell|cmd|msys", shell):
                     continue
                 place = _folder_of(step.get("working-directory"), here, folder, self.workspace)
+                before = len(job.lines)
                 self._run(job, step["run"], here, env, local, place, certain=wanted is True)
+                if _NAMED_TEST.search(str(step.get("name") or "").strip()):
+                    _trust_name(job, step["run"], before, place)
 
     def _run(
         self,
@@ -706,6 +709,30 @@ _DATABASE_ACTIONS: Final[dict[str, tuple[str, str, int, str]]] = {
     "supercharge/redis-github-action": ("redis", "redis", 6379, "redis-version"),
     "supercharge/mongodb-github-action": ("mongodb", "mongo", 27017, "mongodb-version"),
 }
+
+
+_NAMED_TEST: Final = re.compile(
+    r"^(?:(?:run|execute) )?(?:the )?(?:(?!e2e|lint|install|upload|setup|prepare|build|cache|"
+    r"download|integration|browser|coverage|skip)\w+ )?(?:tests?|test suite|unit ?tests?)$",
+    re.IGNORECASE,
+)
+
+
+def _trust_name(job: Job, script: str, start: int, folder: str) -> None:
+    """A step called "Run tests" runs tests, also with a tool that this one does not know."""
+
+    added = job.lines[start:]
+    if any(line.kind == "test" for line in added):
+        return
+    for index in range(len(job.lines) - 1, start - 1, -1):
+        line = job.lines[index]
+        if line.kind == "other" and not _is_simple(line.command):
+            job.lines[index] = replace(line, kind="test")
+            return
+    # A script such as ./check.sh is otherwise taken for a check of the style.
+    command = script.strip()
+    if not added and re.fullmatch(r"(?:(?:ba|z)?sh )?(?:\./|\w[\w-]*/)[\w./-]+", command):
+        job.lines.append(Line("test", command, folder))
 
 
 def _best_of(language: str, value: str) -> str:

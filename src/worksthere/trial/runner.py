@@ -16,7 +16,7 @@ from typing import IO, Final
 
 from .. import versions
 from .causes import Cause, Evidence, Repair, diagnose, essence, failed_tests
-from .counts import Counts, count_tests
+from .counts import Counts, count_tests, junit
 from .facts import Facts
 from .languages.base import plural
 from .localtools import settle
@@ -497,10 +497,25 @@ class _Attempt:
         if step.name != "test":
             return None
         counts = count_tests(outcome.output)
+        if counts is None and self.part.manager == "Gradle" and outcome.ok:
+            counts = self._from_reports(step)
         if _found_no_tests(outcome) or counts is not None and not counts.total:
             self.no_tests = True
             return None
         return counts
+
+    def _from_reports(self, step: Step) -> Counts | None:
+        """Gradle writes only into its report files how many tests passed."""
+
+        room = self.room
+        if isinstance(room, LocalRoom):
+            reports = (room.root / step.folder).glob("**/build/test-results/**/*.xml")
+            return junit("\n".join(p.read_text("utf-8", "replace") for p in reports))
+        find = f"find . -path '*/build/test-results/*' -name '*.xml' -cnewer {room.marker} -print0"
+        outcome = room.run(
+            f"{find} | xargs -0 -r grep -h '<testsuite '", folder=step.folder, env={}, limit=60
+        )
+        return junit(outcome.output)
 
     def _note(self, step: Step, outcome: Outcome, counts: Counts | None) -> str:
         if counts is not None:
@@ -742,6 +757,7 @@ def _needs_python(cause: Cause, wanted: tuple[str, ...], version: str) -> Cause:
     asks = f"{cause.where} asks for" if cause.where else "The project asks for"
     return replace(
         cause,
+        id="runtime-version",
         headline=f"{asks} {name} {exact}, which exists only for Python {version} and older.",
         details=(),
         fix=(f"echo {version} > .python-version",),
@@ -796,7 +812,7 @@ def judge(tree: Tree, report: PartReport) -> None:
     assert failed is not None
     counts = report.counts
     tests = counts is not None and counts.failed > 0
-    before = _listed(does).capitalize() if does else ""
+    before = f"{thing} {_listed(does)}" if does else ""
     if tests and counts is not None:
         some = f"{counts.failed:,} of {plural(counts.total, 'test')}"
         verb = "fails" if counts.failed == 1 else "fail"

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from worksthere.trial.counts import Counts, count_tests
+from worksthere.trial.counts import Counts, count_tests, junit
 
 CASES = {
     "pytest": ("===== 148 passed, 2 skipped in 3.20s =====", (148, 0, 2)),
@@ -44,6 +44,11 @@ CASES = {
         (8, 0, 1),
     ),
     "gradle": ("148 tests completed, 3 failed, 2 skipped", (143, 3, 2)),
+    "sbt": ("[info] Passed: Total 148, Failed 0, Errors 0, Passed 148", (148, 0, 0)),
+    "sbt failing": (
+        "[error] Failed: Total 5, Failed 1, Errors 1, Passed 2, Ignored 1",
+        (2, 2, 1),
+    ),
     "dotnet": (
         "Passed!  - Failed:     0, Passed:   148, Skipped:     2, Total:   150, Duration: 1 s",
         (148, 0, 2),
@@ -95,3 +100,13 @@ def test_text() -> None:
     assert Counts(147, 1).text() == "147 passed, 1 failed"
     assert Counts(0, 3).text() == "3 failed"
     assert Counts(4, 0, unit="packages").text() == "4 packages passed"
+    assert Counts(1, 1, unit="packages").text() == "1 package passed, 1 package failed"
+
+
+def test_gradle_writes_its_numbers_into_reports() -> None:
+    text = (
+        '<testsuite name="CalcTest" tests="5" skipped="1" failures="1" errors="0" time="0.1">\n'
+        '<testsuite name="TextTest" tests="2" skipped="0" failures="0" errors="0" time="0.1">\n'
+    )
+    assert junit(text) == Counts(5, 1, 1)
+    assert junit("") is None

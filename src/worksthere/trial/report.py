@@ -178,6 +178,12 @@ def _rule(title: str) -> str:
     return f"-- {title} " + "-" * max(3, 76 - len(title))
 
 
+def _where(part: PartReport) -> str:
+    if part.room != "container":
+        return ", on this computer"
+    return f", in the image {part.part.image}" if part.part.image else ""
+
+
 def as_log(report: Report) -> str:
     """Everything that ran and everything it printed."""
 
@@ -191,8 +197,7 @@ def as_log(report: Report) -> str:
         lines += [
             "",
             f"Folder     {inside.folder}",
-            f"Checked    {inside.title}, "
-            + (f"in the image {inside.image}" if part.room == "container" else "on this computer"),
+            f"Checked    {inside.title}" + _where(part),
         ]
         if inside.source:
             lines.append(f"Commands   from {inside.source}")

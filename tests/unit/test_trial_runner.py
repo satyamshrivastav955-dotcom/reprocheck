@@ -165,7 +165,7 @@ def test_failing_tests_are_broken_and_listed(scripted: Callable[..., Report]) ->
     part = scripted(MemoryTree(PY), {"pytest": [failing]}).parts[0]
 
     assert part.verdict is Verdict.BROKEN
-    assert part.headline == "Installs, but 1 of 4 tests fails."
+    assert part.headline == "A fresh clone installs, but 1 of 4 tests fails."
     assert part.failures == ["test_app.py::test_total: assert 1 == 2"]
     assert not part.causes
 
