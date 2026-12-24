@@ -1676,7 +1676,7 @@ CASES |= {
     ),
     "conda environment that grew old": Case(
         {
-            "environment.yml": "dependencies:\n  - conda=24.5.0=py312_0\n  - menuinst=2.1=py312_0\n",
+            "environment.yml": "dependencies:\n  - conda=24.5=py312_0\n  - menuinst=2.1=py312_0\n",
             "a.py": "",
         },
         "error    libmamba Could not solve for environment specs\n"
