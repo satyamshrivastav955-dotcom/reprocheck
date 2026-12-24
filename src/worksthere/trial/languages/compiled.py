@@ -9,7 +9,7 @@ from typing import Final
 from ... import versions
 from ..plan import Part, Step
 from ..tree import Folder
-from .base import BASE_IMAGE, HOME, Language, make_targets
+from .base import BASE_IMAGE, HOME, Language, forced, make_targets
 
 # --- Go --------------------------------------------------------------------------------
 
@@ -119,6 +119,9 @@ def java(folder: Folder, hint: str = "") -> Part | None:
 
 
 def _java_version(request: versions.Request | None, hint: str) -> str:
+    wanted = forced(hint)
+    if wanted:
+        return wanted
     if request is not None and request.source not in {"pom.xml", "the Gradle wrapper version"}:
         return request.version
     number = versions.java_number(hint)
@@ -291,7 +294,7 @@ def dotnet(folder: Folder, hint: str = "") -> Part | None:
     request = versions.dotnet_version(folder, targets)
     number = versions.dotnet_version(_Hint(hint)) if hint else None
     chosen = request or number
-    version = chosen.version if chosen else str(versions.DEFAULT_DOTNET)
+    version = forced(hint) or (chosen.version if chosen else str(versions.DEFAULT_DOTNET))
     part = Part(
         folder=folder.path,
         language="dotnet",

@@ -13,8 +13,9 @@ from .languages.base import BASE_IMAGE, HOME, make_targets
 from .languages.web import php_tools
 from .plan import Part, Plan, Service, Step, Variables, variables
 from .shell import joined
+from .system import SERVICES, known_service
 from .tree import Folder, Tree
-from .workflow import Job, Line, fitness, read_jobs
+from .workflow import Job, Line, fitness, is_partial, read_jobs
 
 MAX_PARTS: Final[int] = 4
 CONFIG: Final[str] = "worksthere.toml"
@@ -32,7 +33,8 @@ class Options:
     # Commands from a workflow are written for bash.
     windows: bool = False
     repository: str = ""
-    services: bool = True
+    # Versions that the check insists on after another one failed: "python" -> "3.9".
+    versions: Variables = ()
 
 
 class ConfigError(ValueError):
@@ -202,40 +204,17 @@ def _configured(here: Folder, settings: dict[str, Any], jobs: list[Job], options
     return base
 
 
-_KNOWN_SERVICES: Final[dict[str, tuple[str, int, tuple[tuple[str, str], ...]]]] = {
-    "postgres": (
-        "postgres:17",
-        5432,
-        (("POSTGRES_PASSWORD", "postgres"), ("POSTGRES_HOST_AUTH_METHOD", "trust")),
-    ),
-    "mysql": (
-        "mysql:8.4",
-        3306,
-        (("MYSQL_ALLOW_EMPTY_PASSWORD", "yes"), ("MYSQL_DATABASE", "test")),
-    ),
-    "mariadb": (
-        "mariadb:11",
-        3306,
-        (("MARIADB_ALLOW_EMPTY_ROOT_PASSWORD", "yes"), ("MARIADB_DATABASE", "test")),
-    ),
-    "redis": ("redis:7", 6379, ()),
-    "mongo": ("mongo:8", 27017, ()),
-    "rabbitmq": ("rabbitmq:4", 5672, ()),
-    "memcached": ("memcached:1", 11211, ()),
-}
-
-
 def _service(text: str) -> Service:
     """A service from the settings: ``postgres`` or ``postgres:16``."""
 
     name, _, version = text.partition(":")
-    known = _KNOWN_SERVICES.get(name.rsplit("/", 1)[-1])
+    known = known_service(name)
     if known is None:
         raise ConfigError(
-            f"{CONFIG}: unknown service {name}. Known: {', '.join(sorted(_KNOWN_SERVICES))}."
+            f"{CONFIG}: unknown service {name}. Known: {', '.join(sorted(SERVICES))}."
         )
-    image, port, env = known
-    return Service(name, text if version else image, env, (port,), source=CONFIG)
+    usual = SERVICES[known]
+    return replace(usual, image=text if version else usual.image, source=CONFIG)
 
 
 # --- one language ----------------------------------------------------------------------
@@ -251,6 +230,8 @@ def _part(
     suited = sorted(jobs, key=lambda job: -_suits(job, language.name, here.path))
     job = suited[0] if suited and _suits(suited[0], language.name, here.path) > 0 else None
     hint = job.versions.get(language.name, "") if job is not None else ""
+    wanted = dict(options.versions).get(language.name)
+    hint = f"={wanted}" if wanted else hint
     recipe = language.recipe(here, hint)
     if recipe is None:
         recipe = Part(here.path, language.name, language.title, "", BASE_IMAGE)
@@ -268,6 +249,9 @@ def _part(
     planned = None if options.windows else _from_job(recipe, job, here)
     if planned is None:
         return recipe
+    if is_partial(job) and recipe.tested:
+        recipe.alternative = planned
+        return recipe
     if recipe.steps:
         planned.alternative = recipe
     return planned
@@ -275,11 +259,11 @@ def _part(
 
 def _suits(job: Job, language: str, folder: str) -> float:
     score = fitness(job, language)
-    if folder != ".":
-        inside = sum(1 for line in job.of("install", "build", "test") if line.folder == folder)
-        # A job for the whole repository may not touch this folder at all.
-        score += 6 * bool(inside) if inside else -20
-    return score
+    lines = job.of("test") or job.of("install", "build")
+    if any(line.folder == folder for line in lines):
+        return score + 6 * (folder != ".")
+    # The job may not touch this folder at all.
+    return score - 20
 
 
 def _learn(part: Part, job: Job, language: str, here: Folder) -> None:

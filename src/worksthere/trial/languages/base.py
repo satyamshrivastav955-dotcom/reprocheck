@@ -30,6 +30,27 @@ class Language:
     loose: bool = False
 
 
+def forced(hint: str) -> str | None:
+    """A version that the check itself insists on, because another one failed."""
+
+    return hint.removeprefix("=") if hint.startswith("=") else None
+
+
+def readme_version(folder: Folder, name: str, number: str) -> str | None:
+    """The version of a runtime that the README asks for, such as ``Python 3.9``."""
+
+    readme = folder.first("README.md", "README.rst", "README.txt", "README", "readme.md")
+    text = folder.text(readme) if readme else None
+    match = re.search(
+        rf"\b(?:{name})(?:\s+versions?)?\s*\(?\s*(>=|≥|>)?(?:==?|~)?\s*v?({number})\b(\s*\+|"
+        r"\s*(?:or|and)\s+(?:higher|above|newer|later|up)|\s*-|\s*(?:/|,|and|or|to)\s*v?\d)?",
+        text or "",
+        re.IGNORECASE,
+    )
+    # "3.9 or newer" and "3.8 to 3.11" leave the choice open.
+    return match[2] if match and not match[1] and not match[3] else None
+
+
 def plural(count: int, word: str) -> str:
     return f"{count:,} {word}" + ("" if count == 1 else "s")
 
@@ -41,4 +62,12 @@ def make_targets(folder: Folder) -> list[str]:
     return re.findall(r"^([A-Za-z][\w.-]*)\s*:(?![=:])", text, re.MULTILINE)
 
 
-__all__ = ["BASE_IMAGE", "HOME", "Language", "make_targets", "plural"]
+__all__ = [
+    "BASE_IMAGE",
+    "HOME",
+    "Language",
+    "forced",
+    "make_targets",
+    "plural",
+    "readme_version",
+]

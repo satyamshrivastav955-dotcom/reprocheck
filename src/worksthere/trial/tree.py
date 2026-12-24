@@ -13,13 +13,12 @@ import json
 import os
 import posixpath
 import re
-import tarfile
 import time
 import tomllib
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import IO, Any, Final
+from typing import IO, TYPE_CHECKING, Any, Final
 
 from ..source import (
     SourceSelection,
@@ -28,6 +27,10 @@ from ..source import (
     resolve_link,
     select_source,
 )
+from .envfile import secret_names
+
+if TYPE_CHECKING:
+    import tarfile
 
 TEXT_LIMIT: Final[int] = 2 * 1024 * 1024
 # The person inside the container.  An unusual number never clashes with an image's own.
@@ -247,8 +250,11 @@ class FolderTree(Tree):
         super().__init__(self.root.name or "project", self._entries(selection, ""))
         self.kind = "git" if selection.mode == "git" else "folder"
         self.reason = selection.reason
-        self.private = selection.private
         self.deleted = selection.deleted
+        # Committed ".env" files with real secrets in them, and the names of these.
+        self.exposed: dict[str, list[str]] = {}
+        for path in selection.private if self.kind == "git" else ():
+            self._add_env(path)
         self.left_out = files_left_out(self.root)
         self._add_submodules(selection.submodules)
 
@@ -267,6 +273,18 @@ class FolderTree(Tree):
                 self._normalize.add(path)
             yield Entry(path, location.stat().st_size, executable)
 
+    def _add_env(self, path: str) -> None:
+        """Include a committed ``.env``, as others receive it, unless it holds secrets."""
+
+        location = self.root / path
+        if location.is_symlink() or not location.is_file():
+            return
+        secrets = secret_names(decode(location.read_bytes()) or "")
+        if secrets:
+            self.exposed[path] = secrets
+        else:
+            self.entries[path] = Entry(path, location.stat().st_size)
+
     def _add_submodules(self, paths: tuple[str, ...]) -> None:
         """Include submodules only when the project tells people to fetch them."""
 
@@ -281,6 +299,21 @@ class FolderTree(Tree):
                 self.submodules += (path,)
         self.absent_submodules = tuple(path for path in paths if path not in self.submodules)
         self._folders = None
+
+    def changed(self) -> int:
+        """How many tracked files differ from the last commit."""
+
+        from .gitcopy import GitError, run_git
+
+        if self.kind != "git":
+            return 0
+        try:
+            output = run_git(
+                "-C", str(self.root), "status", "--porcelain", "-z", "--untracked-files=no"
+            )
+        except GitError:
+            return 0
+        return sum(bool(re.match(rb"[ MADRCTU]{2} ", item)) for item in output.split(b"\0"))
 
     def read(self, path: str) -> bytes:
         with (self.root / path).open("rb") as stream:
@@ -386,6 +419,8 @@ class Shipment:
 def write_tar(tree: Tree, output: IO[bytes], shipment: Shipment) -> int:
     """Write the project as a tar stream; return how many of its files were sent."""
 
+    import tarfile
+
     # Equal times keep "make" from rebuilding generated files, as after a git clone.
     moment = int(time.time()) - 10
     made: set[str] = set()
@@ -420,7 +455,7 @@ def write_tar(tree: Tree, output: IO[bytes], shipment: Shipment) -> int:
         folder(base)
         for path in sorted(tree.entries):
             entry = tree.entries[path]
-            target = f"{base}/{path}"
+            target = posixpath.join(base, path)
             if entry.link is not None:
                 folder(posixpath.dirname(target))
                 info = header(target)
@@ -431,7 +466,7 @@ def write_tar(tree: Tree, output: IO[bytes], shipment: Shipment) -> int:
             with stream:
                 add(target, size, stream, 0o755 if entry.executable else 0o644)
         for path, data in sorted(shipment.extra.items()):
-            add(f"{base}/{path}", len(data), io.BytesIO(data), 0o644)
+            add(posixpath.join(base, path), len(data), io.BytesIO(data), 0o644)
         git = tree.git_directory()
         if git is not None:
             for location in _files_below(git):

@@ -1,0 +1,971 @@
+"""Explain a failure from what the command printed and what the project's files say.
+
+Every rule needs evidence from both sides or an unmistakable message.  When no rule
+fits, there is no guess: :func:`essence` returns the real error lines instead.
+"""
+
+from __future__ import annotations
+
+import posixpath
+import re
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass, field
+from functools import cached_property
+from typing import Final
+
+from .counts import Counts
+from .facts import Absent, Facts
+from .missing import Miss, candidates, misses, place, relative
+from .plan import Part, Service, Step
+from .rooms import Outcome
+
+
+@dataclass(frozen=True)
+class Repair:
+    """A change to the copy in the clean room, to see whether the project works then."""
+
+    # packages, run, root, files, service, screen, version or python-for
+    kind: str
+    values: tuple[str, ...] = ()
+    service: Service | None = None
+
+
+# Suggested commands that "worksthere fix" may start, always without a shell.
+COMMANDS: Final = re.compile(
+    r"^(?:git (?:add|update-index)|(?:npm|pnpm|yarn|bun) (?:install|add|i)|uv (?:add|lock)|"
+    r"poetry (?:add|lock)|pdm (?:add|lock)|pipenv (?:install|lock)|cargo (?:add|update)|"
+    r"go mod tidy|bundle (?:add|install|lock)|composer (?:require|update)|dotnet add)(?: |$)"
+)
+ECHO: Final = re.compile(r"^echo (?P<text>\"[^\"]*\"|'[^']*'|[^>]*?) (?P<how>>>?) (?P<file>\S+)$")
+
+
+@dataclass(frozen=True)
+class Edit:
+    """A change to the person's own files that ``worksthere fix`` can make."""
+
+    # append a line, replace text in a line, delete a line, or write a small file
+    action: str
+    file: str
+    text: str = ""
+    line: int = 0
+    old: str = ""
+
+
+@dataclass(frozen=True)
+class Cause:
+    """One reason why a step failed."""
+
+    id: str
+    headline: str
+    # project: others will see this too.  room: only this check has the problem.
+    # known: the project's documents tell people about it.
+    fault: str = "project"
+    details: tuple[str, ...] = ()
+    # Commands or short instructions.
+    fix: tuple[str, ...] = ()
+    where: str = ""
+    # What exactly is missing, for programs that read the result.
+    subject: str = ""
+    repairs: tuple[Repair, ...] = ()
+    # The fix in a form that a program can apply, when it is not a command.
+    edits: tuple[Edit, ...] = ()
+
+    @property
+    def key(self) -> tuple[str, str]:
+        return self.id, self.subject or self.headline
+
+    @property
+    def automatic(self) -> bool:
+        """Whether ``worksthere fix`` can make at least a part of the change."""
+
+        return bool(self.edits) or any(COMMANDS.match(x) or ECHO.match(x) for x in self.fix)
+
+
+@dataclass
+class Evidence:
+    """One failed step and everything that may explain it."""
+
+    facts: Facts
+    part: Part
+    step: Step
+    outcome: Outcome
+    # The project's folder in the room.
+    project: str
+    counts: Counts | None = None
+    local: bool = False
+    # Keys of the causes that were already repaired.
+    known: set[tuple[str, str]] = field(default_factory=set)
+
+    @cached_property
+    def output(self) -> str:
+        return self.outcome.output
+
+    @cached_property
+    def misses(self) -> list[Miss]:
+        return misses(self.output, self.project)
+
+    @cached_property
+    def partly(self) -> bool:
+        """Most tests ran and passed, so a single message explains little."""
+
+        counts = self.counts
+        return counts is not None and counts.passed > 0 and counts.failed > 0
+
+    def at(self, position: int) -> str:
+        found = place(self.output, position, self.facts.tree, self.project)
+        return f"{found[0]}:{found[1]}" if found else ""
+
+    def where(self, miss: Miss) -> str:
+        if miss.user and miss.user in self.facts.tree.entries:
+            return f"{miss.user}:{miss.line}" if miss.line else miss.user
+        return self.at(miss.position)
+
+    def manifest(self, *names: str) -> str:
+        """The project's file that lists dependencies."""
+
+        found = self.facts.here.first(*names)
+        return self.facts.here.full(found) if found else names[-1]
+
+
+Rule = Callable[[Evidence], Cause | None]
+
+
+def _starts(text: str, *patterns: str) -> re.Match[str] | None:
+    return re.search("|".join(patterns), text, re.MULTILINE)
+
+
+def _sentence(where: str, rest: str, otherwise: str) -> str:
+    """``app.py:1 imports helper`` or, without a place, ``It imports helper``."""
+
+    return f"{where} {rest}" if where else otherwise
+
+
+# --- the room's own limits -------------------------------------------------------------
+
+
+def _room(kind: str, headline: str, *details: str, repairs: tuple[Repair, ...] = ()) -> Cause:
+    return Cause(kind, headline, "room", tuple(details), subject=kind, repairs=repairs)
+
+
+def _memory(e: Evidence) -> Cause | None:
+    if e.outcome.out_of_memory or _starts(
+        e.output,
+        r"JavaScript heap out of memory",
+        r"java\.lang\.OutOfMemoryError",
+        r"^c\+\+: fatal error: Killed signal",
+        r"\(signal: 9, SIGKILL: kill\)",
+    ):
+        return _room(
+            "memory",
+            "It ran out of memory here.",
+            "Give Docker or Podman more memory, or try it on a larger computer.",
+        )
+    return None
+
+
+def _disk(e: Evidence) -> Cause | None:
+    if _starts(e.output, r"No space left on device", r"\bENOSPC\b", r"Disk quota exceeded"):
+        return _room("disk", "The disk is full.", "worksthere clean removes what this tool stored.")
+    return None
+
+
+def _time(e: Evidence) -> Cause | None:
+    if not e.outcome.timed_out:
+        return None
+    minutes = max(1, round(e.outcome.seconds / 60))
+    word = "minute" if minutes == 1 else "minutes"
+    return _room(
+        "timeout",
+        f"It was still running after {minutes} {word}, so it was stopped.",
+        "Allow more time with --timeout, in seconds.",
+    )
+
+
+def _docker(e: Evidence) -> Cause | None:
+    if _starts(
+        e.output,
+        r"Cannot connect to the Docker daemon",
+        r"Could not find a valid Docker environment",
+        r"\bdocker(?:-compose)?: (?:command )?not found",
+        r"docker\.sock\b.*(?:no such file|connect)",
+        r"spawn docker ENOENT",
+        r"exec: \"docker\": executable file not found",
+        r"No such file or directory: 'docker'",
+        r"DockerException",
+        r"Could not find a working container runtime",
+    ):
+        return _room(
+            "docker",
+            "It starts Docker containers, which is not possible inside the clean room.",
+        )
+    return None
+
+
+def _browser(e: Evidence) -> Cause | None:
+    if _starts(
+        e.output,
+        r"Executable doesn't exist at .*(?:ms-playwright|chrom)",
+        r"npx playwright install",
+        r"Cypress (?:binary|verification)",
+        r"No binary for Chrome",
+        r"(?:Cannot start|Could not find) (?:Chrome|browser|expected browser)",
+        r"please set env variable CHROME_BIN",
+        r"\b(?:chromedriver|geckodriver)\b.*(?:needs to be|not found|PATH)",
+        r"Unable to obtain driver",
+        r"NoSuchDriverException",
+        r"Failed to launch the browser process",
+        r"Browser was not found at the configured",
+    ):
+        return _room("browser", "It needs a web browser, which the clean room does not have.")
+    return None
+
+
+def _screen(e: Evidence) -> Cause | None:
+    if _starts(
+        e.output,
+        r"no display name and no \$DISPLAY",
+        r"[Cc](?:annot|ould not) (?:open|connect to) display",
+        r"[Uu]nable to open display",
+        r"No available video device",
+        r"could not load the Qt platform plugin",
+        r"NoSuchDisplayException",
+        r"Missing X server or \$DISPLAY",
+        r"HeadlessException",
+        r"X11: The DISPLAY environment variable is missing",
+        r"[Ff]ailed to open (?:the )?(?:X )?display",
+        r"Can't connect to X11 window server",
+        r"Display\w*Error.*DISPLAY",
+    ):
+        repairs = () if e.local else (Repair("screen", ("xvfb", "xauth")),)
+        return _room(
+            "display",
+            "It opens a window, and the clean room has no screen.",
+            repairs=repairs,
+        )
+    return None
+
+
+def _hardware(e: Evidence) -> Cause | None:
+    if _starts(
+        e.output,
+        r"Torch not compiled with CUDA",
+        r"No CUDA GPUs are available",
+        r"Found no NVIDIA driver",
+        r"CUDA_HOME environment variable is not set",
+        r"nvcc: (?:command )?not found",
+    ):
+        return _room("gpu", "It needs an NVIDIA graphics card.")
+    if _starts(e.output, r"SDK location not found", r"ANDROID_(?:HOME|SDK_ROOT)"):
+        return _room("android", "It needs the Android SDK, which is not available here.")
+    return None
+
+
+_NETWORK: Final = (
+    r"Temporary failure in name resolution",
+    r"Could not resolve host",
+    r"getaddrinfo (?:EAI_AGAIN|ENOTFOUND)",
+    r"Network is unreachable",
+    r"\bno such host\b",
+    r"(?:Read|Connect)TimeoutError",
+    r"net/http: TLS handshake timeout",
+    r"npm (?:error|ERR!) (?:code|errno) (?:ETIMEDOUT|ECONNRESET|ENOTFOUND|EAI_AGAIN)",
+    r"(?:Connection|Operation) timed out",
+    r"SSL: CERTIFICATE_VERIFY_FAILED",
+    r"\b(?:502 Bad Gateway|503 Service|504 Gateway|429 Too Many Requests)",
+    r"Temporary failure resolving",
+)
+
+
+def _network(e: Evidence) -> Cause | None:
+    if e.partly:
+        return None
+    match = _starts(e.output, *_NETWORK)
+    if match is None:
+        return None
+    line = _line_at(e.output, match.start())
+    return _room("network", "A download failed, so this says nothing about the project.", line)
+
+
+# --- files that were not committed -----------------------------------------------------
+
+_LANGUAGE_WORDS: Final = {"python": "imports", "node": "imports", "rust-module": "declares"}
+_SECRET_FILE: Final = re.compile(
+    r"(?:^|/)(?:\.env(?:\..*)?|.*(?:credential|secret|service[-_]?account|private[-_]?key|token)s?"
+    r"[^/]*\.(?:json|ya?ml|txt|pem|key|toml|ini)|id_\w+|.*\.(?:pem|key|p12|pfx))$",
+    re.IGNORECASE,
+)
+_BUILD_OUTPUT: Final = re.compile(
+    r"(?:^|/)(?:dist|build|out|lib|libs|target|generated|gen|\.next|coverage|bin|obj|es|esm|cjs)/"
+)
+
+
+def _missing_file(e: Evidence) -> Cause | None:
+    """Something exists on one computer only, under another name or outside the project."""
+
+    for miss in e.misses:
+        absent = e.facts.absent(candidates(miss, e.part.folder, e.project))
+        if absent is not None:
+            cause = _absent(e, miss, absent)
+            if cause is not None and cause.key not in e.known:
+                return cause
+    return _missing_by_name(e)
+
+
+def _absent(e: Evidence, miss: Miss, absent: Absent) -> Cause | None:
+    where = e.where(miss)
+    shown = absent.actual.rstrip("/") if absent.reason == "left out" else absent.path
+    verb = _LANGUAGE_WORDS.get(miss.kind, "uses")
+    if absent.reason == "case":
+        return _wrong_case(e, miss, absent, where)
+    if absent.reason == "submodule":
+        return Cause(
+            "submodule",
+            f"{absent.actual} is a git submodule, which a plain git clone leaves empty.",
+            fix=(
+                "Tell people in the README to clone with: git clone --recurse-submodules",
+                "They can repair an existing clone with: git submodule update --init",
+            ),
+            where=where,
+            subject=absent.actual,
+        )
+    if absent.reason == "outside":
+        return Cause(
+            "outside",
+            _sentence(
+                where,
+                f"needs {absent.path}, which is outside the project.",
+                f"It needs {absent.path}, which is outside the project.",
+            ),
+            fix=(f"Move what is needed from {absent.path} into the project.",),
+            where=where,
+            subject=absent.path,
+        )
+    if absent.reason == "ignored" and _is_build_output(miss, absent):
+        return None
+    if _SECRET_FILE.search(shown):
+        return _secret_file(e, shown, where)
+    place_ = "git" if absent.reason == "left out" else "the repository"
+    name = relative(miss.name, e.project)
+    if name == shown or name.startswith(shown + "/") and miss.kind == "file":
+        rest = f"{verb} {name}, which is not in {place_}."
+    else:
+        rest = f"{verb} {miss.name}, but {shown} is not in {place_}."
+    headline = _sentence(where, rest, f"{shown} is needed, but it is not in {place_}.")
+    rule = absent.rule
+    details: tuple[str, ...] = ()
+    if rule is not None:
+        details = (
+            f"{rule.file} line {rule.line} excludes it: {rule.pattern}"
+            if rule.file
+            else f"Your own global git ignore file excludes it: {rule.pattern}",
+        )
+    elif absent.reason == "left out":
+        details = ("It exists on this computer only.",)
+    command = f"git add {'-f ' if rule else ''}{_quoted(shown)}"
+    repairs = (Repair("files", (absent.actual,)),) if absent.reason == "left out" else ()
+    return Cause("not-committed", headline, "project", details, (command,), where, shown, repairs)
+
+
+def missing_folder(e: Evidence, miss: Miss, path: str) -> Cause | None:
+    """A package of the project itself that nobody else has."""
+
+    absent = e.facts.absent([path])
+    if absent is None:
+        return None
+    cause = _absent(e, miss, absent)
+    return cause if cause is not None and cause.key not in e.known else None
+
+
+_USUAL_RULES: Final[frozenset[str]] = frozenset(
+    """build dist lib lib64 libs env venv ENV .venv var parts sdist wheels target eggs downloads
+    develop-eggs site out bin obj share data tmp temp logs coverage *.log *.pyc *.so""".split()
+)
+
+
+def _is_build_output(miss: Miss, absent: Absent) -> bool:
+    """Ignored because a build makes it, or because a template ignores common names."""
+
+    pattern = absent.rule.pattern.strip("/") if absent.rule else ""
+    package = miss.kind in {"python", "python-name"} and pattern in _USUAL_RULES
+    return package or bool(_BUILD_OUTPUT.search(absent.path + "/"))
+
+
+def _missing_by_name(e: Evidence) -> Cause | None:
+    """Languages that report a class or function instead of a file."""
+
+    endings = {"java-class": (".java", ".kt"), "dotnet": (".cs", ".fs"), "php": (".php",)}
+    for miss in e.misses:
+        if miss.kind not in endings:
+            continue
+        name = re.split(r"[\\.]", miss.name)[-1]
+        found = _left_out_file(e, tuple(name + ending for ending in endings[miss.kind]))
+        if found is None:
+            continue
+        absent = Absent("left out", found, found, e.facts.ignored(found))
+        cause = _absent(e, miss, absent)
+        if cause is not None and cause.key not in e.known:
+            return cause
+    match = re.search(
+        r"(?P<user>[\w./-]+\.go):(?P<line>\d+):\d+: undefined: \w+", e.output
+    ) or re.search(r"(?P<user>[\w./-]+)(?::\d+)?: undefined reference to `\w+", e.output)
+    if match is not None:
+        endings_ = (".go",) if match["user"].endswith(".go") else (".c", ".cpp", ".cc")
+        folder = posixpath.dirname(match["user"].removeprefix("./"))
+        for item in e.facts.tree.left_out:
+            if item.endswith(endings_) and posixpath.dirname(item) == folder:
+                miss = Miss("file", item, match.start(), match["user"].removeprefix("./"))
+                absent = Absent("left out", item, item, e.facts.ignored(item))
+                cause = _absent(e, miss, absent)
+                if cause is not None and cause.key not in e.known:
+                    return cause
+    return None
+
+
+def _left_out_file(e: Evidence, names: tuple[str, ...]) -> str | None:
+    root = getattr(e.facts.tree, "root", None)
+    for item in e.facts.tree.left_out:
+        if item.endswith("/") and root is not None:
+            for index, path in enumerate((root / item).rglob("*")):
+                if path.name in names:
+                    return str(path.relative_to(root).as_posix())
+                if index > 2000:
+                    break
+        elif posixpath.basename(item) in names:
+            return item
+    return None
+
+
+def _secret_file(e: Evidence, shown: str, where: str) -> Cause:
+    documented = e.facts.documented(posixpath.basename(shown))
+    headline = _sentence(
+        where,
+        f"needs {shown}, which holds secrets and is rightly not in git.",
+        f"It needs {shown}, which holds secrets and is rightly not in git.",
+    )
+    if documented:
+        return Cause(
+            "secret-file", headline, "known", (f"{documented} mentions it.",), (), where, shown
+        )
+    return Cause(
+        "secret-file",
+        headline,
+        "project",
+        ("Nothing tells other people how to create it.",),
+        (f"Describe {shown} in the README, or add an example without real values.",),
+        where,
+        shown,
+    )
+
+
+def _wrong_case(e: Evidence, miss: Miss, absent: Absent, where: str) -> Cause:
+    actual = posixpath.basename(absent.actual)
+    wanted = posixpath.basename(absent.path)
+    if actual.lower() == wanted.lower() and actual != wanted:
+        shown = f"named {actual}"
+    else:
+        shown = f"in {absent.actual}"
+    copy = f"cp -r {_quoted(absent.actual)} {_quoted(absent.path)}"
+    folder = posixpath.dirname(absent.path)
+    if folder:
+        copy = f"mkdir -p {_quoted(folder)} && {copy}"
+    return Cause(
+        "letter-case",
+        _sentence(
+            where,
+            f"uses {miss.name}, but the file is {shown}.",
+            f"{miss.name} is used, but the file is {shown}.",
+        ),
+        details=("Windows and macOS ignore the difference between a and A. Linux does not.",),
+        fix=(f"Write the name exactly as the file has it: {absent.actual}",),
+        where=where,
+        subject=absent.path,
+        repairs=(Repair("project", (copy,)),),
+        edits=case_edits(where, miss.name, absent.actual),
+    )
+
+
+def respelled(name: str, actual: str) -> str | None:
+    """``./Helper`` as the file ``src/helper.js`` is really spelled."""
+
+    core = re.sub(r"^(?:\.{0,2}/|[@~#]/)+", "", name.replace("\\", "/"))
+    position = actual.lower().rfind(core.lower())
+    if not core or position < 0:
+        return None
+    return name[: len(name) - len(core)] + actual[position : position + len(core)]
+
+
+def case_edits(where: str, name: str, actual: str) -> tuple[Edit, ...]:
+    """The change of one line that corrects the letter case of a name."""
+
+    file, _, line = where.rpartition(":")
+    new = respelled(name, actual)
+    if not file or not line.isdigit() or new is None or new == name:
+        return ()
+    return (Edit("replace", file, new, int(line), name),)
+
+
+def _quoted(path: str) -> str:
+    return path if re.fullmatch(r"[\w./@%+,:-]+", path) else "'" + path.replace("'", r"'\''") + "'"
+
+
+# --- the first line of every program ---------------------------------------------------
+
+
+def _line_endings(e: Evidence) -> Cause | None:
+    match = _starts(
+        e.output,
+        r"^(?P<a>\S+): (?:line \d+: )?\$'\\r'",
+        r"env: [‘'\"]?\w+\\r[’'\"]?: No such file",
+        r"\^M: bad interpreter",
+        r"^(?P<b>\S+): (?:line )?\d+: \S*\r?: not found\r",
+    )
+    if match is None:
+        return None
+    script = next((v for v in match.groupdict().values() if v), "") or _script_in(e)
+    script = script.removeprefix(e.project + "/").removeprefix("./")
+    if script not in e.facts.tree.entries:
+        script = _script_in(e)
+    if not script:
+        return None
+    pattern = "*" + posixpath.splitext(script)[1] if "." in script else posixpath.basename(script)
+    return Cause(
+        "line-endings",
+        f"{script} has Windows line endings, so Linux and macOS cannot run it.",
+        fix=(
+            f'echo "{pattern} text eol=lf" >> .gitattributes',
+            "git add --renormalize .",
+        ),
+        where=script,
+        subject=script,
+        repairs=(Repair("project", (rf"sed -i 's/\r$//' {_quoted(script)}",)),),
+    )
+
+
+def _script_in(e: Evidence) -> str:
+    """The project's script that the step's command runs."""
+
+    for word in re.findall(r"[\w./-]+", e.step.command):
+        path = posixpath.normpath(posixpath.join(e.step.folder, word))
+        if path in e.facts.tree.entries:
+            return path
+    return ""
+
+
+def _not_executable(e: Evidence) -> Cause | None:
+    for match in re.finditer(
+        r"(?P<a>[\w./-]+): Permission denied|Permission denied: '(?P<b>[^'\n]+)'", e.output
+    ):
+        name = (match["a"] or match["b"]).replace(e.project + "/", "")
+        path = posixpath.normpath(posixpath.join(e.step.folder, name))
+        for item in (path, posixpath.normpath(name)):
+            entry = e.facts.tree.entries.get(item)
+            if entry is not None and not entry.executable and entry.link is None:
+                return Cause(
+                    "not-executable",
+                    f"{item} is not marked as a program, so Linux and macOS refuse to run it.",
+                    details=("Windows does not have this mark, so it is easy to miss.",),
+                    fix=(f"git update-index --chmod=+x {_quoted(item)}",),
+                    where=item,
+                    subject=item,
+                    repairs=(Repair("project", (f"chmod +x {_quoted(item)}",)),),
+                )
+    return None
+
+
+# --- settings --------------------------------------------------------------------------
+
+_NOT_VARIABLES: Final[frozenset[str]] = frozenset(
+    """ERROR WARNING WARN FAILED FAILURE NOTE INFO DEBUG TODO NULL NONE HTTP HTTPS JSON URL API
+    TRUE FALSE PATH HOME ASSERT EXPECTED ACTUAL FILE THE NOT AND FOR SQL GET POST PUT DELETE
+    ENOENT EACCES README LICENSE UTF ASCII HTML XML CSV PDF""".split()
+)
+_NAME: Final = r"['\"`]?(?P<{0}>[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+|[A-Z]{{4,}})['\"`]?"
+_VARIABLES: Final[tuple[re.Pattern[str], ...]] = tuple(
+    re.compile(pattern)
+    for pattern in (
+        r"KeyError: '(?P<a>[A-Z][A-Z0-9_]+)'",
+        r"key not found: \"(?P<a>[A-Z][A-Z0-9_]+)\"",
+        r"UndefinedValueError: (?P<a>\w+) not found",
+        r"Set the (?P<a>[A-Z][A-Z0-9_]+) environment variable",
+        r"Environment variable \"(?P<a>\w+)\" (?:not set|is required)",
+        r"environment variable `(?P<a>\w+)` not defined",
+        r"Could not resolve placeholder '(?P<a>[A-Z][A-Z0-9_]+)'",
+        r"[Ee]nv(?:ironment)?[ _-]?var(?:iable)?s?\b[^\nA-Z]{0,40}" + _NAME.format("a"),
+        _NAME.format("a") + r" (?:environment|env)\b",
+        _NAME.format("a")
+        + r" (?:is |was |has |must be |needs to be )?(?:not (?:been )?(?:set|defined|provided|"
+        r"configured|found)|missing|required|undefined|set in)\b",
+        r"[Mm]issing (?:required )?(?:config\w* |setting |value )?(?:for )?" + _NAME.format("a"),
+    )
+)
+
+
+def _variable(e: Evidence) -> Cause | None:
+    for number, pattern in enumerate(_VARIABLES):
+        for match in pattern.finditer(e.output):
+            name = match["a"]
+            if name in _NOT_VARIABLES or dict(e.part.env).get(name):
+                continue
+            used = variable_use(e.facts, name)
+            if number == 0 and "environ" not in e.output[max(0, match.start() - 900) :]:
+                continue
+            if used is None and number not in {2, 3, 4, 5, 7, 8}:
+                continue
+            return _variable_cause(e, name, used or e.at(match.start()))
+    settings = re.search(
+        r"validation errors? for (\w*(?:Settings|Config|Env)\w*)\n(\w+)\n\s+[Ff]ield required",
+        e.output,
+    )
+    if settings:
+        name = settings[2].upper()
+        return _variable_cause(e, name, variable_use(e.facts, settings[2]) or settings[1])
+    return None
+
+
+def _variable_cause(e: Evidence, name: str, where: str) -> Cause:
+    documented = e.facts.variable_documented(name)
+    needs = _sentence(where, f"needs the variable {name}", f"It needs the variable {name}")
+    if documented:
+        return Cause(
+            "variable",
+            f"{needs}, as {documented} says.",
+            "known",
+            ("Only you know a value that works.",),
+            (f"worksthere --env {name}=...",),
+            where,
+            name,
+        )
+    example = e.facts.env_example or ".env.example"
+    return Cause(
+        "variable",
+        f"{needs}, and nothing tells people to set it.",
+        "project",
+        (),
+        (f"Add {name}= to {example} and explain it in the README.",),
+        where,
+        name,
+        edits=(Edit("append", e.facts.here.full(example), f"{name}="),),
+    )
+
+
+_CODE: Final = re.compile(r"\.(?:py|ipynb|[cm]?[jt]sx?|vue|svelte|go|rs|java|kt|rb|php|cs|exs?)$")
+
+
+def variable_use(facts: Facts, name: str) -> str | None:
+    """The first line of the project's code that reads a variable."""
+
+    pattern = re.compile(rf"\b{re.escape(name)}\b")
+    for path, entry in facts.tree.entries.items():
+        if not _CODE.search(path) or entry.size > 400_000:
+            continue
+        text = facts.tree.text(path)
+        match = pattern.search(text) if text else None
+        if text and match:
+            return f"{path}:{text.count(chr(10), 0, match.start()) + 1}"
+    return None
+
+
+# --- services --------------------------------------------------------------------------
+
+_REFUSED: Final = re.compile(
+    r"(?:ECONNREFUSED|[Cc]onnection refused|[Cc]ould not connect|[Cc]an't connect|"
+    r"actively refused|failed: Connection refused|connect: connection refused)"
+)
+
+
+def _service(e: Evidence) -> Cause | None:
+    from .system import PORTS
+
+    for match in _REFUSED.finditer(e.output):
+        around = e.output[max(0, match.start() - 300) : match.end() + 200]
+        ports = [int(port) for port in re.findall(r"(?:port |:)(\d{4,5})\b", around)]
+        name = next((PORTS[port] for port in ports if port in PORTS), None)
+        if name is None:
+            name = _named_service(around)
+        if name is not None:
+            return _service_cause(e, name, match.start())
+    lookup = re.search(
+        r"(?:could not translate host name \"|getaddrinfo (?:ENOTFOUND|EAI_AGAIN) |"
+        r"Could not resolve host:? '?|no such host[^\n]*lookup |lookup )([\w-]+)\b(?!\.)",
+        e.output,
+    )
+    if lookup:
+        from .system import known_service
+
+        host = lookup[1]
+        known = known_service(host)
+        if host in e.facts.compose_services:
+            known = e.facts.compose_services[host][0]
+        if known is not None:
+            return _service_cause(e, known, lookup.start(), host)
+    return None
+
+
+def _named_service(text: str) -> str | None:
+    for pattern, name in (
+        (r"psycopg|postgres|libpq|PG::", "postgres"),
+        (r"mysql|mariadb|SQLSTATE\[HY000\] \[2002\]", "mysql"),
+        (r"redis", "redis"),
+        (r"mongo", "mongo"),
+        (r"rabbitmq|amqp|pika", "rabbitmq"),
+        (r"memcache", "memcached"),
+        (r"elasticsearch|elastic_transport", "elasticsearch"),
+    ):
+        if re.search(pattern, text, re.IGNORECASE):
+            return name
+    return None
+
+
+def _service_cause(e: Evidence, name: str, position: int, host: str = "") -> Cause:
+    service, documented = e.facts.service(name)
+    where = e.at(position)
+    port = f" on port {service.ports[0]}" if service.ports else ""
+    repairs = () if e.local else (Repair("service", (host,) if host else (), service),)
+    if documented:
+        return Cause(
+            "service",
+            f"It needs {service.name}{port}, as {documented} says.",
+            "known",
+            where=where,
+            subject=name,
+            repairs=repairs,
+        )
+    return Cause(
+        "service",
+        f"It needs {service.name}{port}, and nothing tells people to start it.",
+        fix=(f"Mention {service.name} in the README, or add a compose.yml that starts it.",),
+        where=where,
+        subject=name,
+        repairs=repairs,
+    )
+
+
+# --- paths of one computer -------------------------------------------------------------
+
+HOME_PATH: Final = re.compile(
+    r"(?:[A-Za-z]:[\\/]+Users[\\/]+(?!Public|runner|Default)[^\\/\s'\"<>|:*?${}%\[\]]+|"
+    r"/(?:Users|home)/(?!dev/|runner|user/|username|you|your|USER|vscode|circleci|travis|ubuntu/|"
+    r"linuxbrew|node/|app/|jovyan|nonroot|vagrant|git/|\.|<|\$|\{|\*|_|name\b)"
+    r"[A-Za-z][\w.-]*)[\\/]+[^\s'\"<>|*?]*"
+)
+
+
+def _own_path(e: Evidence) -> Cause | None:
+    if e.partly:
+        return None
+    for match in HOME_PATH.finditer(e.output):
+        path = match[0].rstrip(".,;:)]")
+        if path.startswith(("/home/dev", e.project)):
+            continue
+        used = _text_use(e.facts, path)
+        if used is None:
+            continue
+        shown = path.replace("\\\\", "\\")
+        return Cause(
+            "own-path",
+            f"{used} uses {shown}, a folder on one person's computer.",
+            fix=("Use a path that starts in the project's own folder.",),
+            where=used,
+            subject=shown,
+        )
+    return None
+
+
+def _text_use(facts: Facts, path: str) -> str | None:
+    """The first line of the project's files that contains a path."""
+
+    plain = re.sub(r"[\\/]+", "/", path).lower()
+    head = "/".join(plain.split("/")[:3])
+    for name, entry in facts.tree.entries.items():
+        if entry.link is not None or entry.size > 400_000:
+            continue
+        text = facts.tree.text(name)
+        if not text or "sers" not in text and "/home/" not in text:
+            continue
+        for number, line in enumerate(text.splitlines(), 1):
+            if head in re.sub(r"[\\/]+", "/", line).lower():
+                return f"{name}:{number}"
+    return None
+
+
+# --- commands that do not exist --------------------------------------------------------
+
+
+def _script(e: Evidence) -> Cause | None:
+    match = _starts(
+        e.output,
+        r"Missing script: [\"']?(?P<npm>[\w:.-]+)",
+        r"ERR_PNPM_NO_SCRIPT\S*\s+Missing script: (?P<pnpm>[\w:.-]+)",
+        r"error Command [\"'](?P<yarn>[\w:.-]+)[\"'] not found",
+        r"Couldn't find a script named \"(?P<modern>[\w:.-]+)\"",
+        r"[Ss]cript not found \"(?P<bun>[\w:.-]+)\"",
+        r"Command \"(?P<composer>[\w:.-]+)\" is not defined",
+        r"No rule to make target '(?P<make>[\w.-]+)'\.\s+Stop",
+        r"Task '(?P<gradle>[\w:.-]+)' not found in",
+    )
+    if match is None:
+        return None
+    kind, name = next((k, v) for k, v in match.groupdict().items() if v)
+    file = {"make": "Makefile", "composer": "composer.json", "gradle": "build.gradle"}.get(
+        kind, "package.json"
+    )
+    file = e.facts.here.full(file)
+    what = {"Makefile": "target", "build.gradle": "task"}.get(posixpath.basename(file), "script")
+    source = "" if e.step.source in {file, ""} else f"{e.step.source} uses it."
+    return Cause(
+        "no-script",
+        f"{file} has no {what} named {name}.",
+        details=(source,) if source else (),
+        fix=(f"Add {name} to {file}, or change the command that calls it.",),
+        where=file,
+        subject=name,
+    )
+
+
+# --- the order of the rules ------------------------------------------------------------
+
+
+def _rules() -> Iterator[Rule]:
+    from . import packages
+
+    yield from (_memory, _disk, _line_endings, _not_executable, _docker, _hardware)
+    yield from (_browser, _screen, _missing_file)
+    yield from packages.RULES
+    yield from (_service, _own_path, _variable, _script, _time, _network, _nothing_there)
+    yield packages.compile_error
+
+
+def _nothing_there(e: Evidence) -> Cause | None:
+    """A file that the project itself opens and that is nowhere to be found."""
+
+    if e.partly:
+        return None
+    for miss in e.misses:
+        if miss.kind != "file" or not candidates(miss, e.part.folder, e.project):
+            continue
+        where = e.where(miss)
+        name = miss.name.replace(e.project + "/", "").removeprefix("./")
+        if not where or name.startswith("/") or "." not in posixpath.basename(name):
+            continue
+        return Cause(
+            "missing-file",
+            f"{where} needs {name}, which is not in the project.",
+            fix=(f"Add {name}, or explain in the README where to get it.",),
+            where=where,
+            subject=name,
+        )
+    return None
+
+
+def diagnose(evidence: Evidence) -> Cause | None:
+    """The reason for a failure, or ``None`` when nothing proves one."""
+
+    for rule in _rules():
+        cause = rule(evidence)
+        if cause is not None and cause.key not in evidence.known:
+            return cause
+    return None
+
+
+# --- without an explanation ------------------------------------------------------------
+
+_NOISE: Final = re.compile(
+    r"^\s*(?:npm (?:error|ERR!) (?:A complete log|This is related|\s*$|Lifecycle|"
+    r"code (?:ELIFECYCLE|\d+)|errno|"
+    r"command|path|workspace|location|at |node v|cwd)|error Command failed|"
+    r"info Visit|make(?:\[\d+\])?: \*\*\*|"
+    r"note: This (?:error|is an issue)|hint: See above|\[ERROR\] *(?:$|To see|Re-run|For more|"
+    r"-> |After correcting|\[Help)|[-=_*~]{4,}\s*$|ELIFECYCLE|exit status \d|Caused by:$|"
+    r"FAILURE: Build failed|BUILD FAILED|\* (?:Try|Get more)|> Run with|Traceback \(most recent)"
+)
+_ERROR: Final = re.compile(
+    r"(?:^|[\s\[(])(?:error|fatal|panic|exception|failed|failure|cannot|could not|unable to|"
+    r"undefined|unresolved|not found|denied|invalid|missing)\b|^\w*(?:Error|Exception)\b|"
+    r"\b(?:Error|Exception):|^E  |✖|✘|●|^\s*✗",
+    re.IGNORECASE,
+)
+
+
+def _line_at(text: str, position: int) -> str:
+    start = text.rfind("\n", 0, position) + 1
+    end = text.find("\n", position)
+    return " ".join(text[start : end if end >= 0 else len(text)].split())[:200]
+
+
+def essence(output: str, limit: int = 6) -> list[str]:
+    """The few lines of an output that say most about a failure."""
+
+    lines = [line.rstrip() for line in output.splitlines()]
+    traceback = max(
+        (i for i, line in enumerate(lines) if line.startswith("Traceback (")), default=-1
+    )
+    if traceback >= 0:
+        for index in range(traceback + 1, len(lines)):
+            line = lines[index]
+            if line and not line.startswith((" ", "\t")) and not line.startswith("Traceback"):
+                places = [x.strip() for x in lines[traceback:index] if x.startswith("  File ")]
+                return [*places[-2:], *(x for x in lines[index : index + limit - 2] if x.strip())]
+    telling = [
+        index
+        for index, line in enumerate(lines)
+        if _ERROR.search(line) and not _NOISE.match(line) and len(line) < 2000
+    ]
+    if telling:
+        kept: list[str] = []
+        for index in telling:
+            text = " ".join(lines[index].split())
+            if text and text not in kept:
+                kept.append(text)
+        # The first errors are the cause, the last ones often only repeat it.
+        return kept[:limit]
+    rest = [line for line in lines if line.strip() and not _NOISE.match(line)]
+    return [" ".join(line.split()) for line in rest[-limit:]]
+
+
+_FAILED_TEST: Final[tuple[re.Pattern[str], ...]] = tuple(
+    re.compile(pattern, re.MULTILINE)
+    for pattern in (
+        r"^(?:FAILED|ERROR) (?P<name>\S+(?:::\S+)*(?:\[[^\]\n]*\])?)(?: - (?P<why>.*))?$",
+        r"^(?:FAIL|ERROR): (?P<name>\w+ \([\w.]+\))",
+        r"^\s*--- FAIL: (?P<name>\S+)",
+        r"^test (?P<name>\S+)(?: - .*)? \.\.\. FAILED",
+        r"^\s+● (?P<name>(?!Test suite failed|Console).+)$",
+        r"^ FAIL  (?P<name>.+ > .+)$",
+        r"^rspec (?P<name>\S+:\d+) #",
+        r"^\d+\) (?P<name>[\w\\]+::\w+.*)$",
+        r"^\s+Failed (?P<name>[\w.]+(?:\(.*\))?) \[",
+        r"^\[ERROR\]\s+(?P<name>[\w.$]+(?:[:.]\w+)*:\d+)\b",
+        r"^\s+(?P<name>[\w.$]+ > .+) FAILED$",
+        r"^not ok \d+ (?:- )?(?P<name>.+)$",
+        r"^\s+\d+ - (?P<name>\S+) \((?:Failed|Timeout|SEGFAULT|Not Run)",
+    )
+)
+
+
+def failed_tests(output: str) -> list[str]:
+    """The names of the tests that failed, without repetitions."""
+
+    found: dict[str, None] = {}
+    for pattern in _FAILED_TEST:
+        for match in pattern.finditer(output):
+            name = " ".join(match["name"].split())
+            why = match.groupdict().get("why")
+            found.setdefault(f"{name}: {why}" if why else name)
+    return list(found)
+
+
+__all__ = [
+    "COMMANDS",
+    "Cause",
+    "ECHO",
+    "Edit",
+    "Evidence",
+    "HOME_PATH",
+    "Repair",
+    "case_edits",
+    "diagnose",
+    "essence",
+    "failed_tests",
+    "missing_folder",
+    "variable_use",
+]

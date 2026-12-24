@@ -8,7 +8,7 @@ from typing import Any, Final
 from ... import versions
 from ..plan import Part, Step, variables
 from ..tree import Folder
-from .base import HOME, Language
+from .base import HOME, Language, forced, readme_version
 
 START_SECONDS: Final[float] = 15.0
 # "npm init" writes this script; it means that there are no tests.
@@ -128,6 +128,9 @@ def _run(manager: str, script: str) -> str:
 
 
 def _version(folder: Folder, hint: str) -> tuple[str, list[str]]:
+    wanted = forced(hint)
+    if wanted:
+        return wanted, []
     request = versions.node_version(folder)
     if request is not None and request.source != "package.json engines":
         return request.version, [request.note] if request.note else []
@@ -136,6 +139,9 @@ def _version(folder: Folder, hint: str) -> tuple[str, list[str]]:
         return str(major), []
     if request is not None:
         return request.version, []
+    named = readme_version(folder, r"Node(?:\.?js)?", r"\d\d")
+    if named and int(named) in versions.NODE_MAJORS:
+        return named, []
     return str(versions.DEFAULT_NODE), []
 
 
