@@ -1,0 +1,44 @@
+"""What every language recipe shares."""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Callable
+from dataclasses import dataclass
+
+from ..plan import Part
+from ..tree import Folder
+
+HOME = "/home/dev"
+# Checked by hand against the registries on 2026-12-24.
+BASE_IMAGE = "buildpack-deps:bookworm"
+
+
+@dataclass(frozen=True)
+class Language:
+    """How to recognise a language and what its projects need."""
+
+    name: str
+    title: str
+    # Files that make a folder a project of this language, most telling first.
+    manifests: tuple[str, ...]
+    # Source file endings, to compare languages when several have a manifest.
+    suffixes: tuple[str, ...]
+    # Build the default plan for a folder; the text is a version named by a workflow.
+    recipe: Callable[[Folder, str], Part | None]
+    # Loose source files without any manifest are enough.
+    loose: bool = False
+
+
+def plural(count: int, word: str) -> str:
+    return f"{count:,} {word}" + ("" if count == 1 else "s")
+
+
+def make_targets(folder: Folder) -> list[str]:
+    """The targets of a Makefile that a person can ask for."""
+
+    text = folder.text("Makefile") or folder.text("makefile") or folder.text("GNUmakefile") or ""
+    return re.findall(r"^([A-Za-z][\w.-]*)\s*:(?![=:])", text, re.MULTILINE)
+
+
+__all__ = ["BASE_IMAGE", "HOME", "Language", "make_targets", "plural"]

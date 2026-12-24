@@ -89,6 +89,7 @@ class SourceEntry:
     # The commit stores LF but this checkout holds CRLF, so a clone elsewhere gets LF.
     normalize_eol: bool = False
     private: bool = False
+    executable: bool = False
 
     @property
     def is_symlink(self) -> bool:
@@ -381,7 +382,13 @@ def _git_selection(root: Path) -> SourceSelection:
             else:
                 autocrlf = _autocrlf(root) if autocrlf is None else autocrlf
                 normalize = autocrlf
-        entries[path] = SourceEntry(path, normalize_eol=normalize, private=private)
+        entries[path] = SourceEntry(
+            path,
+            normalize_eol=normalize,
+            private=private,
+            # Windows has no executable bit, so there only the commit knows.
+            executable=mode == "100755" if os.name == "nt" else bool(status.st_mode & 0o100),
+        )
     return SourceSelection(
         mode="git",
         entries=tuple(entries[path] for path in sorted(entries)),
@@ -445,7 +452,8 @@ def _walk(
                         pending.append(Path(item.path))
                 elif item.is_file(follow_symlinks=False):
                     private = not everything and _private_in_folder(path)
-                    entries.append(SourceEntry(path, private=private))
+                    executable = os.name != "nt" and bool(item.stat().st_mode & 0o100)
+                    entries.append(SourceEntry(path, private=private, executable=executable))
                 else:
                     # Sockets, devices and pipes are ignored without opening them.
                     skipped += 1

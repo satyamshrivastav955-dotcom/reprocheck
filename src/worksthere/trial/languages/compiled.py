@@ -1,0 +1,443 @@
+"""Go, Rust, Java, Kotlin, C, C++ and .NET."""
+
+from __future__ import annotations
+
+import posixpath
+import re
+from typing import Final
+
+from ... import versions
+from ..plan import Part, Step
+from ..tree import Folder
+from .base import BASE_IMAGE, HOME, Language, make_targets
+
+# --- Go --------------------------------------------------------------------------------
+
+
+def go(folder: Folder, hint: str = "") -> Part | None:
+    request = versions.go_version(folder)
+    match = re.match(r"1\.(\d+)", hint)
+    if request is not None:
+        version = request.version
+    elif match and int(match[1]) in versions.GO_MINORS:
+        version = f"1.{match[1]}"
+    else:
+        version = f"1.{versions.DEFAULT_GO}"
+    part = Part(
+        folder=folder.path,
+        language="go",
+        runtime=f"Go {version}",
+        manager="modules",
+        image=f"golang:{version}-bookworm",
+        env={"GOTOOLCHAIN": "auto", "GOFLAGS": "-buildvcs=false", "GOPATH": f"{HOME}/go"},
+        path=[f"{HOME}/go/bin"],
+        notes=[request.note] if request is not None and request.note else [],
+        programs=("go",),
+    )
+    if not folder.first("go.mod", "go.work"):
+        part.manager = ""
+        programs = folder.top("*.go")
+        if not programs:
+            return None
+        part.steps.append(Step("build", f"go vet {' '.join(programs[:20])}", programs[0]))
+        return part
+    if not folder.has("vendor") and folder.first("go.sum"):
+        part.steps.append(Step("install", "go mod download", "go.mod"))
+    everything = "./..." if folder.first("go.mod") else "$(go list -f '{{.Dir}}/...' -m)"
+    part.steps.append(Step("build", f"go build {everything}", "go.mod"))
+    if folder.match("*_test.go"):
+        part.steps.append(Step("test", f"go test {everything}", "test files"))
+    return part
+
+
+GO: Final = Language("go", "Go", ("go.mod", "go.work"), (".go",), go, loose=True)
+
+
+# --- Rust ------------------------------------------------------------------------------
+
+
+def rust(folder: Folder, hint: str = "") -> Part | None:
+    request = versions.rust_version(folder)
+    text = (folder.text("Cargo.toml") or "") + (folder.text("build.rs") or "")
+    locked = folder.first("Cargo.lock")
+    part = Part(
+        folder=folder.path,
+        language="rust",
+        runtime=f"Rust {request.version if request else 'stable'}",
+        manager="cargo",
+        image="rust:1-bookworm",
+        env={"CARGO_TERM_COLOR": "never", "CARGO_INCREMENTAL": "0"},
+        programs=("cargo",),
+    )
+    if request is None and hint.startswith("nightly"):
+        part.runtime = "Rust nightly"
+        part.env["RUSTUP_TOOLCHAIN"] = "nightly"
+    if re.search(r"prost|tonic|protobuf", text):
+        part.packages.append("protobuf-compiler")
+    part.steps.append(
+        Step(
+            "install",
+            "cargo fetch --locked" if locked else "cargo fetch",
+            locked or "Cargo.toml",
+            fallback="cargo fetch" if locked else "",
+            warning="Cargo.lock is out of date. Run: cargo update --workspace" if locked else "",
+        )
+    )
+    workspace = " --workspace" if "workspace" in folder.toml("Cargo.toml") else ""
+    part.steps.append(Step("build", f"cargo build{workspace}", "Cargo.toml"))
+    if _rust_tests(folder):
+        part.steps.append(Step("test", f"cargo test{workspace}", "Cargo.toml"))
+    return part
+
+
+def _rust_tests(folder: Folder) -> bool:
+    return any(
+        re.search(r"#\[(?:\w+::)*(?:test|rstest|quickcheck)\b|^\s*///?!?\s*```", text, re.MULTILINE)
+        for path in folder.match("*.rs")[:3000]
+        if (text := folder.text(path))
+    )
+
+
+RUST: Final = Language("rust", "Rust", ("Cargo.toml",), (".rs",), rust)
+
+
+# --- Java and Kotlin -------------------------------------------------------------------
+
+_ANDROID: Final = re.compile(
+    r"com\.android\.(?:application|library|tools)|android\s*\{|libs\.plugins\.android", re.M
+)
+
+
+def java(folder: Folder, hint: str = "") -> Part | None:
+    if folder.first("pom.xml"):
+        return _maven(folder, hint)
+    if folder.first("build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts"):
+        return _gradle(folder, hint)
+    if folder.first("build.sbt"):
+        return _sbt(folder, hint)
+    return _plain_java(folder)
+
+
+def _java_version(request: versions.Request | None, hint: str) -> str:
+    if request is not None and request.source not in {"pom.xml", "the Gradle wrapper version"}:
+        return request.version
+    number = versions.java_number(hint)
+    floor = int(request.version) if request is not None and request.source == "pom.xml" else 0
+    if number in versions.JAVA_MAJORS and number is not None and number >= floor:
+        return str(number)
+    return request.version if request is not None else str(versions.DEFAULT_JAVA)
+
+
+def _maven(folder: Folder, hint: str) -> Part:
+    version = _java_version(versions.maven_version(folder), hint)
+    wrapper = folder.first("mvnw") and folder.first(".mvn/wrapper/maven-wrapper.properties")
+    maven = "./mvnw" if wrapper else "mvn"
+    windows = "mvnw.cmd" if wrapper else "mvn"
+    quiet = "-B -ntp"
+    text = folder.text("pom.xml") or ""
+    goal = "install" if "<modules>" in text else "package"
+    part = Part(
+        folder=folder.path,
+        language="java",
+        runtime=f"Java {version}",
+        manager="Maven",
+        image=f"maven:3.9-eclipse-temurin-{version}",
+        # The image sets MAVEN_CONFIG for its own start script; the wrapper reads it too.
+        env={"MAVEN_CONFIG": "", "MAVEN_OPTS": "-Djava.awt.headless=true"},
+        programs=("java",) if wrapper else ("mvn",),
+    )
+    part.steps.append(
+        Step(
+            "build",
+            f"{maven} {quiet} {goal} -DskipTests",
+            "pom.xml",
+            windows=f"{windows} {quiet} {goal} -DskipTests",
+            shown=f"{maven} {goal} -DskipTests",
+        )
+    )
+    if folder.match("src/test/*", "*/src/test/*"):
+        part.steps.append(
+            Step(
+                "test",
+                f"{maven} {quiet} test",
+                "pom.xml",
+                windows=f"{windows} {quiet} test",
+                shown=f"{maven} test",
+            )
+        )
+    return part
+
+
+def _gradle(folder: Folder, hint: str) -> Part:
+    version = _java_version(versions.gradle_version(folder), hint)
+    wrapper = folder.first("gradlew")
+    gradle = "./gradlew" if wrapper else "gradle"
+    windows = "gradlew.bat" if wrapper else "gradle"
+    scripts = [
+        folder.text(name) or ""
+        for name in folder.match("build.gradle", "build.gradle.kts", "libs.versions.toml")[:80]
+    ]
+    text = "\n".join(scripts)
+    kotlin = "kotlin" in text
+    part = Part(
+        folder=folder.path,
+        language="java",
+        runtime=f"Java {version}",
+        manager="Gradle",
+        image=f"gradle:jdk{version}",
+        env={"GRADLE_USER_HOME": f"{HOME}/.gradle", "GRADLE_OPTS": "-Djava.awt.headless=true"},
+        programs=("java",) if wrapper else ("gradle",),
+    )
+    if _ANDROID.search(text):
+        part.refusal = "It is an Android project, and the Android SDK is not available here."
+        return part
+    options = "--no-daemon --console=plain"
+    part.steps.append(
+        Step(
+            "build",
+            f"{gradle} {options} assemble",
+            "gradlew" if wrapper else "build.gradle",
+            windows=f"{windows} {options} assemble",
+            shown=f"{gradle} assemble",
+        )
+    )
+    if folder.match("src/*est/*", "*/src/*est/*"):
+        task = "allTests" if re.search(r"multiplatform", text) and kotlin else "test"
+        part.steps.append(
+            Step(
+                "test",
+                f"{gradle} {options} {task}",
+                "gradlew" if wrapper else "build.gradle",
+                windows=f"{windows} {options} {task}",
+                shown=f"{gradle} {task}",
+            )
+        )
+    return part
+
+
+def _sbt(folder: Folder, hint: str) -> Part:
+    return Part(
+        folder=folder.path,
+        language="java",
+        runtime="Scala",
+        manager="sbt",
+        image="sbtscala/scala-sbt:eclipse-temurin-21.0.8_9_1.11.7_3.3.7",
+        env={"SBT_OPTS": "-Dsbt.color=false -Dsbt.supershell=false"},
+        steps=[
+            Step("build", "sbt compile", "build.sbt"),
+            *([Step("test", "sbt test", "build.sbt")] if folder.match("src/test/*") else []),
+        ],
+        programs=("sbt",),
+    )
+
+
+def _plain_java(folder: Folder) -> Part | None:
+    """Java files without a build tool, as in most first courses."""
+
+    files = [path for path in folder.match("*.java") if "module-info" not in path]
+    if not files:
+        return None
+    part = Part(
+        folder=folder.path,
+        language="java",
+        runtime=f"Java {versions.DEFAULT_JAVA}",
+        manager="",
+        image=f"eclipse-temurin:{versions.DEFAULT_JAVA}-jdk",
+        programs=("javac",),
+    )
+    jars = " -cp " + "\"$(find . -name '*.jar' | tr '\\n' ':')\"" if folder.match("*.jar") else ""
+    part.steps.append(
+        Step(
+            "build",
+            f"find . -name '*.java' > /tmp/sources && javac -d /tmp/classes{jars} @/tmp/sources",
+            files[0],
+            windows=f"javac -d %TEMP%\\classes {' '.join(files[:200])}",
+            shown=f"javac, {len(files)} file{'s' if len(files) != 1 else ''}",
+        )
+    )
+    return part
+
+
+JAVA: Final = Language(
+    "java",
+    "Java",
+    ("pom.xml", "build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts")
+    + ("build.sbt",),
+    (".java", ".kt", ".kts", ".scala", ".groovy"),
+    java,
+    loose=True,
+)
+
+
+# --- .NET ------------------------------------------------------------------------------
+
+
+def frameworks(folder: Folder) -> list[str]:
+    found: list[str] = []
+    for path in folder.match("*.csproj", "*.fsproj", "*.vbproj", "Directory.Build.props"):
+        for match in re.finditer(
+            r"<TargetFrameworks?[^>]*>([^<]+)</TargetFramework", folder.text(path) or ""
+        ):
+            found += [name.strip() for name in match[1].split(";") if name.strip()]
+    return found
+
+
+def dotnet(folder: Folder, hint: str = "") -> Part | None:
+    solutions = folder.top("*.sln", "*.slnx")
+    projects = folder.match("*.csproj", "*.fsproj", "*.vbproj")
+    if not solutions and not projects:
+        return None
+    targets = frameworks(folder)
+    request = versions.dotnet_version(folder, targets)
+    number = versions.dotnet_version(_Hint(hint)) if hint else None
+    chosen = request or number
+    version = chosen.version if chosen else str(versions.DEFAULT_DOTNET)
+    part = Part(
+        folder=folder.path,
+        language="dotnet",
+        runtime=f".NET {version}",
+        manager="NuGet",
+        image=f"mcr.microsoft.com/dotnet/sdk:{version}.0",
+        env={
+            "DOTNET_CLI_TELEMETRY_OPTOUT": "1",
+            "DOTNET_NOLOGO": "1",
+            "DOTNET_ROLL_FORWARD": "Major",
+            "DOTNET_CLI_HOME": HOME,
+            "NUGET_XMLDOC_MODE": "skip",
+        },
+        notes=[request.note] if request is not None and request.note else [],
+        programs=("dotnet",),
+    )
+    text = "\n".join(folder.text(path) or "" for path in projects)
+    classic = targets and all(re.fullmatch(r"net\d{2,3}|v4\.\d.*", name) for name in targets)
+    windows = targets and all("-windows" in name for name in targets if name.startswith("net"))
+    if classic or windows or re.search(r"<Use(?:WPF|WindowsForms)>\s*true", text, re.IGNORECASE):
+        part.refusal = "It is built for Windows only, and the clean room runs Linux."
+        return part
+    what = f" {solutions[0]}" if len(solutions) > 1 else ""
+    if not solutions and len(projects) > 1:
+        what = f" {projects[0]}"
+    source = solutions[0] if solutions else projects[0]
+    part.steps += [
+        Step("install", f"dotnet restore{what}", source),
+        Step("build", f"dotnet build{what} --no-restore", source),
+    ]
+    if re.search(r"Microsoft\.NET\.Test\.Sdk|xunit|nunit|MSTest|TUnit", text):
+        part.steps.append(Step("test", f"dotnet test{what} --no-build", "test projects"))
+    return part
+
+
+class _Hint:
+    """A version from a workflow, in the shape of a project file."""
+
+    def __init__(self, version: str) -> None:
+        self.version = version
+
+    def text(self, name: str) -> str | None:
+        return f'{{"sdk": {{"version": "{self.version}"}}}}' if name == "global.json" else None
+
+
+DOTNET: Final = Language(
+    "dotnet",
+    ".NET",
+    ("*.sln", "*.slnx", "*.csproj", "*.fsproj", "global.json"),
+    (".cs", ".fs", ".vb"),
+    dotnet,
+)
+
+
+# --- C and C++ -------------------------------------------------------------------------
+
+
+def c(folder: Folder, hint: str = "") -> Part | None:
+    part = Part(
+        folder=folder.path,
+        language="c",
+        runtime="C++" if folder.match("*.cpp", "*.cc", "*.cxx", "*.hpp") else "C",
+        manager="",
+        image=BASE_IMAGE,
+        env={"CTEST_OUTPUT_ON_FAILURE": "1", "CMAKE_COLOR_DIAGNOSTICS": "OFF"},
+    )
+    targets = make_targets(folder)
+    test = next((name for name in ("test", "check", "tests") if name in targets), None)
+    if folder.first("CMakeLists.txt"):
+        part.manager, part.programs = "CMake", ("cmake",)
+        part.packages += ["cmake", "ninja-build"]
+        part.steps += [
+            Step("build", "cmake -S . -B build", "CMakeLists.txt"),
+            Step("build", "cmake --build build --parallel", "CMakeLists.txt"),
+        ]
+        text = "\n".join(folder.text(path) or "" for path in folder.match("CMakeLists.txt")[:80])
+        if re.search(r"\b(?:enable_testing|add_test|include\s*\(\s*CTest|\w+_discover_t)", text):
+            part.steps.append(Step("test", "ctest --test-dir build", "CMakeLists.txt"))
+    elif folder.first("meson.build"):
+        part.manager, part.programs = "Meson", ("meson",)
+        part.packages += ["meson", "ninja-build"]
+        part.steps += [
+            Step("build", "meson setup build", "meson.build"),
+            Step("build", "meson compile -C build", "meson.build"),
+            Step("test", "meson test -C build", "meson.build"),
+        ]
+    elif folder.first("configure", "configure.ac", "configure.in", "autogen.sh"):
+        part.manager, part.programs = "Autotools", ("make",)
+        part.packages += ["autoconf", "automake", "libtool", "pkg-config", "gettext", "autopoint"]
+        if not folder.first("configure"):
+            script = folder.first("autogen.sh")
+            part.steps.append(
+                Step(
+                    "build",
+                    f"NOCONFIGURE=1 ./{script}" if script else "autoreconf --install --force",
+                    script or "configure.ac",
+                )
+            )
+        part.steps += [
+            Step("build", "./configure", "configure"),
+            Step("build", 'make -j"$(nproc)"', "Makefile", shown="make"),
+            Step("test", "make check", "Makefile"),
+        ]
+    elif folder.first("Makefile", "makefile", "GNUmakefile"):
+        part.manager, part.programs = "Make", ("make",)
+        part.steps.append(Step("build", "make", "Makefile"))
+        if test:
+            part.steps.append(Step("test", f"make {test}", "Makefile"))
+    else:
+        return _plain_c(folder, part)
+    return part
+
+
+def _plain_c(folder: Folder, part: Part) -> Part | None:
+    """C files without a build tool: one program, or one program per file."""
+
+    files = [path for path in folder.match("*.c", "*.cpp", "*.cc", "*.cxx") if "/" not in path]
+    if not files:
+        return None
+    mains = [p for p in files if re.search(r"\bmain\s*\(", folder.text(p) or "")]
+    cpp = part.runtime == "C++"
+    compiler = "g++" if cpp else "gcc"
+    part.programs = (compiler,)
+    libraries = " -lm -pthread"
+    if len(mains) == 1:
+        command = f"{compiler} -o /tmp/program {' '.join(files)}{libraries}"
+        part.steps.append(Step("build", command, mains[0], shown=f"{compiler} {' '.join(files)}"))
+        return part
+    each = " && ".join(
+        f"{compiler} -o /tmp/{posixpath.basename(name)}.out {name}{libraries}"
+        if name in mains
+        else f"{compiler} -c -o /tmp/{posixpath.basename(name)}.o {name}"
+        for name in files[:60]
+    )
+    count = f"{len(files)} file{'s' if len(files) != 1 else ''}"
+    part.steps.append(Step("build", each, files[0], shown=f"{compiler}, {count}"))
+    return part
+
+
+C: Final = Language(
+    "c",
+    "C and C++",
+    ("CMakeLists.txt", "meson.build", "configure.ac", "configure", "autogen.sh"),
+    (".c", ".cpp", ".cc", ".cxx", ".h", ".hpp"),
+    c,
+    loose=True,
+)
+
+__all__ = ["C", "DOTNET", "GO", "JAVA", "RUST"]
