@@ -827,6 +827,17 @@ CASES = {
         step="build",
         fault="room",
     ),
+    "Minecraft and a class inside another one": Case(
+        {"build.gradle": "", "src/main/java/A.java": "import net.minecraft.world.Mob;\n"},
+        "$PROJECT/src/main/java/A.java:9: error: package Mob does not exist\n"
+        "$PROJECT/src/main/java/A.java:2: error: package javax.annotation does not exist\n"
+        "$PROJECT/src/main/java/A.java:1: error: package net.minecraft.world does not exist\n",
+        "other-program",
+        "src/main/java/A.java:1 uses net.minecraft.world, which another step of its build "
+        "makes from Minecraft. This check did not run that step.",
+        step="build",
+        fault="room",
+    ),
     "python two in an import": Case(
         {"main.py": "import os\nimport urllib2\n", "a.py": ""},
         "ModuleNotFoundError: No module named 'urllib2'\n",

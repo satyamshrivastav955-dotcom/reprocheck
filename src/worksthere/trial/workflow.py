@@ -606,6 +606,8 @@ class _Reader:
             if action == name:
                 value = given.get(key, "")
                 file = given.get(f"{key}-file", "")
+                if job.root and file.startswith(f"{job.root}/"):
+                    file = file[len(job.root) + 1 :]
                 if not value and file:
                     value = (self.tree.text(_join(".", file)) or "").strip() if "." in file else ""
                     value = value if len(value) < 40 else ""
