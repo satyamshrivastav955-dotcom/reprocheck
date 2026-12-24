@@ -228,4 +228,6 @@ examples/reproducibility-drift-python/reprocheck-demo-artifact.txt
 self-scan.json
 
 # Local evidence, interactive history, and isolated development environments.
+.worksthere/
+# Evidence written under the old project name.
 .reprocheck/

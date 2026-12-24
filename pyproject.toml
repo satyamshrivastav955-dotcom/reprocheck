@@ -3,7 +3,7 @@ requires = ["hatchling>=1.25,<2"]
 build-backend = "hatchling.build"
 
 [project]
-name = "reprocheck"
+name = "worksthere"
 version = "0.1.0"
 description = "Evidence-backed reproducibility audits and clean-room verification for software repositories."
 readme = "README.md"
@@ -17,8 +17,8 @@ terminal = ["rich>=14,<15", "prompt-toolkit>=3.0.52,<4"]
 mcp = ["mcp>=2.3,<3"]
 
 [project.scripts]
-reprocheck = "reprocheck.cli:main"
-reprocheck-mcp = "reprocheck.mcp_server:main"
+worksthere = "worksthere.cli:main"
+worksthere-mcp = "worksthere.mcp_server:main"
 
 [dependency-groups]
 dev = [
@@ -34,10 +34,10 @@ dev = [
 ]
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/reprocheck"]
+packages = ["src/worksthere"]
 
 [tool.hatch.build.targets.wheel.force-include]
-"schemas" = "reprocheck/schemas"
+"schemas" = "worksthere/schemas"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

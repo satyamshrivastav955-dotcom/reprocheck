@@ -6,9 +6,9 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from reprocheck.cli import main, scan_repository
-from reprocheck.reporting import render_json
-from reprocheck.welcome import render_welcome
+from worksthere.cli import main, scan_repository
+from worksthere.reporting import render_json
+from worksthere.welcome import render_welcome
 
 
 class CliTests(unittest.TestCase):
@@ -19,13 +19,13 @@ class CliTests(unittest.TestCase):
             exit_code = main([])
 
         self.assertEqual(exit_code, 0)
-        self.assertIn("reprocheck 0.1.0", output.getvalue())
+        self.assertIn("worksthere 0.1.0", output.getvalue())
         self.assertIn("Python build reproducibility", output.getvalue())
         self.assertIn("GET STARTED", output.getvalue())
-        self.assertIn("reprocheck scan .", output.getvalue())
-        self.assertIn("reprocheck plan .", output.getvalue())
-        self.assertIn("reprocheck doctor", output.getvalue())
-        self.assertIn("reprocheck --help", output.getvalue())
+        self.assertIn("worksthere scan .", output.getvalue())
+        self.assertIn("worksthere plan .", output.getvalue())
+        self.assertIn("worksthere doctor", output.getvalue())
+        self.assertIn("worksthere --help", output.getvalue())
         self.assertEqual(errors.getvalue(), "")
         self.assertNotIn("usage:", output.getvalue().lower())
         self.assertNotIn("\x1b[", output.getvalue())
@@ -37,13 +37,13 @@ class CliTests(unittest.TestCase):
         wide_start_index = next(
             index for index, line in enumerate(wide_lines) if "GET STARTED" in line
         )
-        self.assertIn("reprocheck scan .", wide_lines[wide_start_index + 1])
+        self.assertIn("worksthere scan .", wide_lines[wide_start_index + 1])
         self.assertLessEqual(max(map(len, wide_lines)), 140)
 
         narrow = render_welcome("0.1.0", color=False, width=80)
         narrow_lines = narrow.splitlines()
         self.assertTrue(any("GET STARTED" in line for line in narrow_lines))
-        self.assertTrue(any("reprocheck 0.1.0" in line for line in narrow_lines))
+        self.assertTrue(any("worksthere 0.1.0" in line for line in narrow_lines))
         narrow_start_index = next(
             index for index, line in enumerate(narrow_lines) if "GET STARTED" in line
         )
@@ -66,10 +66,10 @@ class CliTests(unittest.TestCase):
             with (
                 redirect_stdout(output),
                 redirect_stderr(io.StringIO()),
-                patch("reprocheck.cli.scan_repository") as scan,
-                patch("reprocheck.cli.verify_repository") as verify,
-                patch("reprocheck.cli.experiment_repository") as experiment,
-                patch("reprocheck.cli._receipt_command") as receipt,
+                patch("worksthere.cli.scan_repository") as scan,
+                patch("worksthere.cli.verify_repository") as verify,
+                patch("worksthere.cli.experiment_repository") as experiment,
+                patch("worksthere.cli._receipt_command") as receipt,
             ):
                 self.assertEqual(main(arguments), 0)
             for action in (scan, verify, experiment, receipt):
@@ -85,7 +85,7 @@ class CliTests(unittest.TestCase):
         version = io.StringIO()
         with redirect_stdout(version):
             main(["--version"])
-        self.assertEqual(version.getvalue(), "reprocheck 0.1.0\n")
+        self.assertEqual(version.getvalue(), "worksthere 0.1.0\n")
         self.assertNotIn("START HERE", version.getvalue())
 
     def test_no_color_disables_welcome_ansi_for_a_tty(self) -> None:
@@ -166,7 +166,7 @@ class CliTests(unittest.TestCase):
         with redirect_stdout(version):
             version_exit = main(["--version"])
         self.assertEqual(version_exit, 0)
-        self.assertEqual(version.getvalue(), "reprocheck 0.1.0\n")
+        self.assertEqual(version.getvalue(), "worksthere 0.1.0\n")
 
     def test_verify_preview_requires_approval_without_execution_receipt(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:
@@ -175,7 +175,7 @@ class CliTests(unittest.TestCase):
                 "[project]\nname='fixture'\nversion='0.1.0'\n", encoding="utf-8"
             )
             (root / "uv.lock").write_text("version = 1\n", encoding="utf-8")
-            receipt_path = root / ".reprocheck/receipt.json"
+            receipt_path = root / ".worksthere/receipt.json"
             output = io.StringIO()
             plan_output = io.StringIO()
             with redirect_stdout(output), redirect_stderr(plan_output):

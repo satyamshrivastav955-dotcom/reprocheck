@@ -8,11 +8,11 @@ from unittest.mock import patch
 
 import pytest
 
-from reprocheck.cli import main
-from reprocheck.discovery import adopt_descriptor
-from reprocheck.verification.executor import _mount_field
-from reprocheck.verification.workspace import MaterializedWorkspace
 from tests.unit.test_experiment import _write_fixture
+from worksthere.cli import main
+from worksthere.discovery import adopt_descriptor
+from worksthere.verification.executor import _mount_field
+from worksthere.verification.workspace import MaterializedWorkspace
 
 
 def test_adopt_descriptor_transfers_ownership_exactly_once(tmp_path):
@@ -67,7 +67,7 @@ def test_approved_experiment_without_artifacts_is_rejected_before_any_run(tmp_pa
     _write_fixture(root)
     out, err = io.StringIO(), io.StringIO()
     with (
-        patch("reprocheck.cli.run_experiment") as run,
+        patch("worksthere.cli.run_experiment") as run,
         redirect_stdout(out),
         redirect_stderr(err),
     ):
@@ -88,10 +88,10 @@ def test_unapproved_experiment_without_artifacts_is_still_a_preview(tmp_path):
 
 
 def test_env_omission_message_does_not_name_variables():
-    from reprocheck.verification.executor import SubprocessExecutor
+    from worksthere.verification.executor import SubprocessExecutor
 
     executor = SubprocessExecutor(backend="host")
-    from reprocheck.models import CommandSpec
+    from worksthere.models import CommandSpec
 
     with patch.dict(os.environ, {"MY_PRIVATE_THING_NAME": "v"}):
         _, limitations = executor._environment(CommandSpec(executable="x"))

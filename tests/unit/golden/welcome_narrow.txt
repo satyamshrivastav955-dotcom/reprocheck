@@ -1,15 +1,15 @@
-reprocheck 0.1.0
+worksthere 0.1.0
 Python build reproducibility.
 Build twice. Compare. Explain.
 
 GET STARTED
-  reprocheck scan .
+  worksthere scan .
     read-only; runs no project code
-  reprocheck plan .
+  worksthere plan .
     review before anything runs
-  reprocheck doctor
+  worksthere doctor
     check installed tools
-  reprocheck --help
+  worksthere --help
     all commands and options
 
 HOW IT WORKS
@@ -18,4 +18,4 @@ HOW IT WORKS
   a plan.
 
 Tip: start with
-  reprocheck scan .
+  worksthere scan .

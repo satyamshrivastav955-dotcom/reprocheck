@@ -1,6 +1,6 @@
 import unittest
 
-from reprocheck.models import (
+from worksthere.models import (
     Assessment,
     CheckCategory,
     CheckSpec,
@@ -11,7 +11,7 @@ from reprocheck.models import (
     VerificationClass,
     VerificationRun,
 )
-from reprocheck.scoring import (
+from worksthere.scoring import (
     SCORING_GROUP_WEIGHTS,
     ScoreSummary,
     score_findings,

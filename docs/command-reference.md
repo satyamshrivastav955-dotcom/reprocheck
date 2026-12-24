@@ -3,7 +3,7 @@
 Install on Python 3.12 with `pip install .` (base CLI) or
 `pip install ".[terminal]"` (interactive workspace). From a checkout,
 `uv sync --locked --dev --extra terminal` installs the locked development tools.
-Use `reprocheck --version`, `reprocheck --help`, or any command's `--help`.
+Use `worksthere --version`, `worksthere --help`, or any command's `--help`.
 
 | Command | Purpose |
 | --- | --- |
@@ -29,7 +29,7 @@ Execution options: `--profile python-uv|python-pip-editable|node-npm|python-buil
 Reporting commands accept `--format terminal|json|markdown` and `--output FILE`;
 `plan` and `doctor` offer terminal/JSON. Ordinary scan/run commands offer
 `--verbose`, `--plain`, `--color auto|always|never`, and `--fail-on SEVERITY`.
-Bare `reprocheck` prints the welcome and exits 0; `reprocheck shell` opens the
+Bare `worksthere` prints the welcome and exits 0; `worksthere shell` opens the
 prompt, and `--no-interactive` makes `shell` refuse to start. `NO_COLOR`/`TERM=dumb`
 override color.
 JSON stdout contains one JSON document; execution review/progress uses stderr.
@@ -41,20 +41,20 @@ PowerShell:
 
 ```powershell
 docker pull ghcr.io/astral-sh/uv:python3.12-bookworm-slim
-reprocheck scan examples/reproducibility-drift-python
-reprocheck plan examples/reproducibility-drift-python --mode experiment --artifact reprocheck-demo-artifact.txt --format json --output .reprocheck/plan.json
-$plan = Get-Content .reprocheck/plan.json -Raw | ConvertFrom-Json
+worksthere scan examples/reproducibility-drift-python
+worksthere plan examples/reproducibility-drift-python --mode experiment --artifact reprocheck-demo-artifact.txt --format json --output .worksthere/plan.json
+$plan = Get-Content .worksthere/plan.json -Raw | ConvertFrom-Json
 # Review the plan.json argv, source, backend, image identity and limits first.
-reprocheck experiment examples/reproducibility-drift-python --artifact reprocheck-demo-artifact.txt --approve-plan $plan.digest --receipt .reprocheck/drift.json
-reprocheck diff .reprocheck/drift.json
-reprocheck receipt validate .reprocheck/drift.json --repository examples/reproducibility-drift-python
+worksthere experiment examples/reproducibility-drift-python --artifact reprocheck-demo-artifact.txt --approve-plan $plan.digest --receipt .worksthere/drift.json
+worksthere diff .worksthere/drift.json
+worksthere receipt validate .worksthere/drift.json --repository examples/reproducibility-drift-python
 ```
 
 POSIX shells can read the digest with Python:
 
 ```sh
-digest=$(python -c 'import json; print(json.load(open(".reprocheck/plan.json"))["digest"])')
-reprocheck experiment examples/reproducibility-drift-python --artifact reprocheck-demo-artifact.txt --approve-plan "$digest" --receipt .reprocheck/drift.json
+digest=$(python -c 'import json; print(json.load(open(".worksthere/plan.json"))["digest"])')
+worksthere experiment examples/reproducibility-drift-python --artifact reprocheck-demo-artifact.txt --approve-plan "$digest" --receipt .worksthere/drift.json
 ```
 
 Select `--backend host` when planning host execution. Executing commands additionally
@@ -80,8 +80,8 @@ The report includes `outcome`, `operational_exit_code`, and
 `detailed_operational_exit_code`; policy findings are separately inspectable.
 
 ```sh
-reprocheck experiment . --artifact dist --approve --format json --output .reprocheck/result.json --receipt .reprocheck/receipt.json --detailed-exit-codes
-reprocheck receipt validate .reprocheck/receipt.json --format json
+worksthere experiment . --artifact dist --approve --format json --output .worksthere/result.json --receipt .worksthere/receipt.json --detailed-exit-codes
+worksthere receipt validate .worksthere/receipt.json --format json
 ```
 
 CI approval should follow review of a trusted job's exact operation. Dependency
@@ -99,7 +99,7 @@ commands. Pip test dependencies must be explicit; uv does not synchronize during
 verification. Missing output means select the path the real verification command
 creates, or inspect its logs. Changed-source approval needs a fresh plan.
 
-Keep generated evidence under root `.reprocheck` or outside the target. Outputs
+Keep generated evidence under root `.worksthere` or outside the target. Outputs
 cannot overlap source, artifacts, redirected paths, or one another. A valid
 receipt does not mean tests passed. A matching pair applies only to the recorded
 selection and conditions.

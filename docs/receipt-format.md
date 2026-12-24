@@ -31,7 +31,7 @@ SLSA attestation, transparency log, or authenticated provenance is claimed.
 
 ## Source and artifacts
 
-`filesystem-v2` excludes root `.reprocheck` tool state plus the documented discovery
+`filesystem-v2` excludes root `.worksthere` tool state plus the documented discovery
 exclusions. Do not put source there. Historical `filesystem-v1` retains its original
 policy. The inherited discovery exclusions apply by directory name at any depth:
 `.git`, `.venv`, `node_modules`, `__pycache__`, `.pytest_cache`, `.ruff_cache`,
@@ -41,7 +41,7 @@ root, so a package directory such as `src/pkg/build/` is part of the captured
 identity. Source files in excluded directories are outside the captured identity;
 empty source directories and special entries are not materialized. Selected
 artifacts use their own explicit manifest and can include build outputs.
-Receipts/report outputs inside a target must be beneath `.reprocheck`;
+Receipts/report outputs inside a target must be beneath `.worksthere`;
 external destinations are allowed. Outputs cannot overlap selected artifacts or
 one another, and cannot traverse symlinks/junctions. Writes are atomic.
 

@@ -5,8 +5,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from reprocheck.models import CommandSpec, Ecosystem, ResultState
-from reprocheck.verification import (
+from worksthere.models import CommandSpec, Ecosystem, ResultState
+from worksthere.verification import (
     NODE_DOCKER_IMAGE,
     PYTHON_DOCKER_IMAGE,
     AcquisitionPolicy,
@@ -164,19 +164,19 @@ class WorkspaceAndExecutorTests(unittest.TestCase):
             plan = self._command_plan(
                 root,
                 "-c",
-                "import os, time; print(os.getenv('REPROCHECK_TEST_SECRET', 'missing')); "
+                "import os, time; print(os.getenv('WORKSTHERE_TEST_SECRET', 'missing')); "
                 "time.sleep(2)",
                 timeout=0.05,
             )
-            old_value = os.environ.get("REPROCHECK_TEST_SECRET")
-            os.environ["REPROCHECK_TEST_SECRET"] = "must-not-be-inherited"
+            old_value = os.environ.get("WORKSTHERE_TEST_SECRET")
+            os.environ["WORKSTHERE_TEST_SECRET"] = "must-not-be-inherited"
             try:
                 result = execute_plan(plan, approved=True, allow_host_exec=True)
             finally:
                 if old_value is None:
-                    os.environ.pop("REPROCHECK_TEST_SECRET", None)
+                    os.environ.pop("WORKSTHERE_TEST_SECRET", None)
                 else:
-                    os.environ["REPROCHECK_TEST_SECRET"] = old_value
+                    os.environ["WORKSTHERE_TEST_SECRET"] = old_value
 
             self.assertEqual(result.status, ExecutionStatus.TIMEOUT)
             self.assertTrue(result.commands[0].timed_out)
@@ -187,7 +187,7 @@ class WorkspaceAndExecutorTests(unittest.TestCase):
             root = Path(directory)
             captured: dict[str, Path] = {}
 
-            from reprocheck.verification import executor as executor_module
+            from worksthere.verification import executor as executor_module
 
             real_materialize = executor_module.materialize_workspace
 
@@ -230,7 +230,7 @@ class WorkspaceAndExecutorTests(unittest.TestCase):
                 ecosystem=Ecosystem.PYTHON,
                 commands=(
                     PlannedCommand(
-                        command=CommandSpec(executable="reprocheck-command-does-not-exist"),
+                        command=CommandSpec(executable="worksthere-command-does-not-exist"),
                         phase=PlanPhase.VERIFICATION,
                         network_required=False,
                         purpose="Run an infrastructure probe",
@@ -295,7 +295,7 @@ class WorkspaceAndExecutorTests(unittest.TestCase):
                 plan,
                 approved=True,
                 backend="docker",
-                docker_executable="reprocheck-docker-not-installed",
+                docker_executable="worksthere-docker-not-installed",
             )
             self.assertEqual(blocked.status, ExecutionStatus.BLOCKED)
             self.assertEqual(blocked.commands, ())

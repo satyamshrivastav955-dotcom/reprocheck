@@ -35,7 +35,7 @@ def main() -> None:
     environment = {**os.environ, "TERM": "xterm-256color", "COLUMNS": "86"}
     environment.pop("NO_COLOR", None)
     process = subprocess.Popen(
-        ["uv", "run", "--locked", "--offline", "reprocheck", "--no-interactive"],
+        ["uv", "run", "--locked", "--offline", "worksthere", "--no-interactive"],
         cwd=ROOT,
         env=environment,
         stdout=slave,
@@ -65,11 +65,11 @@ def main() -> None:
     svg = [
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" '
         f'viewBox="0 0 {width} {height}" role="img" aria-labelledby="title desc">',
-        '<title id="title">ReproCheck CLI welcome — actual terminal output</title>',
+        '<title id="title">WorksThere CLI welcome — actual terminal output</title>',
         '<desc id="desc">Faithful SVG rendering of the genuine 86-column CLI welcome, '
         "cropped to its identity, purpose and first-command panel. "
         "Passing tests does not prove reproducibility. "
-        "Start here: reprocheck scan . — read-only repository inspection.</desc>",
+        "Start here: worksthere scan . — read-only repository inspection.</desc>",
         f'<rect width="{width}" height="{height}" rx="10" fill="#111110"/>',
         '<g font-family="DejaVu Sans Mono, Consolas, monospace" font-size="16" '
         'xml:space="preserve">',

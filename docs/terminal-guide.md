@@ -1,6 +1,6 @@
 # Terminal workspace
 
-ReproCheck makes reproducibility inspection and experiments available from one
+WorksThere makes reproducibility inspection and experiments available from one
 persistent prompt. It uses the same planner, executor, classifiers, and receipts
 as the scriptable commands. There is no required AI service or cloud account.
 
@@ -10,12 +10,12 @@ In a source checkout with Python 3.12:
 
 ```powershell
 uv sync --locked --dev --extra terminal
-uv run --locked reprocheck
+uv run --locked worksthere
 ```
 
-For an installed package, use `pip install "reprocheck[terminal]"`, then
-`reprocheck shell PATH`. Bare `reprocheck` always prints the welcome screen and
-exits 0 (it needs no optional package); only `reprocheck shell` opens the
+For an installed package, use `pip install "worksthere[terminal]"`, then
+`worksthere shell PATH`. Bare `worksthere` always prints the welcome screen and
+exits 0 (it needs no optional package); only `worksthere shell` opens the
 workspace, and it requires a terminal. `--plain` disables color and run
 animation. `NO_COLOR` and `TERM=dumb` take precedence over color flags.
 
@@ -23,9 +23,9 @@ This checkout's existing `.venv` contains an incompatible Linux layout. A separa
 Windows development environment was created without changing that directory:
 
 ```powershell
-$env:UV_PROJECT_ENVIRONMENT = '.reprocheck\dev-env'
+$env:UV_PROJECT_ENVIRONMENT = '.worksthere\dev-env'
 uv sync --locked --dev --extra terminal
-.\.reprocheck\dev-env\Scripts\reprocheck.exe shell .
+.\.worksthere\dev-env\Scripts\worksthere.exe shell .
 ```
 
 ## Work loop
@@ -57,8 +57,8 @@ Docker confirmation defaults to no. Host execution requires typing `run on host`
 to acknowledge local execution. In scripts, both approvals must be explicit:
 
 ```powershell
-reprocheck plan PATH --mode experiment --artifact output.json --format json
-reprocheck run PATH --mode experiment --artifact output.json --approve --format json
+worksthere plan PATH --mode experiment --artifact output.json --format json
+worksthere run PATH --mode experiment --artifact output.json --approve --format json
 ```
 
 `plan` exits 0 after successful inspection. A separate `run` captures and reviews
@@ -82,17 +82,17 @@ headless guided command returns 130. Cleanup is bounded and best effort, and a
 failed Docker daemon can prevent container removal.
 
 Guided runs save `receipt.json` and `report.json` in
-`TARGET/.reprocheck/runs/<UTC-time>-<id>/`. `/receipt` prints the current receipt
+`TARGET/.worksthere/runs/<UTC-time>-<id>/`. `/receipt` prints the current receipt
 path; `/history` lists up to 20 recent reports in the selected repository. It
 does not resume old executions. Input history is local to the repository, bounded to 1 MiB, and omits recognizable credential input. Detection is heuristic; never enter credentials. Existing history is not rewritten.
 `--receipt FILE` selects another receipt destination; the local report remains
 available in run history.
 
-The root `.reprocheck` directory is reserved tool state and excluded from
+The root `.worksthere` directory is reserved tool state and excluded from
 `filesystem-v2` source fingerprints, discovery, and run snapshots. Do not store
 project source there. Historical `filesystem-v1` receipts retain their original
 selection behavior. Custom report or receipt paths elsewhere inside the target are rejected;
-choose `.reprocheck` or an external destination.
+choose `.worksthere` or an external destination.
 
 Two successful runs can still differ. `/diff` exposes exact file hashes plus
 bounded redacted UTF-8 unified diffs and changed JSON field paths when available.
@@ -113,13 +113,13 @@ The supplied Python/uv, explicit Python/pip, and root npm profiles remain the
 execution surface. Acquisition-only success is `prepared`, with no verified
 pass. Installed Docker image IDs, OS and architecture are inspected before review,
 bound in the contract, and used for execution. Images must already be installed;
-ReproCheck uses `--pull=never`. Missing image identity cannot establish equivalence.
+WorksThere uses `--pull=never`. Missing image identity cannot establish equivalence.
 Host evidence describes launch inputs; child runtime identity remains unmeasured.
 Resource limits are best effort; host CPU limits are omitted when terminal threads
 make POSIX pre-exec unsafe. No automatic source repair or resumable execution exists.
 
-`reprocheck diff RECEIPT` reopens retained text/JSON/archive differences after exit.
-`reprocheck diff A B --artifact PATH` compares live directories without executing
+`worksthere diff RECEIPT` reopens retained text/JSON/archive differences after exit.
+`worksthere diff A B --artifact PATH` compares live directories without executing
 repository code. `/quit` and `/exit` both leave the session.
 See [artifact investigation](artifact-investigation.md), [command reference](command-reference.md),
 and [receipt compatibility](receipt-format.md).

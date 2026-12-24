@@ -7,9 +7,9 @@ from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
-from reprocheck.verification import execute_plan, plan_verification
-from reprocheck.verification import executor as executor_module
-from reprocheck.verification.executor import VerificationStatus, _ProcessOutcome
+from worksthere.verification import execute_plan, plan_verification
+from worksthere.verification import executor as executor_module
+from worksthere.verification.executor import VerificationStatus, _ProcessOutcome
 
 
 class PipDockerEnvironmentTests(unittest.TestCase):
@@ -31,7 +31,7 @@ class PipDockerEnvironmentTests(unittest.TestCase):
                 "HOME": "/untrusted-home",
                 "PYTHONUSERBASE": "/untrusted-python",
                 "PIP_USER": "0",
-                "REPROCHECK_TEST_SECRET": "fixture-private-value",
+                "WORKSTHERE_TEST_SECRET": "fixture-private-value",
             }
             with (
                 patch.dict(os.environ, host),
@@ -58,13 +58,13 @@ class PipDockerEnvironmentTests(unittest.TestCase):
                     for position, token in enumerate(argv)
                     if token == "--env"
                 )
-                self.assertEqual(environment["PYTHONUSERBASE"], "/workspace/.reprocheck-python")
+                self.assertEqual(environment["PYTHONUSERBASE"], "/workspace/.worksthere-python")
                 self.assertEqual(environment["PIP_USER"], "1")
                 self.assertTrue(
-                    environment["PATH"].startswith("/workspace/.reprocheck-python/bin:")
+                    environment["PATH"].startswith("/workspace/.worksthere-python/bin:")
                 )
                 self.assertNotIn("HOME", environment)
-                self.assertNotIn("REPROCHECK_TEST_SECRET", environment)
+                self.assertNotIn("WORKSTHERE_TEST_SECRET", environment)
                 self.assertNotIn("/untrusted-host", environment["PATH"])
                 self.assertEqual(
                     dict(result.commands[index].command.env),
@@ -78,7 +78,7 @@ class PipDockerEnvironmentTests(unittest.TestCase):
             self.assertEqual(mounts[0], mounts[1])
             self.assertIn("dst=/workspace", mounts[0])
             recorded = fingerprint.call_args.args[0]
-            self.assertEqual(recorded["PYTHONUSERBASE"], "/workspace/.reprocheck-python")
+            self.assertEqual(recorded["PYTHONUSERBASE"], "/workspace/.worksthere-python")
             self.assertEqual(recorded["PIP_USER"], "1")
             self.assertTrue(any("user-site support" in item for item in result.limitations))
 
@@ -104,7 +104,7 @@ class PipDockerEnvironmentTests(unittest.TestCase):
                     for command in result.commands:
                         self.assertNotIn("PIP_USER", command.command.env)
                         self.assertNotIn("PYTHONUSERBASE", command.command.env)
-                        self.assertNotIn(".reprocheck-python", command.command.env.get("PATH", ""))
+                        self.assertNotIn(".worksthere-python", command.command.env.get("PATH", ""))
 
     def test_pip_environment_does_not_bypass_approval_or_host_policy(self):
         with tempfile.TemporaryDirectory() as directory:

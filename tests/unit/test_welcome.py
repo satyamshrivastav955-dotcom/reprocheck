@@ -3,7 +3,7 @@ import re
 import unittest
 from unittest.mock import patch
 
-from reprocheck.welcome import color_enabled, render_welcome
+from worksthere.welcome import color_enabled, render_welcome
 
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 WIDTHS = (20, 40, 80, 100, 111, 112, 120, 160, 200)
@@ -37,10 +37,10 @@ class WelcomeTests(unittest.TestCase):
                 self.assertTrue(plain.isascii())
                 self.assertLessEqual(max(map(len, plain.splitlines())), width)
                 for command in (
-                    "reprocheck scan .",
-                    "reprocheck plan .",
-                    "reprocheck doctor",
-                    "reprocheck --help",
+                    "worksthere scan .",
+                    "worksthere plan .",
+                    "worksthere doctor",
+                    "worksthere --help",
                 ):
                     self.assertIn(command, _normalized(plain))
                 if width >= 80:
@@ -51,9 +51,9 @@ class WelcomeTests(unittest.TestCase):
         self.assertLess(
             rendered.index("Python build reproducibility"), rendered.index("GET STARTED")
         )
-        self.assertLess(rendered.index("reprocheck scan ."), rendered.index("reprocheck plan ."))
+        self.assertLess(rendered.index("worksthere scan ."), rendered.index("worksthere plan ."))
         self.assertLess(rendered.index("GET STARTED"), rendered.index("HOW IT WORKS"))
-        self.assertTrue(rendered.rstrip().endswith("Tip: start with reprocheck scan ."))
+        self.assertTrue(rendered.rstrip().endswith("Tip: start with worksthere scan ."))
         self.assertNotIn("WORKFLOW REFERENCE", rendered)
 
     def test_color_is_stream_aware_and_no_color_wins(self) -> None:

@@ -841,54 +841,6 @@ wheels = [
 ]
 
 [[package]]
-name = "reprocheck"
-version = "0.1.0"
-source = { editable = "." }
-
-[package.optional-dependencies]
-mcp = [
-    { name = "mcp" },
-]
-terminal = [
-    { name = "prompt-toolkit" },
-    { name = "rich" },
-]
-
-[package.dev-dependencies]
-dev = [
-    { name = "build" },
-    { name = "jsonschema" },
-    { name = "mcp" },
-    { name = "mypy" },
-    { name = "prompt-toolkit" },
-    { name = "pytest" },
-    { name = "pyyaml" },
-    { name = "rich" },
-    { name = "ruff" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "mcp", marker = "extra == 'mcp'", specifier = ">=2.3,<3" },
-    { name = "prompt-toolkit", marker = "extra == 'terminal'", specifier = ">=3.0.52,<4" },
-    { name = "rich", marker = "extra == 'terminal'", specifier = ">=14,<15" },
-]
-provides-extras = ["terminal", "mcp"]
-
-[package.metadata.requires-dev]
-dev = [
-    { name = "build", specifier = ">=1.2,<2" },
-    { name = "jsonschema", specifier = ">=4.23,<5" },
-    { name = "mcp", specifier = ">=2.3,<3" },
-    { name = "mypy", specifier = ">=1.13,<2" },
-    { name = "prompt-toolkit", specifier = ">=3.0.52,<4" },
-    { name = "pytest", specifier = ">=8.3,<9" },
-    { name = "pyyaml", specifier = ">=6,<7" },
-    { name = "rich", specifier = ">=14,<15" },
-    { name = "ruff", specifier = ">=0.8,<1" },
-]
-
-[[package]]
 name = "rich"
 version = "14.3.4"
 source = { registry = "https://pypi.org/simple" }
@@ -1137,4 +1089,52 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/7c/db/0e24c2ff1e82cf298dd40a29e022da31b79be2589f0b8d865488e49140e1/wcwidth-0.9.3-cp315-cp315t-win_amd64.whl", hash = "sha256:3e3e31d6c17d6da3051f7eb854d5e4bebdc52a08a7a52adc2da6f15af51304e8", size = 605298, upload-time = "2026-10-20T16:02:41.479Z" },
     { url = "https://files.pythonhosted.org/packages/84/71/b470bd1dec14cbe6cee0c2e142787a8d99ac01711d5a1b533dda90754b48/wcwidth-0.9.3-cp315-cp315t-win_arm64.whl", hash = "sha256:5d3b0b6c37f40e8d8298941ec373a426a892bb9a514328abcc9226cdc60ae6eb", size = 606346, upload-time = "2026-10-20T16:02:32.662Z" },
     { url = "https://files.pythonhosted.org/packages/bf/12/e10aad98050389ef674c9f69409e38ae086c2104912644e1f9143b394301/wcwidth-0.9.3-py3-none-any.whl", hash = "sha256:e3c9069c54a2da0bf4f6c7e65a735cb1da0f47601a15cb5fef7e4b6ffca4cf60", size = 301629, upload-time = "2026-10-20T16:02:00.861Z" },
+]
+
+[[package]]
+name = "worksthere"
+version = "0.1.0"
+source = { editable = "." }
+
+[package.optional-dependencies]
+mcp = [
+    { name = "mcp" },
+]
+terminal = [
+    { name = "prompt-toolkit" },
+    { name = "rich" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "build" },
+    { name = "jsonschema" },
+    { name = "mcp" },
+    { name = "mypy" },
+    { name = "prompt-toolkit" },
+    { name = "pytest" },
+    { name = "pyyaml" },
+    { name = "rich" },
+    { name = "ruff" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "mcp", marker = "extra == 'mcp'", specifier = ">=2.3,<3" },
+    { name = "prompt-toolkit", marker = "extra == 'terminal'", specifier = ">=3.0.52,<4" },
+    { name = "rich", marker = "extra == 'terminal'", specifier = ">=14,<15" },
+]
+provides-extras = ["terminal", "mcp"]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "build", specifier = ">=1.2,<2" },
+    { name = "jsonschema", specifier = ">=4.23,<5" },
+    { name = "mcp", specifier = ">=2.3,<3" },
+    { name = "mypy", specifier = ">=1.13,<2" },
+    { name = "prompt-toolkit", specifier = ">=3.0.52,<4" },
+    { name = "pytest", specifier = ">=8.3,<9" },
+    { name = "pyyaml", specifier = ">=6,<7" },
+    { name = "rich", specifier = ">=14,<15" },
+    { name = "ruff", specifier = ">=0.8,<1" },
 ]

@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from reprocheck.fingerprint import FILESYSTEM_FINGERPRINT_ALGORITHM, fingerprint_repository
+from worksthere.fingerprint import FILESYSTEM_FINGERPRINT_ALGORITHM, fingerprint_repository
 
 
 class FingerprintTests(unittest.TestCase):
@@ -14,7 +14,7 @@ class FingerprintTests(unittest.TestCase):
             (root / "build").mkdir()
             (root / "build" / "ignored.txt").write_bytes(b"ignored")
 
-            outside_target = root.parent / "reprocheck-fingerprint-outside.txt"
+            outside_target = root.parent / "worksthere-fingerprint-outside.txt"
             outside_target.write_bytes(b"outside-v1")
             self.addCleanup(outside_target.unlink, missing_ok=True)
             try:

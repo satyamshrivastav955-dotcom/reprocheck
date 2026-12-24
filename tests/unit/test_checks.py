@@ -3,10 +3,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from reprocheck.checks import CheckContext, CheckRegistry, default_registry
-from reprocheck.checks.modules.security import LikelySecretCheck, SuspiciousPathCheck
-from reprocheck.discovery import discover_repository
-from reprocheck.models import (
+from worksthere.checks import CheckContext, CheckRegistry, default_registry
+from worksthere.checks.modules.security import LikelySecretCheck, SuspiciousPathCheck
+from worksthere.discovery import discover_repository
+from worksthere.models import (
     Assessment,
     CheckCategory,
     ResultState,

@@ -5,9 +5,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from reprocheck.fingerprint import fingerprint_repository
-from reprocheck.models import ContentFingerprint
-from reprocheck.verification import ExperimentStatus, run_experiment
+from worksthere.fingerprint import fingerprint_repository
+from worksthere.models import ContentFingerprint
+from worksthere.verification import ExperimentStatus, run_experiment
 
 
 def _write_fixture(root: Path) -> None:
@@ -115,7 +115,7 @@ class ExperimentTests(unittest.TestCase):
                 backend="docker",
                 approved=True,
                 artifact_paths=("artifact.txt",),
-                executor_options={"docker_executable": "reprocheck-docker-missing"},
+                executor_options={"docker_executable": "worksthere-docker-missing"},
             )
 
         self.assertEqual(result.classification, ExperimentStatus.INFRASTRUCTURE_FAILURE)
@@ -144,7 +144,7 @@ class ExperimentTests(unittest.TestCase):
                 file_count=original.file_count,
             )
             with patch(
-                "reprocheck.verification.experiment.fingerprint_repository",
+                "worksthere.verification.experiment.fingerprint_repository",
                 side_effect=(original, changed),
             ):
                 result = run_experiment(

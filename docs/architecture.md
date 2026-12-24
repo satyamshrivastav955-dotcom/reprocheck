@@ -1,6 +1,6 @@
 # Architecture
 
-ReproCheck is a local-first Python CLI with a deliberately separated scan,
+WorksThere is a local-first Python CLI with a deliberately separated scan,
 verification, experiment, and receipt pipeline.
 
 ```text
@@ -25,23 +25,23 @@ explicit verification plan
 
 ## Main packages
 
-- `src/reprocheck/cli.py` owns command parsing, exit policy, plan display, and
+- `src/worksthere/cli.py` owns command parsing, exit policy, plan display, and
   report orchestration.
-- `src/reprocheck/application/` owns shared static assessment, captured plans,
+- `src/worksthere/application/` owns shared static assessment, captured plans,
   reviewed execution contracts, lifecycle events, and atomic local evidence writes.
-- `src/reprocheck/terminal/` provides compact summaries, plan review, optional
+- `src/worksthere/terminal/` provides compact summaries, plan review, optional
   prompt_toolkit sessions, Rich progress, and safe display text.
-- `src/reprocheck/comparisons.py` explains selected artifact differences with
+- `src/worksthere/comparisons.py` explains selected artifact differences with
   bounded redacted text diffs and JSON field paths. Raw manifests decide equality.
-- `src/reprocheck/discovery.py` and `fingerprint.py` inspect repository files
+- `src/worksthere/discovery.py` and `fingerprint.py` inspect repository files
   without executing repository-controlled commands.
-- `src/reprocheck/checks/` contains the static check registry and bounded
+- `src/worksthere/checks/` contains the static check registry and bounded
   ecosystem checks.
-- `src/reprocheck/verification/` contains profile planning, approval-gated
+- `src/worksthere/verification/` contains profile planning, approval-gated
   execution, workspace materialization, experiments, and artifact manifests.
-- `src/reprocheck/receipts/` builds canonical JSON receipts, validates their
+- `src/worksthere/receipts/` builds canonical JSON receipts, validates their
   integrity metadata, and compares receipts.
-- `src/reprocheck/reporting/` renders terminal, JSON, and Markdown reports.
+- `src/worksthere/reporting/` renders terminal, JSON, and Markdown reports.
 
 ## Trust boundaries
 
@@ -59,7 +59,7 @@ Guided execution captures a source snapshot once before review, hashes commands
 and execution settings, and validates source/contract again before execution.
 The same captured snapshot supplies each independent workspace. CLI execution
 also uses this capture boundary without requiring the optional terminal packages.
-Root `.reprocheck` tool state is excluded by versioned `filesystem-v2` selection;
+Root `.worksthere` tool state is excluded by versioned `filesystem-v2` selection;
 historical v1 receipt validation retains its original selection.
 
 See [the terminal guide](terminal-guide.md) for events, cancellation, storage,

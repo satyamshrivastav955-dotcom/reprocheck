@@ -6,10 +6,10 @@ from pathlib import Path
 import pytest
 from jsonschema import Draft202012Validator
 
-from reprocheck.cli import main
-from reprocheck.exports import ExportError, export_receipt
-from reprocheck.receipts.io import load_receipt
-from reprocheck.receipts.validator import validate_receipt
+from worksthere.cli import main
+from worksthere.exports import ExportError, export_receipt
+from worksthere.receipts.io import load_receipt
+from worksthere.receipts.validator import validate_receipt
 
 ROOT = Path(__file__).resolve().parents[2]
 RECEIPTS = ROOT / "tests" / "fixtures" / "receipts"
@@ -68,7 +68,7 @@ def test_sarif_has_results_only_for_drift():
     location = results[0]["locations"][0]
     assert location["physicalLocation"]["artifactLocation"]["uri"] == "Cargo.toml"
     assert location["logicalLocations"][0]["name"] == "target/release/hello-drift"
-    assert results[0]["partialFingerprints"]["reprocheckFinding/v1"]
+    assert results[0]["partialFingerprints"]["worksthereFinding/v1"]
 
 
 def test_sarif_fingerprints_are_stable_between_exports():
@@ -88,7 +88,7 @@ def test_slsa_statement_for_a_reproducible_result():
         "source-snapshot",
         "builder-image",
     }
-    assert statement["predicate"]["runDetails"]["byproducts"][0]["name"] == "reprocheck-receipt"
+    assert statement["predicate"]["runDetails"]["byproducts"][0]["name"] == "worksthere-receipt"
 
 
 @pytest.mark.parametrize("name", ["rust-drift", "generic-env-sensitive"])
@@ -138,7 +138,7 @@ def test_cli_export_writes_a_file_and_rejects_tampered_receipts(tmp_path, capsys
 def test_view_requires_an_experiment():
     from dataclasses import replace
 
-    from reprocheck.exports import view_receipt
+    from worksthere.exports import view_receipt
 
     original = receipt("make-clean")
     stripped_details = {k: v for k, v in original.integrity.details.items() if k != "experiment"}

@@ -1,4 +1,4 @@
-# ReproCheck presentation assets
+# WorksThere presentation assets
 
 Repository-local visuals embedded in the [root README](../../README.md).
 These notes preserve capture provenance, verified conditions and reproduction
@@ -65,7 +65,7 @@ semantics were checked against `cli.py` and `verification/`:
 See [architecture](../architecture.md) and [security boundaries](../security-model.md).
 
 ```markdown
-![ReproCheck experiment: inspect the repository, review the plan, approve execution, run in isolated workspaces, compare selected artifacts, and write an evidence receipt.](docs/assets/reprocheck-experiment-workflow.svg)
+![WorksThere experiment: inspect the repository, review the plan, approve execution, run in isolated workspaces, compare selected artifacts, and write an evidence receipt.](docs/assets/reprocheck-experiment-workflow.svg)
 ```
 
 ## 3. The reproducibility gap — observed, not simulated
@@ -109,7 +109,7 @@ metadata and local execution logs remain outside the repository.
 After `uv sync --locked --dev`, preview the plan first:
 
 ```bash
-uv run --locked reprocheck experiment examples/reproducibility-drift-python \
+uv run --locked worksthere experiment examples/reproducibility-drift-python \
   --profile python-uv --backend host --allow-host-exec \
   --artifact reprocheck-demo-artifact.txt
 ```
@@ -118,7 +118,7 @@ The unapproved preview returns `1` and runs no target commands. Review the plan
 and host-execution risk, then approve the trusted fixture explicitly:
 
 ```bash
-uv run --locked reprocheck experiment examples/reproducibility-drift-python \
+uv run --locked worksthere experiment examples/reproducibility-drift-python \
   --profile python-uv --backend host --allow-host-exec \
   --artifact reprocheck-demo-artifact.txt \
   --receipt experiment-receipt.json --format terminal --approve
@@ -127,7 +127,7 @@ uv run --locked reprocheck experiment examples/reproducibility-drift-python \
 Expect exit `1` for drift. Run validation separately, not behind `&&`:
 
 ```bash
-uv run --locked --offline reprocheck receipt validate experiment-receipt.json \
+uv run --locked --offline worksthere receipt validate experiment-receipt.json \
   --repository examples/reproducibility-drift-python
 ```
 
@@ -140,8 +140,8 @@ PowerShell uses the same options with backtick continuation instead of `\`;
 the following single-line invocation avoids shell-specific continuation:
 
 ```powershell
-uv run --locked reprocheck experiment examples/reproducibility-drift-python --profile python-uv --backend host --allow-host-exec --artifact reprocheck-demo-artifact.txt --receipt experiment-receipt.json --format terminal --approve
-uv run --locked --offline reprocheck receipt validate experiment-receipt.json --repository examples/reproducibility-drift-python
+uv run --locked worksthere experiment examples/reproducibility-drift-python --profile python-uv --backend host --allow-host-exec --artifact reprocheck-demo-artifact.txt --receipt experiment-receipt.json --format terminal --approve
+uv run --locked --offline worksthere receipt validate experiment-receipt.json --repository examples/reproducibility-drift-python
 ```
 
 Native PowerShell execution was **not** tested in this session. The recommended

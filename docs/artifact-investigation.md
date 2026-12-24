@@ -1,6 +1,6 @@
 # Artifact investigation and recheck
 
-ReproCheck compares explicitly selected workspace-relative files or directories.
+WorksThere compares explicitly selected workspace-relative files or directories.
 Paths are normalized, sorted and deduplicated. Absolute paths, parent traversal,
 Windows drives/alternate streams, symlinks, junctions and special entries are
 rejected. A manifest records sorted file paths, sizes, SHA-256, directory membership,
@@ -15,7 +15,7 @@ be compared as v2. Missing/unreadable/unsafe/partial evidence cannot match.
 Collection limits: 10,000 entries, 256 MiB total bytes, 30 seconds checked between
 operations. Slow filesystem calls cannot be preempted by these checks. Source
 selection has its existing documented exclusions; generated receipts are allowed
-only in root `.reprocheck` or outside the source.
+only in root `.worksthere` or outside the source.
 
 ## Explanations grounded in captured bytes
 
@@ -42,15 +42,15 @@ are heuristically redacted. Arbitrary unlabeled secrets cannot reliably be recog
 select outputs suitable for local evidence or sharing. Full artifacts are not retained.
 
 ```sh
-reprocheck diff .reprocheck/drift.json --format markdown --output .reprocheck/drift.md
-reprocheck diff before-output after-output --artifact dist --format json
-reprocheck diff first.bin second.bin --deep
+worksthere diff .worksthere/drift.json --format markdown --output .worksthere/drift.md
+worksthere diff before-output after-output --artifact dist --format json
+worksthere diff first.bin second.bin --deep
 ```
 
 `--deep` is an explicit optional host diffoscope operation: <=8 MiB regular files,
 30-second timeout, 64 KiB output, conservative argv, shell=False. Missing tools
 produce a useful unavailable result. Its parsers/helpers are not isolated by
-ReproCheck; use a VM for adversarial material. Deeper external diagnostics do not
+WorksThere; use a VM for adversarial material. Deeper external diagnostics do not
 become proof that independent verification ran.
 
 ## Deliberate fix and recheck
@@ -64,7 +64,7 @@ recheck. It does not establish causality or universal reproducibility. No automa
 source editing, repair patch application, or resume mechanism is implemented.
 
 Reprotest is a complementary external tool for controlled environment variation.
-ReproCheck currently repeats fixed recorded conditions rather than implementing a
+WorksThere currently repeats fixed recorded conditions rather than implementing a
 variation matrix. Reproducible-build practices such as SOURCE_DATE_EPOCH and
 stable ordering are candidate fixes to review when the captured evidence supports
 them. Signing/provenance standards remain external requirements, not implied by

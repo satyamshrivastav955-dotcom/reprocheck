@@ -1,4 +1,4 @@
-"""Create or update the single ReproCheck comment on a pull request.
+"""Create or update the single WorksThere comment on a pull request.
 
 Reads GH_TOKEN, REPO (owner/name) and PR (number) from the environment and the comment
 body from argv[1].  The body starts with a marker so reruns edit the same comment instead
@@ -14,7 +14,7 @@ import sys
 import urllib.error
 import urllib.request
 
-MARKER = "<!-- reprocheck:comment -->"
+MARKER = "<!-- worksthere:comment -->"
 API = os.environ.get("GITHUB_API_URL", "https://api.github.com").rstrip("/")
 
 
@@ -29,7 +29,7 @@ def call(method: str, url: str, token: str, body: dict[str, str] | None = None) 
             "Accept": "application/vnd.github+json",
             "X-GitHub-Api-Version": "2022-11-28",
             "Content-Type": "application/json",
-            "User-Agent": "reprocheck-action",
+            "User-Agent": "worksthere-action",
         },
     )
     with urllib.request.urlopen(request, timeout=30) as response:  # noqa: S310

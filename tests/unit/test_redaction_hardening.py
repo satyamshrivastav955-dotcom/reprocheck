@@ -2,7 +2,7 @@
 
 import pytest
 
-from reprocheck.verification.redaction import redact_text
+from worksthere.verification.redaction import redact_text
 
 
 @pytest.mark.parametrize(

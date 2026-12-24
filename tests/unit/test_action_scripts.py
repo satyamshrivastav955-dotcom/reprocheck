@@ -12,7 +12,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "action" / "upsert_comment.py"
-MARKER = "<!-- reprocheck:comment -->"
+MARKER = "<!-- worksthere:comment -->"
 
 
 class Stub(BaseHTTPRequestHandler):
@@ -85,10 +85,10 @@ def run(api_url, body_file):
 
 def test_first_run_creates_then_later_runs_update_in_place(api, tmp_path):
     body = tmp_path / "body.md"
-    body.write_text(f"{MARKER}\n### ReproCheck: REPRODUCIBLE\n", encoding="utf-8")
+    body.write_text(f"{MARKER}\n### WorksThere: REPRODUCIBLE\n", encoding="utf-8")
     first = run(api, body)
     assert first.returncode == 0 and "created" in first.stdout
-    body.write_text(f"{MARKER}\n### ReproCheck: DRIFT DETECTED\n", encoding="utf-8")
+    body.write_text(f"{MARKER}\n### WorksThere: DRIFT DETECTED\n", encoding="utf-8")
     second = run(api, body)
     assert second.returncode == 0 and "updated comment 99" in second.stdout
     assert len(Stub.comments) == 1 and "DRIFT" in Stub.comments[0]["body"]

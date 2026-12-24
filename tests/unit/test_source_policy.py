@@ -1,8 +1,8 @@
 """Generated-output directories are skipped at the root only; source named build/ is kept."""
 
-from reprocheck.discovery import discover_repository
-from reprocheck.fingerprint import fingerprint_repository
-from reprocheck.verification.workspace import materialize_workspace
+from worksthere.discovery import discover_repository
+from worksthere.fingerprint import fingerprint_repository
+from worksthere.verification.workspace import materialize_workspace
 
 
 def _tree(root):

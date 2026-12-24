@@ -1,6 +1,6 @@
 # Defective Python demo fixture
 
-This intentionally incomplete fixture is used in the ReproCheck demonstration.
+This intentionally incomplete fixture is used in the WorksThere demonstration.
 It has a manifest and a documented test command, but no runtime pin, lockfile,
 environment template, CI workflow, or container definition.
 
@@ -8,5 +8,5 @@ environment template, CI workflow, or container definition.
 python -m pytest
 ```
 
-The command is documentation only until a user explicitly asks ReproCheck to
+The command is documentation only until a user explicitly asks WorksThere to
 verify a supported profile.

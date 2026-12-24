@@ -4,10 +4,10 @@ from dataclasses import replace
 
 import pytest
 
-from reprocheck.application.outcomes import WorkflowOutcome, exit_code, outcome
-from reprocheck.models import Report, RepositoryIdentity
-from reprocheck.verification.executor import _OutputCollector
-from reprocheck.verification.redaction import bounded_redact
+from worksthere.application.outcomes import WorkflowOutcome, exit_code, outcome
+from worksthere.models import Report, RepositoryIdentity
+from worksthere.verification.executor import _OutputCollector
+from worksthere.verification.redaction import bounded_redact
 
 
 @pytest.mark.parametrize(

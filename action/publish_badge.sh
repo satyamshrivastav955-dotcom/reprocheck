@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Commit a shields.io endpoint JSON to a branch so a README badge can point at it:
-#   https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/OWNER/REPO/BRANCH/reprocheck-badge.json
+#   https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/OWNER/REPO/BRANCH/worksthere-badge.json
 # usage: publish_badge.sh BADGE.json BRANCH
 # Needs contents: write. Only runs when the workflow author sets `badge-branch`.
 set -euo pipefail
@@ -18,14 +18,14 @@ else
   git -C "$work" remote add origin "$repo_url"
 fi
 
-cp "$badge" "$work/reprocheck-badge.json"
-git -C "$work" config user.name "reprocheck[bot]"
-git -C "$work" config user.email "reprocheck@users.noreply.github.com"
-git -C "$work" add reprocheck-badge.json
+cp "$badge" "$work/worksthere-badge.json"
+git -C "$work" config user.name "worksthere[bot]"
+git -C "$work" config user.email "worksthere@users.noreply.github.com"
+git -C "$work" add worksthere-badge.json
 if git -C "$work" diff --cached --quiet; then
   echo "badge unchanged"
   exit 0
 fi
-git -C "$work" commit --quiet -m "Update ReproCheck badge"
+git -C "$work" commit --quiet -m "Update WorksThere badge"
 git -C "$work" push --quiet origin "HEAD:refs/heads/${branch}"
 echo "badge published to ${branch}"

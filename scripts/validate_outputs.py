@@ -1,4 +1,4 @@
-"""Validate ReproCheck exports against the published SARIF and CycloneDX JSON schemas.
+"""Validate WorksThere exports against the published SARIF and CycloneDX JSON schemas.
 
 Usage: uv run --with jsonschema python scripts/validate_outputs.py RECEIPT [REPOSITORY]
 
@@ -43,7 +43,7 @@ def main(argv: list[str]) -> int:
     if not argv:
         print(__doc__)
         return 2
-    cache = Path(tempfile.gettempdir()) / "reprocheck-schemas"
+    cache = Path(tempfile.gettempdir()) / "worksthere-schemas"
     sarif_schema = fetch(SARIF, cache / "sarif-2.1.0.json")
     resources = []
     for name in CYCLONEDX_FILES:
@@ -52,8 +52,8 @@ def main(argv: list[str]) -> int:
     registry: Registry = Registry().with_resources(resources)  # type: ignore[assignment]
     bom_schema = json.loads((cache / "bom-1.7.schema.json").read_text(encoding="utf-8"))
 
-    from reprocheck.exports import export_receipt
-    from reprocheck.receipts.io import load_receipt
+    from worksthere.exports import export_receipt
+    from worksthere.receipts.io import load_receipt
 
     receipt = load_receipt(Path(argv[0]))
     repository = Path(argv[1]) if len(argv) > 1 else None

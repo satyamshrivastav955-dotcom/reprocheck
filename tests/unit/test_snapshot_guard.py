@@ -5,8 +5,8 @@ import tempfile
 from pathlib import Path
 from unittest.mock import patch
 
-from reprocheck.verification import ExperimentStatus, execute_plan, run_experiment
 from tests.unit.test_experiment import _write_fake_uv, _write_fixture
+from worksthere.verification import ExperimentStatus, execute_plan, run_experiment
 
 
 def test_snapshot_mutation_between_runs_stops_the_second_run():
@@ -30,7 +30,7 @@ def test_snapshot_mutation_between_runs_stops_the_second_run():
 
         with (
             patch.dict(os.environ, {"PATH": bin_path + os.pathsep + os.environ.get("PATH", "")}),
-            patch("reprocheck.verification.experiment.execute_plan", tampering),
+            patch("worksthere.verification.experiment.execute_plan", tampering),
         ):
             result = run_experiment(
                 root,

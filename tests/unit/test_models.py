@@ -2,7 +2,7 @@ import json
 import unittest
 from pathlib import Path
 
-from reprocheck.models import (
+from worksthere.models import (
     Assessment,
     CheckCategory,
     CommandExecution,
@@ -134,8 +134,14 @@ class ContractShapeTests(unittest.TestCase):
 
     def test_schema_documents_are_valid_json_with_expected_ids(self) -> None:
         for filename, expected_id in (
-            ("report-v1.json", "https://reprocheck.dev/schemas/report-v1.json"),
-            ("receipt-v1.json", "https://reprocheck.dev/schemas/receipt-v1.json"),
+            (
+                "report-v1.json",
+                "https://github.com/satyamshrivastav955-dotcom/reprocheck/schemas/report-v1.json",
+            ),
+            (
+                "receipt-v1.json",
+                "https://github.com/satyamshrivastav955-dotcom/reprocheck/schemas/receipt-v1.json",
+            ),
         ):
             with self.subTest(filename=filename):
                 schema = json.loads((PROJECT_ROOT / "schemas" / filename).read_text())

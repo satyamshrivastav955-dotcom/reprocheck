@@ -12,11 +12,11 @@ Rejected: keeping the pin for "supported = tested" simplicity. The test evidence
 
 ## D-002 Do not compete with diffoscope or reprotest (2026-11-02)
 
-diffoscope (v336, 2026-10-30) stays an optional deep-diff backend. reprotest (v0.7.33) already varies time, locale, hostname, file order, CPU count and path. ReproCheck's contribution is a uniform profile contract across ecosystems, versioned machine-readable evidence (JSON, SARIF, provenance) and an agent interface. Any README claim must be backed by the drift study or a test.
+diffoscope (v336, 2026-10-30) stays an optional deep-diff backend. reprotest (v0.7.33) already varies time, locale, hostname, file order, CPU count and path. WorksThere's contribution is a uniform profile contract across ecosystems, versioned machine-readable evidence (JSON, SARIF, provenance) and an agent interface. Any README claim must be backed by the drift study or a test.
 
 ## D-003 Emit SLSA provenance, never claim a SLSA level (2026-11-02)
 
-Provenance uses predicate type `https://slsa.dev/provenance/v1` (spec v1.2). ReproCheck verifies reproducibility; it is not a trusted builder, so claiming a Build level would be wrong. Signing, if added, is delegated to Sigstore/cosign rather than implemented here.
+Provenance uses predicate type `https://slsa.dev/provenance/v1` (spec v1.2). WorksThere verifies reproducibility; it is not a trusted builder, so claiming a Build level would be wrong. Signing, if added, is delegated to Sigstore/cosign rather than implemented here.
 
 ## D-004 Generic profile goes through the approval gate (2026-11-02, assumed)
 

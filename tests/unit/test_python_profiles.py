@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from reprocheck.verification import (
+from worksthere.verification import (
     ExecutionStatus,
     PlanPhase,
     ProfileError,
@@ -552,12 +552,14 @@ class PythonProfileTests(unittest.TestCase):
         self.write("requirements-test.txt", "pytest\n")
         with (
             patch("subprocess.Popen") as popen,
-            patch("reprocheck.verification.executor.platform.platform", return_value="test OS"),
+            patch("worksthere.verification.executor.platform.platform", return_value="test OS"),
+            # On a loaded Windows machine platform.machine() can fall back to a subprocess.
+            patch("worksthere.verification.executor.platform.machine", return_value="test CPU"),
         ):
             with self.assertRaises(ProfileError):
                 plan_verification(self.root)
             plan = self.pip_plan()
-            with patch("reprocheck.verification.executor.materialize_workspace") as workspace:
+            with patch("worksthere.verification.executor.materialize_workspace") as workspace:
                 denied = execute_plan(plan, approved=False, allow_host_exec=True)
                 blocked = execute_plan(plan, approved=True, allow_host_exec=False)
             workspace.assert_not_called()

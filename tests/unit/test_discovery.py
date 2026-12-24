@@ -2,8 +2,8 @@ import tempfile
 import unittest
 from pathlib import Path, PurePosixPath
 
-from reprocheck.discovery import build_repository_identity, discover_repository
-from reprocheck.models import Ecosystem
+from worksthere.discovery import build_repository_identity, discover_repository
+from worksthere.models import Ecosystem
 
 
 class DiscoveryTests(unittest.TestCase):
@@ -37,7 +37,7 @@ class DiscoveryTests(unittest.TestCase):
                 ignored_directory.mkdir()
                 (ignored_directory / "ignored.py").write_text("ignored\n")
 
-            outside_target = root.parent / "reprocheck-discovery-outside.txt"
+            outside_target = root.parent / "worksthere-discovery-outside.txt"
             outside_target.write_text("outside\n")
             self.addCleanup(outside_target.unlink, missing_ok=True)
             try:

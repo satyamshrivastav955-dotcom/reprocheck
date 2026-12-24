@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://reprocheck.dev/schemas/receipt-v2.json",
+  "$id": "https://github.com/satyamshrivastav955-dotcom/reprocheck/schemas/receipt-v2.json",
   "$ref": "#/$defs/evidenceReceipt",
-  "title": "ReproCheck evidence receipt v2",
+  "title": "WorksThere evidence receipt v2",
   "$defs": {
     "jsonObject": {
       "type": "object",
@@ -471,5 +471,5 @@
       }
     }
   },
-  "$comment": "Use reprocheck receipt validate for required-plan, manifest-digest and experiment invariants; JSON Schema alone cannot establish them."
+  "$comment": "Use worksthere receipt validate for required-plan, manifest-digest and experiment invariants; JSON Schema alone cannot establish them."
 }

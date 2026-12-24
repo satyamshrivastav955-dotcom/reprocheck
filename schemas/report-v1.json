@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://reprocheck.dev/schemas/report-v1.json",
-  "title": "ReproCheck report v1",
+  "$id": "https://github.com/satyamshrivastav955-dotcom/reprocheck/schemas/report-v1.json",
+  "title": "WorksThere report v1",
   "type": "object",
   "additionalProperties": false,
   "required": [

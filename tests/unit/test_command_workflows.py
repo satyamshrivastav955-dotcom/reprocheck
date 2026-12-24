@@ -7,16 +7,16 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from reprocheck.checks import CheckContext
-from reprocheck.checks.modules.ci import CiWorkflowCheck
-from reprocheck.checks.modules.commands import (
+from worksthere.checks import CheckContext
+from worksthere.checks.modules.ci import CiWorkflowCheck
+from worksthere.checks.modules.commands import (
     CommandConsistencyCheck,
     CommandDiscoverabilityCheck,
     command_observations,
 )
-from reprocheck.command_parser import CommandStatus, plan_repository_commands
-from reprocheck.discovery import discover_repository
-from reprocheck.models import Assessment, ResultState
+from worksthere.command_parser import CommandStatus, plan_repository_commands
+from worksthere.discovery import discover_repository
+from worksthere.models import Assessment, ResultState
 
 
 def _workflow(command: str, *, setup: str = "actions/setup-python@v5") -> str:
