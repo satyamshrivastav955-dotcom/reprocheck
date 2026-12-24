@@ -104,7 +104,7 @@ def _own_computer_lines(e: Evidence) -> Cause | None:
 # Conda has these for Windows only.
 _CONDA_WINDOWS: Final = re.compile(
     r"^\s*-\s*(vs2015_runtime|vc|vc14_runtime|ucrt|wincertstore|pywin32|win_inet_pton|"
-    r"m2w64-[\w-]+|msys2-[\w-]+|menuinst|winpty|pywinpty|console_shortcut)\b",
+    r"m2w64-[\w-]+|msys2-[\w-]+|winpty|pywinpty|console_shortcut)\b",
     re.MULTILINE,
 )
 _CONDA_BUILD: Final = re.compile(r"^\s*-\s*[\w.-]+=[\w.*!+]+=\w+", re.MULTILINE)
@@ -143,7 +143,7 @@ def _conda(e: Evidence) -> Cause | None:
             + (
                 f", and conda cannot find {listed(list(dict.fromkeys(absent))[:3])}."
                 if absent
-                else ", and they do not fit together elsewhere."
+                else ", and they do not fit together any more."
             ),
             details=(
                 "Conda writes down every package of the computer when you export all of them.",

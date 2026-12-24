@@ -516,7 +516,7 @@ _LOGINS: Final[tuple[tuple[str, str, tuple[str, ...]], ...]] = (
     (
         "Amazon Web Services",
         r"NoCredentialsError|Unable to locate credentials|CredentialsProviderError|"
-        r"Could not load credentials from any providers",
+        r"Could not load credentials from any providers|\bRegion is missing\b|NoRegionError",
         ("AWS", "AWS_ACCESS_KEY_ID", "Amazon Web Services"),
     ),
     ("Azure", r"DefaultAzureCredential failed|Please run 'az login'", ("Azure", "az login")),
