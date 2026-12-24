@@ -140,13 +140,50 @@ class Facts:
                 break
             if _RECIPES.search(path) and path not in found and (text := self.tree.text(path)):
                 found[path] = text
+        # A book or a course explains the installation in one of its chapters.
+        chapters = [path for path in self.tree.entries if re.search(r"\.(?:md|rst)$", path, re.I)]
+        for path in chapters[:200]:
+            if len(found) >= 80:
+                break
+            text = "" if path in found else self.tree.text(path) or ""
+            if re.search(r"\b(?:pip3?|conda|mamba) install\b", text):
+                found[path] = text
         return found
+
+    def disowned(self, name: str) -> str | None:
+        """The document that tells people not to install from this file."""
+
+        pattern = re.compile(
+            rf"{re.escape(posixpath.basename(name))}[\s\S]{{0,250}}?"
+            r"\b(?:don['\u2019]?t|do not|not to)\b\W{0,4}"
+            r"(?:configure|install|use|create|set ?up)\b",
+            re.IGNORECASE,
+        )
+        return next((path for path, text in self.documents.items() if pattern.search(text)), None)
+
+    @cached_property
+    def comfy_nodes(self) -> bool:
+        """Whether this is an add-on for ComfyUI, which people use without building it."""
+
+        return "NODE_CLASS_MAPPINGS" in (self.tree.text("__init__.py") or "")
 
     @cached_property
     def environment_elsewhere(self) -> str | None:
         """The document that sends people to another project for the environment."""
 
         return next((path for path, text in self.documents.items() if _SAME_AS.search(text)), None)
+
+    @cached_property
+    def docker_environment(self) -> str | None:
+        """The Dockerfile of this folder, when the documents tell people to use Docker."""
+
+        file = self.here.first("Dockerfile", "docker/Dockerfile")
+        told = any(
+            re.search(r"\bdocker[- ](?:compose|build|run)\b", text, re.IGNORECASE)
+            for path, text in self.documents.items()
+            if "ockerfile" not in path
+        )
+        return self.here.full(file) if file and told else None
 
     @cached_property
     def for_colab(self) -> bool:

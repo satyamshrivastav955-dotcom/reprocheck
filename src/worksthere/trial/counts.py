@@ -248,7 +248,9 @@ def _go(output: str) -> Counts | None:
 
     names = re.findall(r"^--- (PASS|FAIL|SKIP): ", output, re.MULTILINE)
     if "PASS" in names:
-        return Counts(names.count("PASS"), names.count("FAIL"), names.count("SKIP"))
+        # Without this line at the end, the tests that failed were made to fail by another test.
+        bad = names.count("FAIL") if re.search(r"^FAIL\b", output, re.MULTILINE) else 0
+        return Counts(names.count("PASS"), bad, names.count("SKIP"))
     good = len(re.findall(r"^ok\s+\S+\s", output, re.MULTILINE))
     bad = len(re.findall(r"^FAIL\s+\S+\s", output, re.MULTILINE))
     return Counts(good, bad, unit="packages") if good or bad else None

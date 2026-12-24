@@ -68,6 +68,14 @@ def _own_computer_lines(e: Evidence) -> Cause | None:
         name = normalized(re.split(r"[\s=<>!~@;\[]", line, maxsplit=1)[0]) if line else ""
         if re.search(r"@ *file:///", line):
             fix = f"sed -i 's/ @ file:.*//' {path}"
+            if said := e.facts.disowned(path):
+                return Cause(
+                    "own-computer-line",
+                    f"{said} tells people not to install from {path}, and to follow its own steps.",
+                    "room",
+                    where=f"{path}:{number}",
+                    subject=path,
+                )
             return Cause(
                 "own-computer-line",
                 f"{path}:{number} points to a file on the computer that wrote it: {line[:80]}",
@@ -288,8 +296,15 @@ def _told_version(e: Evidence, title: str, version: str) -> str | None:
         re.IGNORECASE,
     )
     texts = e.facts.documents.items()
-    return next(
+    said = next(
         (path for path, text in texts if "ocker" not in path and pattern.search(text)), None
+    )
+    # The project's own checks run with this version, so it is no secret.
+    key = "node" if title == "Node" else "dotnet" if title == ".NET" else title.lower()
+    setup = re.compile(rf"\b{key}-version: *['\"]?{re.escape(version)}(?![\w])", re.IGNORECASE)
+    flows = (path for path in e.facts.tree.entries if path.startswith(".github/workflows/"))
+    return said or next(
+        (path for path in flows if setup.search(e.facts.tree.text(path) or "")), None
     )
 
 
@@ -396,9 +411,20 @@ def _runtime(e: Evidence) -> Cause | None:
         "php": _php_runtime,
         "dotnet": _dotnet_runtime,
         "rust": _rust_runtime,
+        "go": _go_runtime,
     }
     rule = rules.get(e.part.language)
     return rule(e) if rule is not None else None
+
+
+def _go_runtime(e: Evidence) -> Cause | None:
+    match = re.search(
+        r"(?P<who>\S+)(?: in \S+)? requires go >= (?P<want>1\.\d+)[\d.]* \(running go", e.output
+    )
+    if match is None:
+        return None
+    why = f"{match['who'].rstrip(':')} needs Go {match['want']} or newer."
+    return _wrong_runtime(e, why, match["want"], match["who"])
 
 
 def _python_runtime(e: Evidence) -> Cause | None:
@@ -666,6 +692,11 @@ def _java_runtime(e: Evidence) -> Cause | None:
     ):
         wanted = max((n for n in versions.JAVA_MAJORS if n <= int(match[1])), default=8)
         why = f"The library that its tests use for mocks is too old for Java {current}."
+    elif match := re.search(
+        r"JDK [Vv]ersion:? [\w.+-]+ is not in the allowed range \[?(?:1\.)?(\d+)", e.output
+    ):
+        wanted = int(match[1])
+        why = f"The project's build asks for Java {wanted} or newer, not Java {current}."
     elif match := re.search(r"wrong version (\d+)\.0, should be \d+", e.output):
         wanted = int(match[1]) - 44
         why = f"A dependency needs Java {wanted}, not Java {current}."
@@ -965,6 +996,9 @@ def _excused(e: Evidence, cause: Cause) -> Cause:
         and ".py" not in " ".join((cause.where, *cause.details))
     ):
         headline = f"Its notebooks run in Google Colab, which already has {listed(names)}."
+    elif not Project(e.facts.here).declared() and (image := e.facts.docker_environment):
+        headline = f"The project runs in the container of {image}. "
+        headline += f"Installed here: {listed(names)}."
     else:
         return cause
     return replace(
@@ -1576,6 +1610,70 @@ def _php_extension(e: Evidence) -> Cause | None:
     )
 
 
+# Libraries that are loaded while the program runs, and what is said when they are missing.
+_SAID_LIBRARIES: Final[tuple[tuple[str, str, str], ...]] = (
+    (r"[Uu]nable to find libclang", "the library libclang", "libclang-dev"),
+    (r"GL ES 2\.0 library not found", "the library libGLESv2", "libgles2"),
+)
+
+
+def _said_library(e: Evidence) -> Cause | None:
+    for pattern, what, package in _SAID_LIBRARIES:
+        match = re.search(pattern, e.output)
+        if match and package not in e.unknown and ("system-package", package) not in e.known:
+            return _system_cause(e, Miss("library", package, match.start()), what, package)
+    match = re.search(
+        r"\bGD extension (?:is )?not installed|undefined function image\w+\(\)", e.output
+    )
+    if match and e.part.language == "php":
+        return Cause(
+            "system-package",
+            "It needs gd, which PHP has as an extension, and nothing asks for it.",
+            details=("Composer checks it when composer.json lists ext-gd.",),
+            fix=("composer require ext-gd",),
+            subject="ext-gd",
+            repairs=() if e.local else (Repair("admin", ("install-php-extensions gd",)),),
+        )
+    return None
+
+
+def _tool_version(e: Evidence) -> Cause | None:
+    """A tool that is too new or too old for the project, which says so itself."""
+
+    match = re.search(r"Required uv version `[>=~^]*([\d.]+)[^`]*` does not match", e.output)
+    if match:
+        return Cause(
+            "room-version",
+            f"It needs uv {match[1]} or newer, and the clean room has an older one.",
+            "room",
+            subject="uv",
+            repairs=()
+            if e.local
+            else (Repair("admin", (f"pip install --break-system-packages uv=={match[1]}",)),),
+        )
+    match = re.search(r"Versions Gradle (\d+)\.0 and newer are not supported", e.output)
+    if match:
+        return Cause(
+            "room-version",
+            f"Its build works only with Gradle {int(match[1]) - 1} and older, and it brings no "
+            "Gradle wrapper with the right version.",
+            details=(f"This check has Gradle {match[1]} or newer.",),
+            fix=("Add the wrapper: gradle wrapper --gradle-version " + str(int(match[1]) - 1),),
+            subject="gradle",
+        )
+    match = re.search(r"SyntaxError: [^\n]*? in (?P<path>\S*yarn\.lock)\b", e.output)
+    if match:
+        path = relative(match["path"], e.project)
+        return Cause(
+            "lockfile",
+            f"{path} is damaged, so Yarn cannot read it.",
+            fix=(f"Delete {path} and run: yarn install",),
+            where=path,
+            subject=path,
+        )
+    return None
+
+
 def _go_sum(e: Evidence) -> Cause | None:
     match = re.search(r"missing go\.sum entry|updates to go\.(?:mod|sum) needed", e.output)
     if match is None:
@@ -2181,6 +2279,18 @@ def compile_error(e: Evidence) -> Cause | None:
         path, line, text = own[0]
         header = re.match(r"([^\s:]+\.h\w*): No such file", text)
         guessed = re.match(r"g(?:cc|\+\+)\s", e.step.command)
+        stem = posixpath.basename(header[1]).split(".")[0] if header else ""
+        said = e.facts.documented(stem) if guessed and len(stem) > 3 else None
+        if header and said:
+            # A library that is built as a part of other programs.
+            return Cause(
+                "library",
+                f"{path}:{line} includes {header[1]}, which comes from another library, as {said} "
+                "says. This check does not have it.",
+                "room",
+                where=f"{path}:{line}",
+                subject=header[1],
+            )
         names = {posixpath.basename(name) for name in e.facts.tree.entries} if header else set()
         if header and guessed and posixpath.basename(header[1]) in names:
             # The project has this header.  Only its own build knows in which folder.
@@ -2209,6 +2319,8 @@ RULES: Final = (
     _go_sum,
     _tool_of_some,
     _php_extension,
+    _said_library,
+    _tool_version,
     _phpunit,
     _system,
     _cmake_modules,
