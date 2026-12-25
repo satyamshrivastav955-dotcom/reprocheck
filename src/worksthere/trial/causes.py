@@ -1510,7 +1510,10 @@ def _tests_lack_files(e: Evidence) -> Cause | None:
     """At least half of the tests that fail look for files that nobody else has."""
 
     failed = e.counts.failed if e.counts is not None else 0
-    lacking = len(re.findall(r"^E\s+FileNotFoundError: ", e.output, re.MULTILINE))
+    # The summary names every test once; an error in an error is printed twice.
+    lacking = len(re.findall(r"^FAILED .* - FileNotFoundError: ", e.output, re.MULTILINE))
+    lacking = lacking or len(re.findall(r"^E\s+FileNotFoundError: ", e.output, re.MULTILINE))
+    lacking = min(lacking, failed)
     names = list(
         dict.fromkeys(
             relative(miss.name, e.project)

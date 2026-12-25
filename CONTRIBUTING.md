@@ -40,3 +40,7 @@ GitHub runs all of them for every pull request.
 - The base package has no dependencies.
 - Nothing is sent anywhere.
 - Never run a stranger's project outside a container, not even in a test.
+
+## Publish a version
+
+See [docs/releasing.md](docs/releasing.md).
