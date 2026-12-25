@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from worksthere.trial.facts import Facts
-from worksthere.trial.tree import needs_history
+from worksthere.trial.tree import needs_history, reads_old_files
 from worksthere.trial.webpages import broken_links
 
 from .trial_projects import MemoryTree
@@ -35,3 +35,10 @@ def test_a_version_from_git_tags_needs_the_history() -> None:
     package = '<PackageReference Include="GitVersion.MsBuild" Version="5.12.0" />'
     assert needs_history(MemoryTree({"app.sln": "", "src/app/app.csproj": package}))
     assert not needs_history(MemoryTree({"app.sln": "", "src/app/app.csproj": "<Project />"}))
+
+
+def test_some_version_tools_need_the_old_files_too() -> None:
+    build = '<PackageReference Include="GitVersion.MsBuild" Version="5.12.0" />'
+
+    assert reads_old_files(MemoryTree({"app.csproj": build}))
+    assert not reads_old_files(MemoryTree({"pyproject.toml": 'requires = ["setuptools-scm"]'}))

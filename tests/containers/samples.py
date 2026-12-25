@@ -1133,6 +1133,35 @@ test {
 }
 """
 JAVA = [
+    Sample(
+        "node",
+        "default-export-gone",
+        {
+            "package.json": (
+                '{\n  "name": "titles",\n  "type": "module",\n'
+                '  "scripts": { "test": "node --test" },\n'
+                '  "dependencies": { "cheerio": "^1.0.0-rc.3" }\n}\n'
+            ),
+            "src/title.js": (
+                "import cheerio from 'cheerio';\n\n"
+                "export const title = (page) => cheerio.load(page)('h1').text();\n"
+            ),
+            "test/title.test.js": (
+                "import assert from 'node:assert';\nimport test from 'node:test';\n"
+                "import { title } from '../src/title.js';\n\n"
+                "test('title', () => assert.equal(title('<h1>Hi</h1>'), 'Hi'));\n"
+            ),
+        },
+        verdict="broken",
+        causes=("dependency-changed",),
+        says="the default export of cheerio",
+        by_hand={
+            "src/title.js": (
+                "import * as cheerio from 'cheerio';\n\n"
+                "export const title = (page) => cheerio.load(page)('h1').text();\n"
+            )
+        },
+    ),
     Sample("java", "maven", {"pom.xml": _pom(), **JAVA_FILES}, passed=1),
     Sample(
         "java",
@@ -1191,6 +1220,18 @@ JAVA = [
             ),
         },
         passed=1,
+    ),
+    Sample(
+        "java",
+        "second-java-for-the-build",
+        {
+            "settings.gradle": "rootProject.name = 'calc'\n",
+            "build.gradle": GRADLE
+            + "\njava {\n    toolchain { languageVersion = JavaLanguageVersion.of(11) }\n}\n",
+            **JAVA_FILES,
+        },
+        passed=1,
+        notes=("needs Java 11, and the build itself says so",),
     ),
     Sample(
         "java",

@@ -118,6 +118,84 @@ CASES = {
         "test/calc.test.js:3 uses ../Calc, but the file is named calc.js.",
         "Write the name exactly as the file has it: calc.js",
     ),
+    "words of a newer compiler": Case(
+        {"Cargo.toml": '[package]\nname = "a"\n', "src/lib.rs": "", "tests/ui/a.rs": ""},
+        "ACTUAL OUTPUT:\nnote: use TRYBUILD=overwrite\n"
+        "thread 'compile_fail' (1529) panicked at /usr/local/cargo/registry/src/"
+        "index.crates.io-1949cf8c6b5b557f/trybuild-1.0.128/src/run.rs:104:13:\n"
+        "7 of 136 tests failed\n",
+        "compiler-messages",
+        "7 of 136 tests expect other words from the Rust compiler than Rust stable uses.",
+        "Store the new messages with: TRYBUILD=overwrite cargo test",
+    ),
+    "default export gone": Case(
+        {
+            "package.json": '{"scripts": {"test": "ava"}, "dependencies": {"cheerio": "^1.0.0"}}',
+            "src/read.js": "import cheerio from 'cheerio';\n\nexport const parse = (x) => {\n"
+            "  return cheerio\n    .load(x)\n    .root();\n};\n",
+        },
+        "  Error thrown in test:\n\n  TypeError {\n    message: 'Cannot read properties of "
+        "undefined (reading \\'load\\')',\n  }\n\n  › Object.parse (src/read.js:5:8)\n",
+        "dependency-changed",
+        "src/read.js:5 uses the default export of cheerio, which the installed version does not "
+        "have.",
+        "Write: import * as cheerio from 'cheerio'",
+    ),
+    "java for a part of the build": Case(
+        {"build.gradle": "plugins { id 'java' }", "src/main/java/A.java": ""},
+        "> Cannot find a Java installation on your machine (Linux 6.8 amd64) matching: "
+        "{languageVersion=8, vendor=any vendor, implementation=vendor-specific}. Toolchain "
+        "download repositories have not been configured.\n",
+        "runtime-version",
+        "A part of the build needs Java 8, and the build itself says so.",
+        step="build",
+        fault="known",
+    ),
+    "java that the readme names": Case(
+        {
+            "build.gradle": "plugins { id 'java' }",
+            "src/main/java/A.java": "",
+            "README.md": "- Java 21 requirement\n\n3. Install a Java 25 JDK\n",
+        },
+        "> Gradle requires JVM 25 or later to run. Your build is currently configured to use 21.\n",
+        "runtime-version",
+        "The project's build needs Java 25, not Java 21, as README.md says.",
+        step="build",
+        fault="known",
+    ),
+    "laravel without a key": Case(
+        {"composer.json": '{"require": {"laravel/framework": "^12"}}', "artisan": ""},
+        "FAILED  Tests\\Feature\\ExampleTest > it returns a…  MissingAppKeyException\n",
+        "run-first",
+        "It needs an application key, and nothing tells people to make one.",
+        "Mention it in the README: php artisan key:generate",
+    ),
+    "file of another build script": Case(
+        {
+            "package.json": '{"scripts": {"dev": "node electron-build.mjs && vite", "test": "x"}}',
+            "electron-build.mjs": "build({ outdir: 'dist-electron' })\n",
+            ".gitignore": "dist-electron\n",
+            "electron/a.test.ts": "",
+            "README.md": "npm test\n",
+        },
+        "Error: Cannot find module '$PROJECT/dist-electron/worker.cjs'\n"
+        " ❯ electron/a.test.ts:110:25\n",
+        "run-first",
+        "electron/a.test.ts:110 needs dist-electron/worker.cjs, which electron-build.mjs creates.",
+        "Say in the README that people start this first: node electron-build.mjs",
+    ),
+    "library in the list of dependencies": Case(
+        {
+            "meson.build": "project('a', 'c')\ndependency('wayland-client')\n",
+            "main.c": "",
+            "README.md": "# a\n\nFor wayland.\n\n## Dependencies\n\n- [`wayland`](https://x.org)\n",
+        },
+        'meson.build:2:0: ERROR: Dependency "wayland-client" not found, tried pkgconfig\n',
+        "system-package",
+        "It needs the library wayland-client, as README.md says.",
+        step="build",
+        fault="known",
+    ),
     "java class left out": Case(
         {"pom.xml": "<project/>", "src/main/java/com/example/Calc.java": ""},
         "[ERROR] COMPILATION ERROR : \n[INFO] ----\n"
@@ -1276,6 +1354,31 @@ def test_how_a_script_is_marked_depends_on_the_system(
     cause = explain({**PY, "run.sh": "#!/bin/sh\n"}, output, command="./run.sh")
 
     assert cause is not None and cause.fix == (fix,)
+
+
+def test_a_library_that_was_installed_can_be_too_old() -> None:
+    from worksthere.trial.causes import Evidence, diagnose
+    from worksthere.trial.planner import project_folder
+    from worksthere.trial.rooms import Outcome
+
+    from .trial_projects import MemoryTree, plan_part
+
+    tree = MemoryTree({"go.mod": "module a\n\ngo 1.25\n", "main.go": "package main\n"})
+    part = plan_part(tree)
+    output = "./vips.h:592:178: error: unknown type name 'VipsForeignPdfPageBox'; did you mean"
+    evidence = Evidence(
+        Facts(tree), part, part.steps[-1], Outcome(1, 1.0, output), project_folder(tree)
+    )
+    before = diagnose(evidence)
+    evidence.known = {("system-package", "libvips-dev")}
+    cause = diagnose(evidence)
+
+    assert before is None or before.id != "room-version"
+    assert cause is not None
+    assert (cause.id, cause.fault) == ("room-version", "room")
+    assert cause.headline == (
+        "The clean room's libvips is too old for the project: it has no VipsForeignPdfPageBox."
+    )
 
 
 def test_a_cause_that_was_repaired_is_not_reported_again() -> None:

@@ -53,6 +53,12 @@ _COMPOSE: Final[tuple[str, ...]] = (
 )
 
 
+# From a heading such as "## Dependencies" to the next heading.
+_NEEDS: Final = re.compile(
+    r"^#{1,6}[^\n]*(?:dependenc|requirement|prerequisite|what you need)[^\n]*\n"
+    r"((?:(?!#{1,6} )[^\n]*\n?)+)",
+    re.IGNORECASE | re.MULTILINE,
+)
 _WINDOWS: Final = re.compile(
     r"\bWindows\b|\bWin(?:32|64|10|11)\b|\bVisual Studio\b(?! Code)|\bMSVC\b|\bMinGW\b|"
     r"\w\.(?:exe|dll|bat)\b"
@@ -119,6 +125,15 @@ class Facts:
             return None
         pattern = re.compile(rf"(?<![\w-])(?:{'|'.join(words)})(?![\w-])", re.IGNORECASE)
         return next((path for path, text in self.documents.items() if pattern.search(text)), None)
+
+    def listed_as_need(self, name: str) -> str | None:
+        """The document with a section about what people need that mentions the name."""
+
+        word = re.compile(rf"(?<![\w-]){re.escape(name)}(?![\w-])", re.IGNORECASE)
+        for path, text in self.documents.items():
+            if any(word.search(section) for section in _NEEDS.findall(text)):
+                return path
+        return None
 
     @cached_property
     def windows_only(self) -> str | None:

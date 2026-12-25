@@ -441,7 +441,42 @@ def _older_here(e: Evidence) -> Cause | None:
             here = f"The clean room has {match['what']} {match['have']}"
             want = match["want"].strip().rstrip(".")
             return _room("room-version", f"{here}, and the project needs {want}.")
+    # A library that was just installed for the project, without a newer part of it.
+    for match in re.finditer(
+        r"error: (?:unknown type name|use of undeclared identifier|"
+        r"[‘'](?=\w+[’'] (?:undeclared|was not declared))) ?[‘']?(\w+)",
+        e.output,
+    ):
+        for kind, package in e.known:
+            plain = re.sub(r"^lib|-dev$|[\d.-]+(?=-dev$)", "", package)
+            if kind != "system-package" or len(plain) < 3 or "-dev" not in package:
+                continue
+            if match[1].lower().startswith(plain.lower()):
+                return _room(
+                    "room-version",
+                    f"The clean room's {package.removesuffix('-dev')} is too old for the project: "
+                    f"it has no {match[1]}.",
+                )
     return None
+
+
+def _compiler_words(e: Evidence) -> Cause | None:
+    """Tests that compare the messages of the Rust compiler, which every version words anew."""
+
+    match = re.search(r"/trybuild-[\d.]+/src/run\.rs:[\d:]+\n(\d+) of (\d+) tests failed", e.output)
+    if match is None or "ACTUAL OUTPUT:" not in e.output:
+        return None
+    return Cause(
+        "compiler-messages",
+        f"{match[1]} of {match[2]} tests expect other words from the Rust compiler than "
+        f"{e.part.runtime} uses.",
+        details=("The compiler changes its messages in new versions. The library may be fine.",),
+        fix=(
+            "Store the new messages with: TRYBUILD=overwrite cargo test",
+            "Or run these tests with one fixed version of Rust.",
+        ),
+        subject="trybuild",
+    )
 
 
 # (who, what a library says without a login, how documents speak about it)
@@ -1333,6 +1368,60 @@ def _script(e: Evidence) -> Cause | None:
     )
 
 
+def _unbuilt(e: Evidence) -> Cause | None:
+    """A file that a build makes, but not the build that ran."""
+
+    here = e.facts.here
+    for miss in e.misses:
+        candidates = e.candidates(miss)
+        absent = e.facts.absent(candidates) if candidates else None
+        if absent is None or absent.reason != "ignored" or not _is_build_output(miss, absent):
+            continue
+        name = relative(miss.name, e.project).removeprefix("./")
+        folder = absent.path.strip("/").split("/", 1)[0]
+        if "/" not in name or miss.kind in {"python", "python-name"}:
+            continue
+        where = e.where(miss)
+        for title, text in (here.json("package.json").get("scripts") or {}).items():
+            for command in re.split(r"\s*(?:&&|;)\s*", str(text)):
+                made = re.fullmatch(r"node ([\w./-]+\.[cm]?js)", command)
+                if not made or folder not in (here.text(made[1].removeprefix("./")) or ""):
+                    continue
+                said = e.facts.documented(made[1], title)
+                return Cause(
+                    "run-first",
+                    f"{where or 'It'} needs {name}, which {made[1]} creates.",
+                    "known" if said else "project",
+                    details=() if said else (f"Nothing tells people to start {made[1]} first.",),
+                    fix=(f"Say in the README that people start this first: {command}",),
+                    where=where,
+                    subject=name,
+                    repairs=(Repair("run", (command,)),),
+                )
+    return None
+
+
+def _app_key(e: Evidence) -> Cause | None:
+    """Laravel encrypts with a key that every copy of a project makes for itself."""
+
+    if not re.search(
+        r"MissingAppKeyException|No application encryption key has been specified", e.output
+    ):
+        return None
+    command = "php artisan key:generate"
+    said = e.facts.documented("key:generate", "composer setup", "composer run setup")
+    return Cause(
+        "run-first",
+        f"It needs an application key, as {said} says."
+        if said
+        else "It needs an application key, and nothing tells people to make one.",
+        "known" if said else "project",
+        fix=(f"Mention it in the README: {command}",),
+        subject="APP_KEY",
+        repairs=(Repair("run", (command,)),),
+    )
+
+
 # --- the order of the rules ------------------------------------------------------------
 
 
@@ -1340,15 +1429,25 @@ def _rules() -> Iterator[Rule]:
     from . import cells, changes, packages
 
     yield from (_memory, _disk, _line_endings, _interpreter, _not_executable, _docker, _hardware)
-    yield from (_visual_studio, _older_here, _playwright, _browser, _screen, _login)
+    yield from (
+        _compiler_words,
+        _visual_studio,
+        _older_here,
+        _playwright,
+        _browser,
+        _screen,
+        _login,
+    )
     yield from (*cells.RULES, _missing_file)
     yield from (*packages.FIRST, *changes.RULES, *packages.RULES)
     yield from (
         _service,
         _own_path,
         _fixed_path,
+        _app_key,
         _variable,
         _script,
+        _unbuilt,
         _time,
         _network,
         _nothing_there,
