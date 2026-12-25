@@ -151,6 +151,26 @@ def test_a_failure_that_older_packages_do_not_change(scripted: Callable[..., Rep
     assert watch.steps[-1] == ("rewind", "failed")
 
 
+def test_a_project_for_a_container_is_not_compared_with_older_packages(
+    scripted: Callable[..., Report],
+) -> None:
+    files = {
+        "main.py": "import flask\n\nflask.run()\n",
+        "Dockerfile": "FROM python:3.7\nRUN pip install flask==1.0\n",
+        "README.md": "Start it with docker compose up.\n",
+    }
+    bad = (1, "ImportError: cannot import name 'run' from 'flask'\n")
+    watch = Recorder()
+
+    part = scripted(MemoryTree(files, day=DAY), {"python -c": [bad] * 4}, watch).parts[0]
+
+    assert part.verdict is Verdict.UNKNOWN and not part.causes
+    assert part.headline == (
+        "The project runs in the container of Dockerfile, and it does not start without it."
+    )
+    assert "rewind" not in dict(watch.steps)
+
+
 def test_a_project_that_works_is_not_checked_twice(scripted: Callable[..., Report]) -> None:
     part = scripted(MemoryTree(PROJECT, day=DAY), {"pytest": [PASSED]}).parts[0]
 

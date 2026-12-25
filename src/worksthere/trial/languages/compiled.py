@@ -316,7 +316,16 @@ def _sbt(folder: Folder, hint: str) -> Part:
 def _plain_java(folder: Folder) -> Part | None:
     """Java files without a build tool, as in most first courses."""
 
-    files = [path for path in folder.match("*.java") if "module-info" not in path]
+    # Below a build file of its own, that file says what the code needs.
+    built = {
+        path.rpartition("/")[0] + "/"
+        for path in folder.match("pom.xml", "build.gradle", "build.gradle.kts")
+    }
+    files = [
+        path
+        for path in folder.match("*.java")
+        if "module-info" not in path and not path.startswith(tuple(built))
+    ]
     if not files:
         return None
     part = Part(

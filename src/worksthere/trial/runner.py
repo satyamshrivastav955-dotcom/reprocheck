@@ -20,6 +20,7 @@ from .causes import Cause, Evidence, Repair, diagnose, essence, failed_tests
 from .counts import Counts, count_tests, junit
 from .facts import Facts
 from .languages.base import listed, plural
+from .languages.python import Project
 from .localtools import settle
 from .plan import Part, Plan, Step
 from .planner import Options, make_plan, project_folder
@@ -1390,6 +1391,19 @@ def _on_that_day(tree: Tree, report: PartReport, settings: Settings, watch: Watc
     if not past.may_help(part, day, report.reason):
         return report
     here = Folder(tree, part.folder)
+    image = Facts(tree, part.folder).docker_environment
+    if (
+        part.language == "python"
+        and failed.name in {"imports", "start"}
+        and image
+        and not Project(here).declared()
+    ):
+        # Only the container has the right versions, and here the newest ones were installed.
+        report.verdict, report.causes, report.reason = Verdict.UNKNOWN, [], None
+        report.headline = (
+            f"The project runs in the container of {image}, and it does not start without it."
+        )
+        return report
     version = past.runtime(here, part, day)
     options = replace(
         settings.options,

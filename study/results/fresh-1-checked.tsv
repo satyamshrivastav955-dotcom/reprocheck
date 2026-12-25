@@ -1,0 +1,101 @@
+project	verdict	checked	what was wrong
+omnilib/aiosqlite	works	right	
+distrochooser/distrochooser	broken	wrong	doc/SETUP.md tells people to run yarn sdk-build first. That makes the missing folder.
+d8ahazard/sd_dreambooth_extension	broken	wrong	It is an extension of the Stable Diffusion web UI, as the README says, and runs inside it.
+mps-youtube/yewtube	broken	wrong	One test needs dbus-python, which PyPI has. The verdict said that no such package exists.
+farcaller/DashDoc	works	right	
+GrahamDumpleton/wrapt	works	right	
+lucidrains/BS-RoFormer	works	right	
+NLP-LOVE/Introduction-NLP	broken	wrong	Chapter 1 tells people to run pip install pyhanlp. Only the README was read.
+holoviz/datashader	works	right	
+MasoniteFramework/masonite	works	right	
+geoalchemy/geoalchemy2	broken	wrong	The tests talk to six databases, and the driver of one of them was not found.
+etesync/server	works	right	
+overwirehq/claude-code-telegram	works	right	
+crytic/slither	broken	wrong	The tests need the program vyper, which its CI installs. One file could not be loaded, and 7,280 tests were not run.
+Number178/kikoeru-express	works	right	
+bluebill1049/react-simple-animate	works	right	
+cookpete/react-player	unknown	no answer	
+testing-library/user-event	works	right	
+c15t/c15t	broken	wrong	Another step of the same workflow makes the missing file.
+ruochuan12/blog	works	right	
+node-saml/passport-saml	works	right	
+abetusk/neatocal	works	right	
+wickedest/Mergely	unknown	no answer	
+reactjs/react-tabs	works	right	
+rgthree/rgthree-comfy	broken	wrong	People copy this add-on into ComfyUI. Its built files are in the repository.
+jamebal/jmal-cloud-view	works	right	
+tleunen/babel-plugin-module-resolver	works	right	
+amaembo/streamex	unknown	no answer	
+apache/flink-playgrounds	broken	wrong	It runs in Docker, as the README says. The named package is not the reason.
+imfangs/dify-java-client	works	right	
+bramp/ffmpeg-cli-wrapper	unknown	no answer	
+zeroturnaround/zt-exec	works	right	
+hashicorp/go-getter	unknown	no answer	
+box-cli-maker/box-cli-maker	works	right	
+actiontech/sqle	unknown	no answer	
+stretchr/testify	works	right	
+aiken-lang/aiken	works	right	
+robertknight/ocrs	works	right	
+microsoft/demikernel	broken	right	
+brenocq/implot3d	broken	wrong	It is an add-on for Dear ImGui, as the README says. It is not built without it.
+solvespace/solvespace	broken	wrong	It brings its own copy of Eigen. CMake only warned about it.
+exelix11/SwitchThemeInjector	unknown	no answer	
+ayoubfaouzi/windows-internals	unknown	no answer	
+gibbed/SteamAchievementManager	unknown	no answer	
+ArthurHub/HTML-Renderer	unknown	no answer	
+spatie/laravel-onboard	works	right	
+wirechat/wirechat	unknown	no answer	
+brooklynDev/airborne	works	right	
+littlerobots/version-catalog-update-plugin	works	right	
+rasbt/python-machine-learning-book	works	wrong	Nothing was run at all, and its 22 notebooks were left out.
+agency-fund/evidential-be	unknown	no answer	
+NVIDIA-Omniverse/usdsearch-client	works	right	
+gstaryu/LingYi	works	right	
+xqbjs/AvalonGame	works	right	
+Lancelot-Xie/SWIFT	broken	right	
+YueJiang-nj/EyeFormer-UIST2024	broken	wrong	The README lists other steps and tells people not to install from this requirements.txt.
+yangzhen1252/RWOSR1	broken	right	
+SionAn/MICCAI2024-ResTL	broken	right	
+2003100127/pypropel	broken	right	
+mozilla-ai/surf-spot-finder	broken	right	
+augura-os/augura	works	right	
+softmax-universe/coworld	broken	right	
+barretg/Taskipelago	unknown	no answer	
+Bonniebeibei/GexMolGen	broken	right	
+214Polaris/Social-Practice-Platform	broken	right	
+Dullne/hello-cc	works	right	
+SUDESHGOWDQ/NodeCourse	works	right	
+MOHAMED-EL-HADDIOUI/film-flow-finder	unknown	no answer	
+muditmaster/AOT	works	right	
+rahulkolekardev/AI-Learning-Lab	works	right	
+jdomizz/vscode-hydra	works	right	
+Chezburgar/Trains	works	right	
+CareNX-Innovations-Pvt-Ltd/fetosense_auto	broken	right	
+krishnaura45/NeuroLoad	broken	right	
+TaiE64/GripperGraspSimulation-And-DataCollection	broken	right	
+karami-mehdi/CyberattackDetection	broken	right	
+ilyankou/cc-gpx	broken	right	
+apposed/scikit-ops	unknown	no answer	
+stef4java/pi-backend	broken	wrong	Its tests need MongoDB, MySQL and Redis, as the README says.
+GBujak/kanalarz	works	right	
+shengqi-tech/EM-VRPanoramaStation	unknown	no answer	
+wiIkwq/Techguns-Reborn	unknown	no answer	
+Lautaro-Pietnechuk/Sistema-Contable-SA	broken	wrong	Its test needs PostgreSQL. The verdict only guessed that something had to be started.
+Kirtmuna/AppleExtended	broken	wrong	Its workflow names Java 25, and with that it builds.
+sdudley/cenote-marketplace-auditor	unknown	no answer	
+goul4rt/mcp-discord	works	right	
+MishraShardendu22/image-kit	broken	right	
+Yat3s/open-manus	unknown	no answer	
+sammwyy/Doodles	works	right	
+LeoLaborie/LO21	works	right	
+Ixve/glitter-n-shine	unknown	no answer	
+JianBoLiao/wheel_legged	unknown	no answer	
+X-death25/X-open-ED	broken	right	
+BirdMan58/algorithms-from-scratch	works	right	
+colinc-w/EZHaptics	unknown	no answer	
+ismailbarankarasu/ReportDashboard	works	right	
+felipecaos1/import-inmuebles	works	right	
+Silo-Server/silo-plugin-metadata-manga	works	right	
+joshuapassos/dbranch-poc	broken	wrong	It cannot be built, but because of the library libclang and not because of a variable.
+SayanDey322/StudySync-Website	broken	right	

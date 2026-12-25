@@ -1,0 +1,101 @@
+project	language	group	verdict	minutes	reached	reason	headline
+omnilib/aiosqlite	Python	known	works	0.2	30 tests		A fresh clone installs and passes its tests.
+distrochooser/distrochooser	Python	known	broken	1.3	install	outside	A fresh clone cannot be built. | python manage.py test --noinput failed, and the reason is not clear.
+d8ahazard/sd_dreambooth_extension	Python	known	broken	3.3	install	dependency-changed	A fresh clone cannot load a package it imports.
+mps-youtube/yewtube	Python	known	broken	0.5	install	missing-file	A fresh clone does not pass its tests.
+farcaller/DashDoc	Python	known	works	0.4	check		Every file is valid. Nothing was run, because there are no tests.
+GrahamDumpleton/wrapt	Python	known	works	2.2	5732 tests		A fresh clone installs and passes its tests.
+lucidrains/BS-RoFormer	Python	known	works	2.5	16 tests		A fresh clone installs and passes its tests.
+NLP-LOVE/Introduction-NLP	Python	known	broken	0.4	nothing	undeclared	A fresh clone cannot load a package it imports.
+holoviz/datashader	Python	known	works	9.9	1174 tests		A fresh clone installs and passes its tests.
+MasoniteFramework/masonite	Python	known	works	1.7	603 tests		A fresh clone installs and passes its tests.
+geoalchemy/geoalchemy2	Python	known	broken	8.9	nothing		500 of 2,127 tests fail.
+etesync/server	Python	known	works	0.6	96 tests		A fresh clone passes its tests.
+overwirehq/claude-code-telegram	Python	known	works	0.6	763 tests		A fresh clone installs and passes its tests.
+crytic/slither	Python	known	broken	0.5	install		A fresh clone installs, but 1 of 1 test fails.
+Number178/kikoeru-express	TypeScript	known	works	2.8	287 tests		A fresh clone installs and passes its tests.
+bluebill1049/react-simple-animate	TypeScript	known	works	0.5	34 tests		A fresh clone installs and passes its tests.
+cookpete/react-player	TypeScript	known	unknown	0.2	build		npm test failed, and the reason is not clear.
+testing-library/user-event	TypeScript	known	works	0.8	661 tests		A fresh clone installs, builds and passes its tests.
+c15t/c15t	TypeScript	known	broken	0.7	install	not-committed	A fresh clone does not pass its tests.
+ruochuan12/blog	TypeScript	known	works	1.0	build		A fresh clone installs and builds. It has no tests.
+node-saml/passport-saml	TypeScript	known	works	0.7	92 tests		A fresh clone installs and passes its tests.
+abetusk/neatocal	JavaScript	known	works	0.0	nothing		Every file that the pages use is there.
+wickedest/Mergely	JavaScript	known	unknown	0.4	install	(browser)	It needs a web browser, which the clean room does not have.
+reactjs/react-tabs	JavaScript	known	works	0.4	84 tests		A fresh clone installs and passes its tests.
+rgthree/rgthree-comfy	JavaScript	known	broken	0.5	install	not-executable compile-error	A fresh clone cannot be built.
+jamebal/jmal-cloud-view	JavaScript	known	works	1.1	18 tests		A fresh clone installs and passes its tests.
+tleunen/babel-plugin-module-resolver	JavaScript	known	works	0.4	241 tests		A fresh clone installs, builds and passes its tests.
+amaembo/streamex	Java	known	unknown	0.2	nothing		The test step failed, and the reason is not clear.
+apache/flink-playgrounds	Java	known	broken	1.2	test	dependency-changed undeclared	A fresh clone cannot load a package it imports. | A fresh clone cannot be built.
+imfangs/dify-java-client	Java	known	works	0.6	51 tests		A fresh clone passes its tests.
+bramp/ffmpeg-cli-wrapper	Java	known	unknown	0.7	build		mvn test fails, and the steps in test.yml, job test could not be followed here.
+zeroturnaround/zt-exec	Java	known	works	0.9	132 tests		A fresh clone passes its tests.
+hashicorp/go-getter	Go	known	unknown	1.1	build		go test ./... fails, and the steps in go-getter.yml, job linux-basic-validation could not be followed here.
+box-cli-maker/box-cli-maker	Go	known	works	0.4	1 tests		A fresh clone installs, builds and passes its tests.
+actiontech/sqle	Go	known	unknown	0.2	nothing		make test failed, and the reason is not clear.
+stretchr/testify	Go	known	works	0.8	472 tests		A fresh clone installs. 12 of 484 tests fail, and its own command accepts that.
+aiken-lang/aiken	Rust	known	works	3.1	1023 tests		A fresh clone installs and passes its tests.
+robertknight/ocrs	Rust	known	works	0.7	44 tests		A fresh clone installs, builds and passes its tests.
+microsoft/demikernel	Rust	known	broken	0.7	build	runtime-version (variable)	A fresh clone does not pass its tests.
+brenocq/implot3d	C++	known	broken	0.2	nothing	compile-error	A fresh clone cannot be built.
+solvespace/solvespace	C++	known	broken	1.5	test	system-package	A fresh clone does not work without changes.
+exelix11/SwitchThemeInjector	C	known	unknown	0.5	install	(visual-studio)	It needs Visual Studio on Windows, and the clean room runs Linux.
+ayoubfaouzi/windows-internals	C	known	unknown	0.0	nothing	(unsupported)	It is a C++ project for Visual Studio, and the clean room runs Linux. | It is a C++ project for Visual Studio, and the clean room runs Linux. | It is a C++ project for Visual Studio, and the clean roo
+gibbed/SteamAchievementManager	C#	known	unknown	0.0	nothing	(unsupported)	It is built for Windows only, and the clean room runs Linux.
+ArthurHub/HTML-Renderer	C#	known	unknown	0.0	nothing	(unsupported)	It is built for Windows only, and the clean room runs Linux.
+spatie/laravel-onboard	PHP	known	works	1.9	15 tests		A fresh clone installs and passes its tests.
+wirechat/wirechat	PHP	known	unknown	2.0	install		composer test fails, and the steps in tests.yml, job php-tests could not be followed here.
+brooklynDev/airborne	Ruby	known	works	0.6	168 tests		A fresh clone installs and passes its tests.
+littlerobots/version-catalog-update-plugin	Kotlin	known	works	2.3	99 tests		A fresh clone passes its tests.
+rasbt/python-machine-learning-book	Jupyter Notebook	known	works	0.1	test		A fresh clone was copied, and there was nothing to run.
+agency-fund/evidential-be	Python	small	unknown	0.1	nothing		uv sync --locked failed, and the reason is not clear.
+NVIDIA-Omniverse/usdsearch-client	Python	small	works	0.6	imports		A fresh clone installs, and everything it imports is there. It has no tests.
+gstaryu/LingYi	Python	small	works	2.0	start		A fresh clone installs and starts. It has no tests.
+xqbjs/AvalonGame	Python	small	works	0.6	test		A fresh clone installs. It has no tests.
+Lancelot-Xie/SWIFT	Python	small	broken	1.6	nothing	runtime-version undeclared dependency-changed	A fresh clone cannot be installed.
+YueJiang-nj/EyeFormer-UIST2024	Python	small	broken	0.7	nothing	own-computer-line no-such-version	A fresh clone cannot be installed.
+yangzhen1252/RWOSR1	Python	small	broken	2.6	install	undeclared missing-file	A fresh clone cannot load a package it imports.
+SionAn/MICCAI2024-ResTL	Python	small	broken	2.9	imports	undeclared	A fresh clone does not start.
+2003100127/pypropel	Python	small	broken	0.5	install	undeclared	A fresh clone cannot load a package it imports.
+mozilla-ai/surf-spot-finder	Python	small	broken	2.1	install	dependency-changed	A fresh clone cannot load a package it imports.
+augura-os/augura	Python	small	works	10.5	2359 tests		A fresh clone installs and passes its tests. | A fresh clone installs, builds and passes its tests. | A fresh clone installs and passes its tests.
+softmax-universe/coworld	Python	small	broken	1.3	install		A fresh clone installs, but 1 of 174 tests fails.
+barretg/Taskipelago	Python	small	unknown	20.0	install	(timeout)	It was still running after 20 minutes, so it was stopped.
+Bonniebeibei/GexMolGen	Python	small	broken	3.0	nothing	undeclared	A fresh clone cannot load a package it imports.
+214Polaris/Social-Practice-Platform	JavaScript	small	broken	1.3	1 tests	not-executable	A fresh clone does not work without changes.
+Dullne/hello-cc	JavaScript	small	works	6.2	2149 tests		A fresh clone installs and passes its tests.
+SUDESHGOWDQ/NodeCourse	JavaScript	small	works	1.2	start		A fresh clone installs and starts. It has no tests. | A fresh clone installs and starts. It has no tests. | A fresh clone installs and starts. It has no tests. | A fresh clone installs and starts. It 
+MOHAMED-EL-HADDIOUI/film-flow-finder	JavaScript	small	unknown	0.2	nothing		yarn install --frozen-lockfile failed, and the reason is not clear.
+muditmaster/AOT	JavaScript	small	works	0.0	nothing		Every file that the pages use is there.
+rahulkolekardev/AI-Learning-Lab	JavaScript	small	works	0.0	nothing		Every file that the pages use is there.
+jdomizz/vscode-hydra	JavaScript	small	works	0.3	build		A fresh clone installs and builds. It has no tests.
+Chezburgar/Trains	JavaScript	small	works	0.1	check		Every file is valid. Nothing was run, because there are no tests.
+CareNX-Innovations-Pvt-Ltd/fetosense_auto	Jupyter Notebook	small	broken	6.3	notebook	undeclared	A fresh clone does not work without changes.
+krishnaura45/NeuroLoad	Jupyter Notebook	small	broken	2.0	imports	undeclared notebook-error (missing-file)	A fresh clone cannot run 2 of its 2 notebooks.
+TaiE64/GripperGraspSimulation-And-DataCollection	Jupyter Notebook	small	broken	0.1	nothing	own-computer-line own-path	A fresh clone cannot be installed.
+karami-mehdi/CyberattackDetection	Jupyter Notebook	small	broken	1.9	imports	undeclared variable	A fresh clone cannot run its notebook.
+ilyankou/cc-gpx	Jupyter Notebook	small	broken	3.6	imports	dependency-changed not-committed run-first notebook-error	A fresh clone cannot run 5 of its 5 notebooks.
+apposed/scikit-ops	Jupyter Notebook	small	unknown	0.2	install		uv run pytest failed, and the reason is not clear.
+stef4java/pi-backend	Java	small	broken	1.5	build		A fresh clone builds, but 4 of 4 tests fail.
+GBujak/kanalarz	Java	small	works	1.4	149 tests		A fresh clone passes its tests.
+shengqi-tech/EM-VRPanoramaStation	Java	small	unknown	3.1	nothing		npm install failed, and the reason is not clear. | mvn package -DskipTests failed, and the reason is not clear. | mvn install -DskipTests failed, and the reason is not clear.
+wiIkwq/Techguns-Reborn	Java	small	unknown	0.5	nothing		gradle assemble failed, and the reason is not clear.
+Lautaro-Pietnechuk/Sistema-Contable-SA	Java	small	broken	0.6	build	not-executable (own-server)	A fresh clone does not pass its tests.
+Kirtmuna/AppleExtended	Java	small	broken	5.3	test	runtime-version	A fresh clone does not work without changes.
+sdudley/cenote-marketplace-auditor	TypeScript	small	unknown	0.2	install		npm run build failed, and the reason is not clear.
+goul4rt/mcp-discord	TypeScript	small	works	0.2	236 tests		A fresh clone installs, builds and passes its tests.
+MishraShardendu22/image-kit	TypeScript	small	broken	0.4	install	conflict	A fresh clone cannot be built.
+Yat3s/open-manus	TypeScript	small	unknown	0.5	install		pnpm run build failed, and the reason is not clear.
+sammwyy/Doodles	TypeScript	small	works	0.4	build		A fresh clone installs and builds. It has no tests.
+LeoLaborie/LO21	C++	small	works	0.7	build		A fresh clone builds. It has no tests.
+Ixve/glitter-n-shine	C++	small	unknown	0.0	nothing	(unsupported)	It is a C++ project for Visual Studio, and the clean room runs Linux.
+JianBoLiao/wheel_legged	C++	small	unknown	0.0	nothing	(unsupported)	It is a C++ project for Visual Studio, and the clean room runs Linux.
+X-death25/X-open-ED	C	small	broken	0.1	nothing	letter-case compile-error	A fresh clone cannot be built.
+BirdMan58/algorithms-from-scratch	C	small	works	0.2	build		A fresh clone builds. It has no tests.
+colinc-w/EZHaptics	C#	small	unknown				"exit code 3 There is nothing in github.com/colinc-w/EZHaptics that this tool knows how to check. Name the command yourself: worksthere --run ""make test"""
+ismailbarankarasu/ReportDashboard	C#	small	works	0.4	build		A fresh clone installs and builds. It has no tests.
+felipecaos1/import-inmuebles	PHP	small	works	0.1	check		Every file is valid. Nothing was run, because there are no tests.
+Silo-Server/silo-plugin-metadata-manga	Go	small	works	0.9	3 tests		A fresh clone installs, builds and passes its tests.
+joshuapassos/dbranch-poc	Rust	small	broken	0.4	install	variable	A fresh clone cannot be built.
+SayanDey322/StudySync-Website	HTML	small	broken	0.0	nothing	missing-file	The pages use files that are not there.
