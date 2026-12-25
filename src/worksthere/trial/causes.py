@@ -6,18 +6,22 @@ fits, there is no guess: :func:`essence` returns the real error lines instead.
 
 from __future__ import annotations
 
+import ast
 import posixpath
 import re
+import sys
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import cached_property
 from typing import Final
 
+from . import notebooks
 from .counts import Counts
 from .facts import Absent, Facts
+from .languages.base import HOME
 from .missing import Miss, candidates, misses, place, relative
 from .plan import Part, Service, Step
-from .pyimports import Imports, scan
+from .pyimports import Imports, root_of, scan
 from .rooms import Outcome
 
 
@@ -25,7 +29,7 @@ from .rooms import Outcome
 class Repair:
     """A change to the copy in the clean room, to see whether the project works then."""
 
-    # packages, run, root, files, service, screen, version or python-for
+    # packages, run, project, files, service, screen, version, python-for or install
     kind: str
     values: tuple[str, ...] = ()
     service: Service | None = None
@@ -35,7 +39,8 @@ class Repair:
 COMMANDS: Final = re.compile(
     r"^(?:git (?:add|update-index)|(?:npm|pnpm|yarn|bun) (?:install|add|i)|uv (?:add|lock)|"
     r"poetry (?:add|lock)|pdm (?:add|lock)|pipenv (?:install|lock)|cargo (?:add|update)|"
-    r"go mod tidy|bundle (?:add|install|lock)|composer (?:require|update)|dotnet add)(?: |$)"
+    r"go mod tidy|bundle (?:add|install|lock)|composer (?:require|update)|dotnet add|"
+    r"chmod \+x)(?: |$)"
 )
 ECHO: Final = re.compile(r"^echo (?P<text>\"[^\"]*\"|'[^']*'|[^>]*?) (?P<how>>>?) (?P<file>\S+)$")
 
@@ -96,14 +101,38 @@ class Evidence:
     local: bool = False
     # Keys of the causes that were already repaired.
     known: set[tuple[str, str]] = field(default_factory=set)
+    # Packages that this check added, and names for which PyPI has no package.
+    added: frozenset[str] = frozenset()
+    unknown: frozenset[str] = frozenset()
 
     @cached_property
     def output(self) -> str:
+        if self.notebook:
+            report = notebooks.cell_report(self.outcome.output, HOME)
+            if report is not None:
+                return report
         return without_marks(self.outcome.output)
 
     @cached_property
     def misses(self) -> list[Miss]:
         return misses(self.output, self.project)
+
+    # --- notebooks
+
+    @cached_property
+    def notebook(self) -> str:
+        """The notebook that this step runs, or nothing."""
+
+        return self.facts.here.full(self.step.source) if self.step.name == "notebook" else ""
+
+    @cached_property
+    def cells(self) -> tuple[str, ...]:
+        found = self.facts.tree.notebook(self.notebook) if self.notebook else None
+        return found.cells if found is not None else ()
+
+    @cached_property
+    def stop(self) -> notebooks.Stop | None:
+        return notebooks.stop(self.outcome.output, self.cells) if self.notebook else None
 
     @cached_property
     def partly(self) -> bool:
@@ -112,25 +141,52 @@ class Evidence:
         counts = self.counts
         return counts is not None and counts.passed > 0 and counts.failed > 0
 
+    # --- places
+
     def at(self, position: int) -> str:
-        found = place(self.output, position, self.facts.tree, self.project)
-        return f"{found[0]}:{found[1]}" if found else ""
+        """The line or the cell that an error message at this position is about."""
+
+        tree, text = self.facts.tree, self.output
+        if not self.notebook:
+            found = place(text, position, tree, self.project)
+            return tree.spot(*found) if found else ""
+        before = list(notebooks.CELL.finditer(text, 0, position))
+        if not before:
+            return self.notebook
+        cell = before[-1]
+        # The cell may have called a file of the project.
+        found = place(text[cell.end() : position], position, tree, self.project)
+        return tree.spot(*found) if found else f"{self.notebook} cell [{cell['number']}]"
 
     def where(self, miss: Miss) -> str:
         found = self.at(miss.position)
         if miss.user and miss.user in self.facts.tree.entries:
             if not miss.line and found.startswith(f"{miss.user}:"):
                 return found
-            return f"{miss.user}:{miss.line}" if miss.line else miss.user
+            return self.facts.tree.spot(miss.user, miss.line) if miss.line else miss.user
         if found or miss.kind not in {"python", "python-name"}:
             return found
         # The check of the import lines names a module, but not who imports it.
-        use = self.imports.outside.get(miss.name.split(".", 1)[0])
-        return f"{self.facts.here.full(use.file)}:{use.line}" if use is not None else ""
+        name = root_of(miss.name)
+        uses = self.imports.outside
+        use = uses.get(name) or next((uses[n] for n in uses if n.startswith(f"{name}.")), None)
+        if use is None:
+            return ""
+        return self.facts.tree.spot(self.facts.here.full(use.file), use.line)
+
+    def candidates(self, miss: Miss) -> list[str]:
+        """Where in the project the missing thing would be."""
+
+        if self.notebook and not miss.user:
+            # A notebook runs in its own folder.
+            miss = replace(miss, user=self.notebook)
+        return candidates(miss, self.part.folder, self.project)
 
     @cached_property
     def imports(self) -> Imports:
-        return scan(self.facts.here, notebooks=True)
+        here = self.facts.here
+        books = {path: self.facts.tree.notebook(here.full(path)) for path in here.match("*.ipynb")}
+        return scan(here, [path for path, book in books.items() if book and book.python])
 
     def manifest(self, *names: str) -> str:
         """The project's file that lists dependencies."""
@@ -174,6 +230,7 @@ def _memory(e: Evidence) -> Cause | None:
         r"java\.lang\.OutOfMemoryError",
         r"^c\+\+: fatal error: Killed signal",
         r"\(signal: 9, SIGKILL: kill\)",
+        r"DeadKernelError: Kernel died",
     ):
         return _room(
             "memory",
@@ -265,6 +322,23 @@ def _screen(e: Evidence) -> Cause | None:
     return None
 
 
+_DEVICES: Final[dict[str, tuple[str, ...]]] = {
+    "a Raspberry Pi": (
+        r"can only be run on a Raspberry Pi",
+        r"Cannot determine SOC peripheral base address",
+        r"gpiozero\.exc\.BadPinFactory",
+        r"Couldn't detect .*\bboard\b|board not supported",
+    ),
+    "a camera": (r"can't open camera", r"Camera index out of range", r"Cannot open camera"),
+    "a microphone or a speaker": (
+        r"No Default (?:Input|Output) Device Available",
+        r"PortAudioError: Error querying device",
+        r"PyAudio\S* .*Invalid (?:input|output) device",
+    ),
+    "a device on a serial port": (r"could not open port .*/dev/tty",),
+}
+
+
 def _hardware(e: Evidence) -> Cause | None:
     if _starts(
         e.output,
@@ -273,8 +347,12 @@ def _hardware(e: Evidence) -> Cause | None:
         r"Found no NVIDIA driver",
         r"CUDA_HOME environment variable is not set",
         r"nvcc: (?:command )?not found",
+        r"Attempting to deserialize object on a CUDA device",
     ):
         return _room("gpu", "It needs an NVIDIA graphics card.")
+    for device, patterns in _DEVICES.items():
+        if _starts(e.output, *patterns):
+            return _room("device", f"It needs {device}, which the clean room does not have.")
     if _starts(e.output, r"SDK location not found", r"ANDROID_(?:HOME|SDK_ROOT)"):
         return _room("android", "It needs the Android SDK, which is not available here.")
     return None
@@ -332,8 +410,123 @@ def _missing_file(e: Evidence) -> Cause | None:
 def absent_file(e: Evidence, miss: Miss) -> Cause | None:
     """Why a file that belongs to the project is not there for other people."""
 
-    absent = e.facts.absent(candidates(miss, e.part.folder, e.project))
+    absent = e.facts.absent(e.candidates(miss))
     return _absent(e, miss, absent) if absent is not None else None
+
+
+# A call that writes a file.
+_WRITES: Final = re.compile(
+    r"\b(?:dump|save\w*|to_(?:csv|json|pickle|parquet|excel|feather|hdf|file)|write\w*|export\w*|"
+    r"imwrite|urlretrieve|copy\w*|move)\s*\(|"
+    r"\bopen\([^)\n]*,\s*(?:mode\s*=\s*)?['\"][wax]b?\+?['\"]"
+)
+_GET_FIRST: Final = re.compile(
+    r"download|kaggle|drive\.google|zenodo|figshare|hugging ?face|dropbox|mediafire|mega\.nz|"
+    r"onedrive|sharepoint|obtain|\bplace\b|\bput\b|\bcopy\b|\bsave\b|unzip|\bextract\b|\bown\b",
+    re.IGNORECASE,
+)
+_GET_DATA: Final = re.compile(
+    r"\b(?:download|get|obtain|fetch)\b[^\n]{0,120}\b(?:data ?sets?|data|models?|weights|"
+    r"checkpoints?|embeddings|corpus|images?|videos?)\b|\b(?:data ?sets?|data|models?|weights|"
+    r"checkpoints?|embeddings|corpus)\b[^\n]{0,120}\b(?:downloaded|available|found|obtained)\b",
+    re.IGNORECASE,
+)
+_DATA_FILE: Final = re.compile(
+    r"\.(?:csv|tsv|jsonl?|parquet|feather|h5|hdf5|pkl|pickle|joblib|pth?|onnx|ckpt|safetensors|"
+    r"weights|bin|np[zy]|zip|tar|t?gz|jpe?g|png|mp4|avi|wav|mp3|xlsx?|db|sqlite3?|xml|model|names|"
+    r"cfg|tflite|pb|keras|dat|mat|nii|dcm|geojson|shp)$",
+    re.IGNORECASE,
+)
+
+
+def _elsewhere(e: Evidence, name: str, where: str, repairs: tuple[Repair, ...]) -> Cause | None:
+    """A file that people make or download before they start the program."""
+
+    maker = _maker(e, name, re.sub(r":\d+$| cell \[\d+\]$", "", where))
+    if maker is not None:
+        said = e.facts.documented(maker, posixpath.basename(maker))
+        runner = re.match(r"(?:uv|poetry|pdm|pipenv) run ", e.step.command)
+        command = f"python {maker}"
+        if not repairs and not maker.endswith(".ipynb"):
+            repairs = (Repair("run", (f"{runner[0] if runner else ''}{command}",)),)
+        return Cause(
+            "run-first",
+            f"{where or 'It'} needs {name}, which {maker} creates.",
+            "known" if said else "project",
+            details=() if said else (f"Nothing tells people to start {maker} first.",),
+            fix=(f"Say in the README that people start {maker} first, or add {name}.",),
+            where=where,
+            subject=name,
+            repairs=repairs,
+        )
+    said = _told_to_get(e, name)
+    if said is None:
+        return None
+    return Cause(
+        "missing-file",
+        f"{where or 'It'} needs {name}, which {said} tells people to get first.",
+        "known" if repairs else "room",
+        where=where,
+        subject=name,
+        repairs=repairs,
+    )
+
+
+def _maker(e: Evidence, name: str, user: str) -> str | None:
+    """Another program of the project that writes this file."""
+
+    base = posixpath.basename(name)
+    if e.part.language != "python" or len(base) < 4:
+        return None
+    here = e.facts.here
+    texts = {path: here.text(path) or "" for path in here.match("*.py")[:500]}
+    for path in here.match("*.ipynb")[:50]:
+        book = e.facts.tree.notebook(here.full(path))
+        texts[path] = "\n".join(book.cells) if book is not None else ""
+    named = re.compile(rf"\b(\w+)\s*[:=][^\n=]*[/\"']{re.escape(base)}[\"']")
+    variables = {match[1] for text in texts.values() for match in named.finditer(text)}
+    words = "|".join([re.escape(base), *(rf"\b{re.escape(item)}\b" for item in variables)])
+    writes = re.compile(rf"^(?=.*(?:{words}))(?=.*(?:{_WRITES.pattern})).*$", re.MULTILINE)
+    for path, text in texts.items():
+        if here.full(path) != user and writes.search(text) and _starts_by_itself(path, text):
+            return path
+    return None
+
+
+def _starts_by_itself(path: str, text: str) -> bool:
+    """Whether a file does something when it is started, unlike a module of functions."""
+
+    if path.endswith(".ipynb"):
+        return True
+    try:
+        body = ast.parse(text).body
+    except (SyntaxError, ValueError, RecursionError):
+        return False
+    return any(
+        isinstance(node, ast.If | ast.For | ast.With | ast.While | ast.Try)
+        or isinstance(node, ast.Expr)
+        and isinstance(node.value, ast.Call)
+        for node in body
+    )
+
+
+def _told_to_get(e: Evidence, name: str) -> str | None:
+    """The document that tells people where to get a file."""
+
+    folder, _, base = name.strip("./").rpartition("/")
+    data = bool(_DATA_FILE.search(base))
+    for path, text in e.facts.documents.items():
+        if not re.search(r"\.(?:md|rst|txt|adoc|mdx)$|/?[A-Z]+$", path):
+            continue
+        for term in (base, f"{folder}/" if folder else ""):
+            for match in re.finditer(re.escape(term), text) if term else ():
+                around = text[max(0, match.start() - 300) : match.end() + 300]
+                if _GET_FIRST.search(around):
+                    return path
+        for match in _GET_DATA.finditer(text) if data else ():
+            if "http" in text[max(0, match.start() - 200) : match.end() + 300]:
+                return path
+    return None
 
 
 def _absent(e: Evidence, miss: Miss, absent: Absent) -> Cause | None:
@@ -371,6 +564,10 @@ def _absent(e: Evidence, miss: Miss, absent: Absent) -> Cause | None:
         return _secret_file(e, shown, where)
     place_ = "git" if absent.reason == "left out" else "the repository"
     name = relative(miss.name, e.project)
+    repairs = (Repair("files", (absent.actual,)),) if absent.reason == "left out" else ()
+    other = _elsewhere(e, name, where, repairs) if miss.kind == "file" else None
+    if other is not None:
+        return other
     if name == shown or name.startswith(shown + "/") and miss.kind == "file":
         rest = f"{verb} {name}, which is not in {place_}."
     else:
@@ -387,7 +584,6 @@ def _absent(e: Evidence, miss: Miss, absent: Absent) -> Cause | None:
     elif absent.reason == "left out":
         details = ("It exists on this computer only.",)
     command = f"git add {'-f ' if rule else ''}{_quoted(shown)}"
-    repairs = (Repair("files", (absent.actual,)),) if absent.reason == "left out" else ()
     return Cause("not-committed", headline, "project", details, (command,), where, shown, repairs)
 
 
@@ -549,14 +745,12 @@ def _line_endings(e: Evidence) -> Cause | None:
         r"env: [‘'\"]?\w+\\r[’'\"]?: No such file",
         r"\^M: bad interpreter",
         r"^(?P<b>\S+): (?:line )?\d+: \S*\r?: not found\r",
+        r"(?P<unclear>\S+): cannot execute: required file not found",
     )
     if match is None:
         return None
-    script = next((v for v in match.groupdict().values() if v), "") or _script_in(e)
-    script = script.removeprefix(e.project + "/").removeprefix("./")
-    if script not in e.facts.tree.entries:
-        script = _script_in(e)
-    if not script:
+    script = _own_script(e, next((v for v in match.groupdict().values() if v), ""))
+    if not script or match["unclear"] and not _first_line(e, script).endswith(b"\r"):
         return None
     pattern = "*" + posixpath.splitext(script)[1] if "." in script else posixpath.basename(script)
     return Cause(
@@ -572,14 +766,40 @@ def _line_endings(e: Evidence) -> Cause | None:
     )
 
 
-def _script_in(e: Evidence) -> str:
-    """The project's script that the step's command runs."""
+def _own_script(e: Evidence, name: str) -> str:
+    """The project's script with this name, or the one that the step's command runs."""
 
+    script = name.removeprefix(e.project + "/").removeprefix("./")
+    if script in e.facts.tree.entries:
+        return script
     for word in re.findall(r"[\w./-]+", e.step.command):
         path = posixpath.normpath(posixpath.join(e.step.folder, word))
         if path in e.facts.tree.entries:
             return path
     return ""
+
+
+def _first_line(e: Evidence, script: str) -> bytes:
+    path = e.facts.tree.follow(script)
+    return e.facts.tree.read(path).split(b"\n", 1)[0] if path else b""
+
+
+def _interpreter(e: Evidence) -> Cause | None:
+    """The program named in the first line of a script is not there."""
+
+    from .packages import program_cause
+
+    match = _starts(
+        e.output,
+        r"(?P<script>\S+): cannot execute: required file not found",
+        r"(?P<other>\S+): \S*/(?P<name>[\w.+-]+): bad interpreter: No such file",
+    )
+    if match is None:
+        return None
+    script = _own_script(e, match["script"] or match["other"])
+    asked = re.match(rb"#!\s*(\S+)", _first_line(e, script)) if script else None
+    name = match["name"] or posixpath.basename(asked[1].decode("utf-8", "replace") if asked else "")
+    return program_cause(e, name, script) if name else None
 
 
 def _not_executable(e: Evidence) -> Cause | None:
@@ -595,12 +815,18 @@ def _not_executable(e: Evidence) -> Cause | None:
                     "not-executable",
                     f"{item} is not marked as a program, so Linux and macOS refuse to run it.",
                     details=("Windows does not have this mark, so it is easy to miss.",),
-                    fix=(f"git update-index --chmod=+x {_quoted(item)}",),
+                    fix=(_make_executable(e, item),),
                     where=item,
                     subject=item,
                     repairs=(Repair("project", (f"chmod +x {_quoted(item)}",)),),
                 )
     return None
+
+
+def _make_executable(e: Evidence, path: str) -> str:
+    # Windows cannot mark a file, so there only git can.
+    windows = sys.platform == "win32" or not e.facts.tree.own
+    return f"{'git update-index --chmod=+x' if windows else 'chmod +x'} {_quoted(path)}"
 
 
 # --- settings --------------------------------------------------------------------------
@@ -687,12 +913,12 @@ def variable_use(facts: Facts, name: str) -> str | None:
 
     pattern = re.compile(rf"\b{re.escape(name)}\b")
     for path, entry in facts.tree.entries.items():
-        if not _CODE.search(path) or entry.size > 400_000:
+        if not _CODE.search(path) or entry.size > 400_000 and not path.endswith(".ipynb"):
             continue
-        text = facts.tree.text(path)
+        text = facts.tree.code(path)
         match = pattern.search(text) if text else None
         if text and match:
-            return f"{path}:{text.count(chr(10), 0, match.start()) + 1}"
+            return facts.tree.spot(path, text.count("\n", 0, match.start()) + 1)
     return None
 
 
@@ -777,7 +1003,7 @@ HOME_PATH: Final = re.compile(
     r"(?:[A-Za-z]:[\\/]+Users[\\/]+(?!Public|runner|Default)[^\\/\s'\"<>|:*?${}%\[\]]+|"
     r"/(?:Users|home)/(?!dev/|runner|user/|username|you|your|USER|vscode|circleci|travis|ubuntu/|"
     r"linuxbrew|node/|app/|jovyan|nonroot|vagrant|git/|\.|<|\$|\{|\*|_|name\b)"
-    r"[A-Za-z][\w.-]*)[\\/]+[^\s'\"<>|*?]*"
+    r"[A-Za-z][\w.-]*|/content/drive/My ?Drive)[\\/]+[^\s'\"<>|*?]*"
 )
 
 
@@ -796,9 +1022,10 @@ def _own_path(e: Evidence) -> Cause | None:
 
 def own_path(where: str, path: str) -> Cause:
     shown = path.replace("\\\\", "\\")
+    place_ = "in one person's Google Drive" if "/drive/My" in shown else "on one person's computer"
     return Cause(
         "own-path",
-        f"{where} uses {shown}, a folder on one person's computer.",
+        f"{where} uses {shown}, a folder {place_}.",
         fix=("Use a path that starts in the project's own folder.",),
         where=where,
         subject=shown,
@@ -811,14 +1038,14 @@ def _text_use(facts: Facts, path: str) -> str | None:
     plain = re.sub(r"[\\/]+", "/", path).lower()
     head = "/".join(plain.split("/")[:3])
     for name, entry in facts.tree.entries.items():
-        if entry.link is not None or entry.size > 400_000:
+        if entry.link is not None or entry.size > 400_000 and not name.endswith(".ipynb"):
             continue
-        text = facts.tree.text(name)
+        text = facts.tree.code(name)
         if not text or "sers" not in text and "/home/" not in text:
             continue
         for number, line in enumerate(text.splitlines(), 1):
             if head in re.sub(r"[\\/]+", "/", line).lower():
-                return f"{name}:{number}"
+                return facts.tree.spot(name, number)
     return None
 
 
@@ -860,13 +1087,13 @@ def _script(e: Evidence) -> Cause | None:
 
 
 def _rules() -> Iterator[Rule]:
-    from . import packages
+    from . import cells, packages
 
-    yield from (_memory, _disk, _line_endings, _not_executable, _docker, _hardware)
-    yield from (_browser, _screen, _missing_file)
+    yield from (_memory, _disk, _line_endings, _interpreter, _not_executable, _docker, _hardware)
+    yield from (_browser, _screen, *cells.RULES, _missing_file)
     yield from packages.RULES
     yield from (_service, _own_path, _variable, _script, _time, _network, _nothing_there)
-    yield packages.compile_error
+    yield from (packages.compile_error, cells.cell_error)
 
 
 def _nothing_there(e: Evidence) -> Cause | None:
@@ -875,12 +1102,15 @@ def _nothing_there(e: Evidence) -> Cause | None:
     if e.partly:
         return None
     for miss in e.misses:
-        if miss.kind != "file" or not candidates(miss, e.part.folder, e.project):
+        if miss.kind != "file" or not e.candidates(miss):
             continue
         where = e.where(miss)
         name = miss.name.replace(e.project + "/", "").removeprefix("./")
         if not where or name.startswith("/") or "." not in posixpath.basename(name):
             continue
+        other = _elsewhere(e, name, where, ())
+        if other is not None and other.key not in e.known:
+            return other
         return Cause(
             "missing-file",
             f"{where} needs {name}, which is not in the project.",

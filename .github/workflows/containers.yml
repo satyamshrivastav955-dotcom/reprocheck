@@ -22,6 +22,7 @@ jobs:
       matrix:
         include:
           - { name: python, groups: python }
+          - { name: notebooks, groups: notebooks }
           - { name: room, groups: "room,targets" }
           - { name: node, groups: node }
           - { name: go-rust, groups: "go,rust" }

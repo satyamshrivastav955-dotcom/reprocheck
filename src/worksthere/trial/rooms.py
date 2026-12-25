@@ -392,6 +392,8 @@ class ContainerRoom:
             raise RoomError("The container could not be prepared.", prepared.output.strip()[-400:])
         if "no bash" in prepared.output:
             self.shell = "sh"
+        if "cache is busy" in prepared.output:
+            self.cache = False
 
     def _exec(self, script: str, *, root: bool, limit: float) -> Outcome:
         user = "0:0" if root else f"{CONTAINER_USER}:{CONTAINER_USER}"
@@ -521,6 +523,9 @@ class ContainerRoom:
             *arguments, self.name, self.shell, *options, "-c", script,
             limit=limit, listen=listen, tick=tick,
         )  # fmt: skip
+        if outcome.timed_out and not root:
+            # Only the client has ended.  The program would disturb the next step.
+            self._exec("kill -9 -1; true", root=False, limit=30)
         if not outcome.ok:
             outcome.out_of_memory = self._ran_out_of_memory()
         return outcome
@@ -566,13 +571,22 @@ add shadow 'dev:*:19000:0:99999:7:::'
 mkdir -p {home}/.local/bin {home}/.cache /tmp
 chmod 1777 /tmp
 if [ -d /cache ]; then
-    # A wheel built earlier would hide that a system library is missing.
-    rm -rf /cache/pip/wheels /cache/uv/sdists-v* /cache/uv/built-wheels-v*
-    chown {user}:{user} /cache
-    if [ -d /usr/local/cargo ]; then
-        mkdir -p /cache/cargo-registry && chown {user}:{user} /cache/cargo-registry
-        rm -rf /usr/local/cargo/registry && ln -s /cache/cargo-registry /usr/local/cargo/registry
+    # One room at a time uses the cache; "sleep" holds the lock until the container is removed.
+    exec 9> /cache/.lock
+    if flock -n 9 2> /dev/null; then
+        sleep 2147483647 < /dev/null > /dev/null 2>&1 &
+        # A wheel built earlier would hide that a system library is missing.
+        rm -rf /cache/pip/wheels /cache/uv/sdists-v* /cache/uv/built-wheels-v*
+        chown {user}:{user} /cache
+        if [ -d /usr/local/cargo ]; then
+            mkdir -p /cache/cargo-registry && chown {user}:{user} /cache/cargo-registry
+            rm -rf /usr/local/cargo/registry
+            ln -s /cache/cargo-registry /usr/local/cargo/registry
+        fi
+    else
+        echo cache is busy
     fi
+    exec 9>&-
 fi
 chown {user}:{user} {home} {home}/.local {home}/.local/bin {home}/.cache
 command -v bash > /dev/null || echo no bash

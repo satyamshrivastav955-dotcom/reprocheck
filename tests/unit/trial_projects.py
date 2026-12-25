@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 from collections.abc import Iterable, Mapping
@@ -44,6 +45,17 @@ class MemoryTree(Tree):
         return self.content[path]
 
 
+def notebook(*cells: str, language: str = "python") -> str:
+    """A notebook with these code cells; one that starts with "#md " is a text."""
+
+    made = []
+    for text in cells:
+        kind = "markdown" if text.startswith("#md ") else "code"
+        made.append({"cell_type": kind, "metadata": {}, "source": text.splitlines(True)})
+    spec = {"kernelspec": {"display_name": language, "language": language, "name": language}}
+    return json.dumps({"cells": made, "metadata": spec, "nbformat": 4, "nbformat_minor": 4})
+
+
 def plan_part(tree: Tree, folder: str = ".", **options: object) -> Part:
     plan = make_plan(tree, folder, Options(**options))  # type: ignore[arg-type]
     assert plan.parts, "nothing recognised"
@@ -62,10 +74,15 @@ def explain(
     local: bool = False,
     code: int = 1,
     timed_out: bool = False,
+    added: Iterable[str] = (),
+    unknown: Iterable[str] = (),
+    own: bool = True,
 ) -> Cause | None:
     """What the check says about a project whose step printed ``output``."""
 
-    tree = MemoryTree(files, left_out=left_out, executable=executable, submodules=submodules)
+    tree = MemoryTree(
+        files, left_out=left_out, executable=executable, submodules=submodules, own=own
+    )
     part = plan_part(tree)
     chosen = next((item for item in part.steps if item.name == step), part.steps[-1])
     if command:
@@ -80,6 +97,8 @@ def explain(
         project,
         count_tests(text) if chosen.name == "test" else None,
         local,
+        added=frozenset(added),
+        unknown=frozenset(unknown),
     )
     return diagnose(evidence)
 
