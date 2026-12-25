@@ -176,3 +176,30 @@ def test_tox_is_told_which_python_the_job_is_about() -> None:
     files = {"tox.ini": "[tox]\n", "setup.py": "", ".github/workflows/ci.yml": workflow}
 
     assert dict(plan_part(MemoryTree(files)).env)["GITHUB_ACTIONS"] == "true"
+
+
+@pytest.mark.parametrize(
+    ("language", "files", "version", "runtime"),
+    [
+        ("go", {"go.mod": "module a\n\ngo 1.24.0\n", "a.go": ""}, "1.26", "Go 1.26"),
+        ("ruby", {"Gemfile": "ruby '3.1'\n"}, "3.3", "Ruby 3.3"),
+        ("php", {"composer.json": '{"require": {"php": "^8.1"}}'}, "8.4", "PHP 8.4"),
+        ("java", {"build.gradle": "jvmToolchain(8)"}, "17", "Java 17"),
+        ("java", {"pom.xml": "<project/>"}, "11", "Java 11"),
+        ("dotnet", {"a.csproj": "<TargetFramework>net8.0</TargetFramework>"}, "9", ".NET 9"),
+        (
+            "node",
+            {"package.json": '{"engines": {"node": "18"}, "dependencies": {"a": "1"}}'},
+            "22",
+            "Node 22",
+        ),
+        ("rust", {"Cargo.toml": "[package]\nrust-version='1.70'\n"}, "1.80", "Rust 1.80"),
+        ("python", {"requirements.txt": "a\n", ".python-version": "3.9"}, "3.12", "Python 3.12"),
+    ],
+)
+def test_a_second_attempt_gets_the_version_it_asks_for(
+    language: str, files: dict[str, str], version: str, runtime: str
+) -> None:
+    plan = make_plan(MemoryTree(files), ".", Options(versions=((language, version),)))
+
+    assert [part.runtime for part in plan.parts] == [runtime]

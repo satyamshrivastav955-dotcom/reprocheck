@@ -2231,6 +2231,38 @@ Java 25 · Gradle in gradle:jdk25
 test: ./gradlew build
 else: ./gradlew --no-daemon --console=plain assemble
 
+=== maven tests that are reported to a website, and a newer go beside go.mod
+--- a/pom.xml
+<project/>
+--- b/go.mod
+module b
+
+go 1.24.0
+--- .github/workflows/test.yml
+on: push
+jobs:
+  java:
+    runs-on: ubuntu-latest
+    defaults: {run: {working-directory: a}}
+    steps:
+      - uses: actions/setup-java@v4
+        with: {java-version: '21'}
+      - run: mvn install coveralls:report -Dgpg.skip=true
+  go:
+    runs-on: ubuntu-latest
+    defaults: {run: {working-directory: b}}
+    steps:
+      - uses: actions/setup-go@v5
+        with: {go-version: '1.26.12'}
+      - run: go test ./...
+--- plan
+a: Java 21 · Maven in maven:3.9-eclipse-temurin-21
+test: mvn install -Dgpg.skip=true
+else: mvn -B -ntp package -DskipTests
+b: Go 1.26 · modules in golang:1.26-trixie
+test: go test ./...
+else: go build ./...
+
 === java with a build file further down
 --- image/Dockerfile
 FROM flink

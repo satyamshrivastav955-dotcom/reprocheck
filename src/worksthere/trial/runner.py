@@ -1194,6 +1194,9 @@ def _try(tree: Tree, part: Part, settings: Settings, watch: Watch) -> PartReport
     report.causes = [cause for cause in before if cause.fault == "project"]
     report.reason = before[-1]
     judge(tree, report)
+    if not report.causes:
+        # The last attempt was given up, so it proves nothing.
+        report.verdict, report.headline = Verdict.UNKNOWN, before[-1].headline
     return report
 
 

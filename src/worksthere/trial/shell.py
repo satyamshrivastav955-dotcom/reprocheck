@@ -74,6 +74,19 @@ def joined(unit: str) -> str:
     return re.sub(r"\s+", " ", re.sub(r"\\\n", " ", unit)).strip()
 
 
+def without_reports(unit: str) -> str:
+    """Maven and Gradle test and then send a report to a website, which needs a key."""
+
+    if not re.search(r"\b(?:mvnw?|gradlew?)\s", unit):
+        return unit
+    return re.sub(
+        r"\s(?:[\w.:-]*\b(?:coveralls|codecov|codacy)[\w-]*:[\w-]+|sonar:sonar|coveralls|sonar(?:qube)?)"
+        r"(?=\s|$)",
+        "",
+        unit,
+    )
+
+
 def pieces(unit: str) -> list[str]:
     """The simple commands of a unit, split at ``&&``, ``||``, ``;`` and pipes."""
 

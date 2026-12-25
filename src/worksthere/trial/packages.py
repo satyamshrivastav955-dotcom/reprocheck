@@ -1638,6 +1638,52 @@ def _said_library(e: Evidence) -> Cause | None:
     return None
 
 
+def _next_lint(e: Evidence) -> Cause | None:
+    """Next.js stops a build when ESLint finds an error."""
+
+    match = re.search(
+        r"^Failed to compile\.\s*\n(?:[^\n]*\n)*?\./(?P<file>\S+)\n"
+        r"(?:\d+:\d+  Warning: [^\n]*\n)*(?P<line>\d+):\d+  Error: (?P<text>[^\n]+?)"
+        r"  (?P<rule>@?[\w/-]+)$",
+        e.output,
+        re.MULTILINE,
+    )
+    if match is None or "next build" not in e.output:
+        return None
+    where = f"{e.facts.here.full(match['file'])}:{match['line']}"
+    return Cause(
+        "compile-error",
+        f"{where} breaks the ESLint rule {match['rule']}, and next build stops there.",
+        details=(match["text"].strip(),),
+        fix=("Change that line. To see all of them: npx next lint",),
+        where=where,
+        subject=match["rule"],
+    )
+
+
+def _audit(e: Evidence) -> Cause | None:
+    """A build that stops when a weakness was found in one of its packages."""
+
+    found = re.search(r"^# npm audit report\n+(?P<name>\S+)", e.output, re.MULTILINE)
+    if found is None or "vulnerabilities" not in e.output:
+        return None
+    file = e.facts.here.full("package.json")
+    scripts = e.facts.here.json("package.json").get("scripts")
+    texts = scripts.items() if isinstance(scripts, dict) else ()
+    script = next((name for name, text in texts if "npm audit" in str(text)), None)
+    if script is None or re.search(r"^npm (?:error|ERR!)", e.output, re.MULTILINE):
+        return None
+    return Cause(
+        "audit",
+        f'The script "{script}" in {file} runs npm audit, and that now fails because of '
+        f"{found['name']}.",
+        details=("It fails again each time that somebody reports a weakness in a package.",),
+        fix=("npm audit fix", "Run npm audit in a workflow, and not in the build."),
+        where=file,
+        subject=found["name"],
+    )
+
+
 def _tool_version(e: Evidence) -> Cause | None:
     """A tool that is too new or too old for the project, which says so itself."""
 
@@ -2350,6 +2396,8 @@ RULES: Final = (
     _tool_of_some,
     _php_extension,
     _said_library,
+    _next_lint,
+    _audit,
     _tool_version,
     _phpunit,
     _system,

@@ -32,10 +32,14 @@ _WINDOW: Final = re.compile(
 def go(folder: Folder, hint: str = "") -> Part | None:
     request = versions.go_version(folder)
     match = re.match(r"1\.(\d+)", hint)
-    if request is not None:
-        version = request.version
-    elif match and int(match[1]) in versions.GO_MINORS:
+    # go.mod names the oldest Go that is enough, and the project's workflow may use a newer one.
+    least = _minor(request.version) if request is not None else 0
+    if wanted := forced(hint):
+        version = wanted
+    elif match and int(match[1]) in versions.GO_MINORS and int(match[1]) >= least:
         version = f"1.{match[1]}"
+    elif request is not None:
+        version = request.version
     else:
         version = f"1.{versions.DEFAULT_GO}"
     part = Part(
