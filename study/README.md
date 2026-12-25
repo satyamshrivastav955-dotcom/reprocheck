@@ -1,0 +1,58 @@
+# Does it work on real projects?
+
+The sample projects in `tests/containers` were made for this tool, so they show that it does
+what it was built for. They do not show how it does on projects that nobody prepared. This
+study does.
+
+The rules below were written before the first of these projects was built.
+
+## The two questions
+
+1. **How often does it give an answer?** The goal: at least 80 of 100 projects get WORKS or
+   BROKEN, and not COULDN'T TELL.
+2. **Is the answer right?** The goal: no WORKS is wrong. Every BROKEN is checked too.
+
+## How the projects were chosen
+
+[choose.py](choose.py) asks GitHub's search for projects of a random time window and picks one
+at random. The seed is written in the command, and nobody picks a project by hand.
+
+- One half is **known**: 500 stars or more, with a change in December 2025 or later.
+- The other half is **small**: at most 20 stars, made in 2024 or later. Most projects of
+  students look like this.
+- How many projects come from which language is fixed in the script.
+- Left out are only projects that the documentation says cannot be checked: apps for phones,
+  game engines, graphics card code and microcontrollers.
+- [seen.txt](seen.txt) lists projects whose public workflow files were read while the tool was
+  written. They cannot be chosen.
+- Every project is pinned to one commit.
+
+There are two lists. A list is never changed after it was drawn.
+
+| List | Projects | Command | Purpose |
+| --- | ---: | --- | --- |
+| [development.tsv](development.tsv) | 60 | `choose.py development --seed 1 --size 30` | Finding mistakes and fixing them. These results do not count. |
+| [held-out.tsv](held-out.tsv) | 100 | `choose.py held-out --seed 2 --size 50` | The result that counts. |
+
+## How it runs
+
+[run.py](run.py) does what a person would do: `worksthere https://github.com/owner/name`, with
+no settings and no help. It runs on the free machines of GitHub Actions (4 processors, 16 GB of
+memory), because it runs the code of strangers. A project gets 45 minutes.
+
+## How it is counted
+
+- The **first run** on `held-out.tsv` counts. What gets better afterwards, because a mistake was
+  found there, is reported next to it and not instead of it.
+- **WORKS is wrong** if a person who follows the README on a fresh computer, with the runtime
+  that the result names, would not get this far.
+- **BROKEN is wrong** if the named reason is not the reason, or if the project works for
+  somebody who follows its README.
+- **COULDN'T TELL** is never counted as right, whatever the reason was.
+- Every verdict of the 100 projects is checked by hand: the log, the files of that commit and,
+  where the project has one, the result of its own CI for the same commit.
+- The misses are listed one by one.
+
+## Results
+
+Not run yet.
