@@ -98,6 +98,8 @@ class PartReport:
     counts: Counts | None = None
     # The test command ran and found nothing to test.
     no_tests: bool = False
+    # Its own settings tell the build tool to leave the tests out.
+    skipped: bool = False
     # Files that the build made and their checksums; only for a comparison.
     outputs: dict[str, str] = field(default_factory=dict)
     # Packages with their versions; only when an earlier day may explain a failure.
@@ -247,6 +249,7 @@ class _Attempt:
         self.unknown: set[str] = set()
         self.freeze = ""
         self.no_tests = False
+        self.skipped = False
         self._updated = False
         self._example_used = False
 
@@ -572,10 +575,12 @@ class _Attempt:
         counts = count_tests(outcome.output)
         if counts is None and self.part.manager == "Gradle" and outcome.ok:
             counts = self._from_reports(step)
-        if _found_no_tests(outcome) or counts is not None and not counts.total:
+        if counts is not None and counts.total:
+            return counts
+        if _found_no_tests(outcome) or counts is not None:
             self.no_tests = True
-            return None
-        return counts
+            self.skipped = "[INFO] Tests are skipped." in outcome.output
+        return None
 
     def _from_reports(self, step: Step) -> Counts | None:
         """Gradle writes only into its report files how many tests passed."""
@@ -863,6 +868,7 @@ class _Attempt:
                 report.counts = counts if report.counts is None else report.counts + counts
         # One command that finds nothing does not hide the tests of another one.
         report.no_tests = self.no_tests and report.counts is None
+        report.skipped = self.skipped and report.no_tests
         judge(self.tree, report)
 
 
@@ -897,7 +903,8 @@ _NOT_LOADED: Final = re.compile(
 _TOO_MANY: Final = re.compile(r"\b429\b|[Tt]oo [Mm]any [Rr]equests|rate limit exceeded")
 _NO_TESTS: Final = re.compile(
     r"^(?:=+ )?no tests ran|^NO TESTS RAN|No tests? (?:files? )?(?:were )?found|"
-    r"no test files found|No tests executed|Error: No test files",
+    r"no test files found|No tests executed|Error: No test files|"
+    r"^\[INFO\] (?:No tests to run|Tests are skipped)\.",
     re.IGNORECASE | re.MULTILINE,
 )
 # Printed by a program that started well and then wanted something from a person.
@@ -968,7 +975,7 @@ _CANNOT: Final[dict[str, str]] = {
     "start": "does not start",
 }
 _ONLY_HERE: Final[frozenset[str]] = frozenset(
-    {"not-committed", "letter-case", "own-path", "secret-file", "own-computer-line"}
+    {"not-committed", "letter-case", "own-path", "own-address", "secret-file", "own-computer-line"}
 )
 
 
@@ -1029,6 +1036,11 @@ def _works(thing: str, does: list[str], report: PartReport) -> str:
     if "test" in passed and not report.no_tests:
         here = " on this computer" if report.room == "local" else ""
         return f"{thing} {listed([*does, 'passes its tests'])}{here}."
+    if "test" in passed and "build" not in passed and report.part.manager in {"Maven", "Gradle"}:
+        # These two compile everything before they look for tests.
+        does = [*does, "builds"]
+    if report.skipped:
+        return f"{thing} {listed(does)}. Its settings skip the tests."
     if "start" in passed:
         does = [*does, "starts"]
     notebooks = sum(result.name == "notebook" for result in report.results)

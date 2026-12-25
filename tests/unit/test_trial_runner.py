@@ -467,6 +467,25 @@ def test_a_program_that_only_starts_works(scripted: Callable[..., Report]) -> No
     assert part.headline == "A fresh clone builds and starts. It has no tests."
 
 
+@pytest.mark.parametrize(
+    ("says", "headline"),
+    [
+        ("[INFO] Tests are skipped.\n", "A fresh clone builds. Its settings skip the tests."),
+        ("[INFO] No tests to run.\n", "A fresh clone builds. It has no tests."),
+        (
+            "[INFO] No tests to run.\n[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0\n",
+            "A fresh clone builds and passes its tests.",
+        ),
+    ],
+)
+def test_maven_without_tests(scripted: Callable[..., Report], says: str, headline: str) -> None:
+    files = {"pom.xml": "<project/>", "src/test/java/ATest.java": "class ATest {}"}
+
+    part = scripted(MemoryTree(files), {"mvn": [(0, says)] * 4}).parts[0]
+
+    assert (part.verdict, part.headline) == (Verdict.WORKS, headline)
+
+
 def test_a_strange_end_of_a_program_is_only_a_warning(scripted: Callable[..., Report]) -> None:
     ends = (1, "panic: the moon is not full\n")
 

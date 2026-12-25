@@ -9,6 +9,7 @@ from __future__ import annotations
 import ast
 import posixpath
 import re
+import shlex
 import sys
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, replace
@@ -1267,6 +1268,51 @@ def _own_path(e: Evidence) -> Cause | None:
     return None
 
 
+_LISTENS: Final = re.compile(
+    r"EADDRNOTAVAIL|(?:Cannot|can't) assign requested address|address is not valid in its context",
+    re.IGNORECASE,
+)
+_HOME_NETWORK: Final = re.compile(
+    r"(?<![\d.])(?:192\.168|10\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}(?![\d.])"
+)
+
+
+def _own_address(e: Evidence) -> Cause | None:
+    """A server that listens on the address of its author's computer."""
+
+    if not _LISTENS.search(e.output):
+        return None
+    said = {found[0] for found in _HOME_NETWORK.finditer(e.output)}
+    for name in e.facts.here.files:
+        text = "" if _TEXTS.search(name) else e.facts.here.text(name) or ""
+        match = _HOME_NETWORK.search(text)
+        if match is None or said and match[0] not in said:
+            continue
+        full, line = e.facts.here.full(name), text.count("\n", 0, match.start()) + 1
+        old = text.splitlines()[line - 1]
+        where, address = e.facts.tree.spot(full, line), match[0]
+        told = next((doc for doc, words in e.facts.documents.items() if address in words), None)
+        if told:
+            return Cause(
+                "own-address",
+                f"{where} listens on {address}, and {told} speaks about this address.",
+                "known",
+                where=where,
+                subject=address,
+            )
+        change = f"{line}s/{re.escape(address)}/0.0.0.0/"
+        return Cause(
+            "own-address",
+            f"{where} listens on {address}, an address in one person's network.",
+            fix=("Listen on 0.0.0.0, which every computer has.",),
+            where=where,
+            subject=address,
+            repairs=(Repair("project", (f"sed -i {shlex.quote(change)} {shlex.quote(full)}",)),),
+            edits=(Edit("replace", full, old.replace(address, "0.0.0.0"), line, old),),
+        )
+    return None
+
+
 _SYSTEM_FOLDER: Final = re.compile(
     r"/(?:usr|etc|tmp|proc|dev|sys|s?bin|lib\w*|var|run|root|home|opt/hostedtoolcache)(?:/|$)"
 )
@@ -1468,6 +1514,7 @@ def _rules() -> Iterator[Rule]:
     yield from (
         _service,
         _own_path,
+        _own_address,
         _fixed_path,
         _app_key,
         _variable,
