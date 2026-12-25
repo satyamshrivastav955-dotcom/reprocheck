@@ -1067,7 +1067,7 @@ def _make_executable(e: Evidence, path: str) -> str:
 _NOT_VARIABLES: Final[frozenset[str]] = frozenset(
     """ERROR WARNING WARN FAILED FAILURE NOTE INFO DEBUG TODO NULL NONE HTTP HTTPS JSON URL API
     TRUE FALSE PATH HOME ASSERT EXPECTED ACTUAL FILE THE NOT AND FOR SQL GET POST PUT DELETE
-    ENOENT EACCES README LICENSE UTF ASCII HTML XML CSV PDF""".split()
+    ENOENT EACCES README LICENSE UTF ASCII HTML XML CSV PDF JAVA_HOME""".split()
 )
 _NAME: Final = r"['\"`]?(?P<{0}>[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+|[A-Z]{{4,}})['\"`]?"
 _VARIABLES: Final[tuple[re.Pattern[str], ...]] = tuple(

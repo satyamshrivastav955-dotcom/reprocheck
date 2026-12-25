@@ -1186,6 +1186,24 @@ CASES |= {
         "README.md:3 asks for cv2, but the package is called opencv-python.",
         step="install",
     ),
+    "library that needs Java": Case(
+        {"app.py": "from konlpy.tag import Okt\n", "requirements.txt": "konlpy\n"},
+        "JVMNotFoundException: No JVM shared library file (libjvm.so) found. Try setting up the "
+        "JAVA_HOME environment variable properly.",
+        "system-package",
+        "It needs the program java, and nothing tells people to install it.",
+        "Mention it in the README: sudo apt install default-jre-headless",
+        step="start",
+    ),
+    "library that needs Graphviz": Case(
+        {"app.py": "import graphviz\n", "requirements.txt": "graphviz\n"},
+        "ExecutableNotFound: failed to execute PosixPath('dot'), make sure the Graphviz "
+        "executables are on your systems' PATH",
+        "system-package",
+        "It needs the program dot, and nothing tells people to install it.",
+        "Mention it in the README: sudo apt install graphviz",
+        step="start",
+    ),
     "server that nobody declares": Case(
         FASTAPI,
         "bash: line 2: uvicorn: command not found",

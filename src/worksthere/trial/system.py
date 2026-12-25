@@ -239,6 +239,7 @@ _PROGRAMS: Final[dict[str, str]] = {
     "identify": "imagemagick",
     "inkscape": "inkscape",
     "ip": "iproute2",
+    "java": "default-jre-headless",
     "jq": "jq",
     "krb5-config": "libkrb5-dev",
     "latex": "texlive-latex-base",
