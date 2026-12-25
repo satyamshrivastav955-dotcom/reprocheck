@@ -98,6 +98,20 @@ def test_a_broken_project() -> None:
     ]
 
 
+@pytest.mark.parametrize(
+    ("step", "text"),
+    [
+        ("imports", "\n\n  Checked: with this fix it finds everything it imports.\n\n  Next"),
+        ("check", "\n  Fix   git add -f helper.py\n\n  Next"),
+    ],
+)
+def test_what_was_checked_after_the_fix(step: str, text: str) -> None:
+    report = broken()
+    report.parts[0].counts = None
+    report.parts[0].results = [Result(step, "", "fixed", 1.4)]
+    assert text in show(report)
+
+
 def test_a_working_project() -> None:
     report = make(
         Verdict.WORKS,

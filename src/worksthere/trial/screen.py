@@ -297,8 +297,8 @@ class Screen(Watch):
         for number, cause in enumerate(report.causes, 1):
             self._cause(cause, f"{number}" if many else "")
             self.print()
-        if report.verified:
-            self.paragraph(verified_text(report), "  ")
+        if report.verified and (text := verified_text(report)):
+            self.paragraph(text, "  ")
             self.print()
         if report.failures:
             for name in report.failures[:5]:
@@ -448,6 +448,8 @@ def verified_text(report: PartReport) -> str:
         done.append("passes its tests")
     elif "start" in names:
         done.append("starts")
+    elif "imports" in names:
+        done.append("finds everything it imports")
     if not done:
         return ""
     listed = done[0] if len(done) == 1 else f"{', '.join(done[:-1])} and {done[-1]}"

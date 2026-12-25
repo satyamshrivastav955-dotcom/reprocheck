@@ -35,7 +35,7 @@ _HEADERS: Final[dict[str, str]] = {
     "GLFW": "libglfw3-dev",
     "glib.h": "libglib2.0-dev",
     "glm": "libglm-dev",
-    "glog": "libglog-dev",
+    "glog": "libgoogle-glog-dev",
     "gmock": "libgmock-dev",
     "gmp.h": "libgmp-dev",
     "gmpxx.h": "libgmp-dev",
@@ -253,7 +253,6 @@ _PROGRAMS: Final[dict[str, str]] = {
     "man": "man-db",
     "mariadb_config": "libmariadb-dev",
     "meson": "meson",
-    "mongod": "mongodb",
     "mysql": "default-mysql-client",
     "mysql_config": "default-libmysqlclient-dev",
     "nano": "nano",
@@ -280,7 +279,6 @@ _PROGRAMS: Final[dict[str, str]] = {
     "psql": "postgresql-client",
     "protoc": "protobuf-compiler",
     "python": "python3",
-    "python2": "python2",
     "qmake": "qtbase5-dev",
     "R": "r-base",
     "redis-cli": "redis-tools",
@@ -327,7 +325,6 @@ _PROGRAMS: Final[dict[str, str]] = {
 # pkg-config name -> package, where "lib<name>-dev" is wrong.
 _PKG_CONFIG: Final[dict[str, str]] = {
     "alsa": "libasound2-dev",
-    "appindicator3-0.1": "libappindicator3-dev",
     "ayatana-appindicator3-0.1": "libayatana-appindicator3-dev",
     "bzip2": "libbz2-dev",
     "cairo": "libcairo2-dev",
