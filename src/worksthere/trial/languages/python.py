@@ -916,7 +916,7 @@ def _add_program(
     elif not outside and not notebooks and found.files:
         part.steps.append(
             Step(
-                "imports",
+                "check",
                 f"{runner}python -m compileall -q .",
                 "Python files",
                 shown=f"{found.files} Python file{'s' if found.files != 1 else ''}",

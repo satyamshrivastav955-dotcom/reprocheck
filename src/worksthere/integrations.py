@@ -6,6 +6,7 @@ import shutil
 import stat
 from pathlib import Path
 
+from .application.storage import redirected
 from .models import JSONValue
 from .verification.executor import _run_argv, sanitize_environment
 from .verification.redaction import bounded_redact
@@ -23,7 +24,7 @@ def deep_diff(first: Path, second: Path) -> dict[str, JSONValue]:
     paths = []
     for path in (first, second):
         path = path.absolute()
-        if any(p.is_symlink() or p.is_junction() for p in (path, *path.parents)):
+        if redirected(path):
             raise ValueError("diffoscope inputs cannot use redirected paths")
         if not stat.S_ISREG(path.stat().st_mode) or path.stat().st_size > 8 * 1024 * 1024:
             raise ValueError("diffoscope input must be a regular file of at most 8 MiB")

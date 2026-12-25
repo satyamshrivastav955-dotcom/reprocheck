@@ -7,6 +7,20 @@ import tempfile
 from pathlib import Path
 
 
+def redirected(path: Path) -> bool:
+    """Whether a link on the way leads the path somewhere else.
+
+    A link directly below the root belongs to the system: on macOS ``/tmp`` and ``/var``,
+    and with them every temporary folder, are such links.
+    """
+
+    return any(
+        (part.is_symlink() or part.is_junction())
+        and (os.name == "nt" or part.parent != Path(part.anchor))
+        for part in (path, *path.parents)
+    )
+
+
 def validate_output_paths(
     repository: Path, *outputs: str | None, artifacts: tuple[str, ...] = ()
 ) -> None:
@@ -17,9 +31,8 @@ def validate_output_paths(
         if output is None:
             continue
         path = Path(output).expanduser().absolute()
-        for component in (path, *path.parents):
-            if component.is_symlink() or component.is_junction():
-                raise ValueError("output paths cannot contain symlinks or junctions")
+        if redirected(path):
+            raise ValueError("output paths cannot contain symlinks or junctions")
         path = path.resolve(strict=False)
         if path in resolved:
             raise ValueError("report and receipt outputs must use distinct files")
@@ -40,9 +53,8 @@ def validate_output_paths(
 
 def atomic_write(path: Path, value: str) -> None:
     path = path.expanduser().absolute()
-    for component in (path, *path.parents):
-        if component.is_symlink() or component.is_junction():
-            raise ValueError("evidence output cannot contain a symlink or junction")
+    if redirected(path):
+        raise ValueError("evidence output cannot contain a symlink or junction")
     path.parent.mkdir(parents=True, exist_ok=True)
     descriptor, temporary = tempfile.mkstemp(prefix=".worksthere-", dir=path.parent)
     try:
