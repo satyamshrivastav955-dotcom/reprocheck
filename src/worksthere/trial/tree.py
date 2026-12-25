@@ -436,7 +436,9 @@ _VERSION_FILES = (
 def needs_history(tree: Tree) -> bool:
     """Whether the build reads git tags, which a copy of the newest commit lacks."""
 
-    return any(_VERSION_TOOLS.search(tree.text(name) or "") for name in _VERSION_FILES)
+    projects = [path for path in tree.entries if path.endswith((".csproj", ".fsproj", ".targets"))]
+    names = [*_VERSION_FILES, *projects[:50]]
+    return any(_VERSION_TOOLS.search(tree.text(name) or "") for name in names)
 
 
 def mentions_submodules(tree: Tree) -> bool:

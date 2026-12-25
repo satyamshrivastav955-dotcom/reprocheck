@@ -439,7 +439,15 @@ class _Attempt:
             self._updated = True
             return True
         self._updated = run("apt-get update -qq").ok
-        missing = [name for name in names if not run(install + name).ok] if self._updated else names
+        # Since 2024, many libraries have "t64" at the end of their name.
+        missing = [
+            name
+            for name in names
+            if not self._updated
+            or not (
+                run(install + name).ok or re.search(r"\d$", name) and run(install + name + "t64").ok
+            )
+        ]
         if missing and len(missing) < len(names):
             self.report.notes.append(f"Not available here: {', '.join(missing)}.")
         return len(missing) < len(names)
@@ -603,11 +611,16 @@ class _Attempt:
         return ""
 
     def _fallback(self, step: Step, first: Outcome) -> Outcome | None:
-        """A strict install failed: is only the lockfile out of date?"""
+        """Is only the lockfile out of date, or does nothing happen until people choose?"""
 
-        if first.timed_out or not _LOCKFILE.search(first.output):
+        choose = "--all-features" in step.fallback
+        pattern = _CHOOSE if choose else _LOCKFILE
+        if first.timed_out or not pattern.search(first.output):
             return None
         second = self._execute(step, step.fallback)
+        if choose and not second.ok:
+            # Features may exclude each other, so the first message says more.
+            return None
         if second.ok and step.warning:
             self.report.warnings.append(step.warning)
         return second
@@ -699,6 +712,21 @@ class _Attempt:
             raise _Restart(_needs_python(cause, repair.values, version), "python", version)
         if repair.kind == "install":
             return self._add_packages(cause, *repair.values)
+        if repair.kind == "admin" and isinstance(room, ContainerRoom):
+            return all(
+                room.run(
+                    command,
+                    folder=step.folder,
+                    # What an administrator leaves behind must not be in the way of the user.
+                    env={**self.env, "HOME": "/root"},
+                    path=self.path,
+                    root=True,
+                    limit=900,
+                    listen=self.watch.line,
+                    tick=self.watch.tick,
+                ).ok
+                for command in repair.values
+            )
         if repair.kind in {"run", "project"}:
             if self.settings.local and self._windows and repair.kind == "project":
                 return False
@@ -846,6 +874,13 @@ def _syntax_check(part: Part, start: Step) -> Step | None:
 _LOCKFILE: Final = re.compile(
     r"in sync|frozen|lock ?-?file|out[- ]of[- ]date|outdated|--locked|needs? to be updated|"
     r"immutable|not up[- ]to[- ]date|not in sync|does not satisfy|Pipfile\.lock|\.lock\b",
+    re.IGNORECASE,
+)
+# "compile_error!" in a library that has to know which of its features is wanted.
+_CHOOSE: Final = re.compile(
+    r"at least one [^\n]{0,60}feature|features? [^\n]{0,60}(?:must|needs? to|should) be (?:enabled|"
+    r"selected|set|chosen)|(?:enable|select|choose|specify) [^\n]{0,40}\bfeatures?\b|"
+    r"requires the features?:|consider enabling",
     re.IGNORECASE,
 )
 # Python could not even load the program, so nobody else can start it either.

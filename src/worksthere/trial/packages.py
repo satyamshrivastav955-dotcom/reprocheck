@@ -11,7 +11,7 @@ from dataclasses import replace
 from typing import Final
 
 from .. import versions
-from .causes import Cause, Edit, Evidence, Repair
+from .causes import Cause, Edit, Evidence, Repair, literal_use
 from .languages.base import listed
 from .languages.node import dependencies, manager_of, package_of_script
 from .languages.python import Project
@@ -313,6 +313,8 @@ def _python_runtime(e: Evidence) -> Cause | None:
         if minor is not None:
             why = f"{match['want']} {match['v']} does not support Python {current}."
             return _wrong_runtime(e, why, f"3.{minor}", match["want"])
+    if cause := _newer_for_package(e, current):
+        return cause
     if cause := _python_two(e):
         return cause
     for pattern, minor in _PYTHON_REMOVALS:
@@ -335,6 +337,29 @@ def _python_runtime(e: Evidence) -> Cause | None:
             why = f"{place}, which Python {current} does not have yet."
             return _wrong_runtime(e, why, f"3.{minor}", name)
     return _newer_python(e, int(current.partition(".")[2] or 99))
+
+
+def _newer_for_package(e: Evidence, current: str) -> Cause | None:
+    """Every version that the project accepts was made for another Python."""
+
+    match = re.search(
+        r"Could not find a version that satisfies the requirement (?P<name>[A-Za-z][\w.-]*)"
+        r"(?:\[[^\]\n]*\])?(?P<spec>[<>=!~][^\s;(]*)",
+        e.output,
+    )
+    if match is None:
+        return None
+    allows = versions.python_allows(match["spec"])
+    fitting = [
+        spec
+        for version, spec in re.findall(r"(\d[\w.]*) Requires-Python ([^;\n]+)", e.output)
+        if allows(tuple(int(part) for part in re.findall(r"\d+", version)[:4]))
+    ]
+    minor = versions.nearest_python(versions.python_allows(fitting[-1])) if fitting else None
+    if minor is None or f"3.{minor}" == current:
+        return None
+    why = f"{match['name']}{match['spec']} does not support Python {current}."
+    return _wrong_runtime(e, why, f"3.{minor}", match["name"])
 
 
 def _newer_python(e: Evidence, current: int) -> Cause | None:
@@ -452,8 +477,19 @@ def _rust_runtime(e: Evidence) -> Cause | None:
 
 def _java_runtime(e: Evidence) -> Cause | None:
     current = e.part.runtime.removeprefix("Java ")
+    if e.partly:
+        # Most tests ran, so the version is not what stops the others.
+        return None
     wanted = None
     if match := re.search(
+        r"requires at least JVM runtime version (\d+)|Gradle requires JVM (\d+) or later|"
+        r"Run this build using a Java (\d+) or newer JVM|"
+        r"(?:Cannot find a Java installation|No matching toolchains)[^\n]*languageVersion=(\d+)",
+        e.output,
+    ):
+        wanted = int(next(value for value in match.groups() if value))
+        why = f"The project's build needs Java {wanted}, not Java {current}."
+    elif match := re.search(
         r"(?:invalid (?:target|source) release|release version):? (\d+)", e.output
     ):
         wanted = int(match[1])
@@ -933,8 +969,24 @@ _WINDOWS_MODULES: Final[frozenset[str]] = frozenset(
 )
 
 
+def _for_windows(where: str, uses: str, said: str, name: str) -> Cause:
+    """Nobody expects this to work elsewhere, so the clean room is the wrong place."""
+
+    return Cause(
+        "windows-only",
+        f"{where or 'It'} {uses}. The project is made for Windows, and the clean room runs Linux.",
+        "known",
+        (f"{said} shows that it is for Windows.",),
+        where=where,
+        subject=name,
+    )
+
+
 def _windows_module(e: Evidence, miss: Miss) -> Cause:
     where = e.where(miss)
+    said = e.facts.windows_only
+    if said:
+        return _for_windows(where, f"imports {miss.name}", said, miss.name)
     return Cause(
         "windows-only",
         f"{where or 'The project'} imports {miss.name}, which only exists on Windows.",
@@ -1087,6 +1139,30 @@ _READERS: Final[dict[str, Callable[[Evidence, Miss], Cause | None]]] = {
 }
 
 
+def _php_extension(e: Evidence) -> Cause | None:
+    """Composer says exactly which extension of PHP a package needs."""
+
+    if e.part.language != "php":
+        return None
+    match = re.search(
+        r"(?P<who>[\w./-]+)(?:\[[^\]\n]*\]| \S+)? requires? ext-(?P<name>\w+) \S+ -> it is missing",
+        e.output,
+    )
+    if match is None:
+        return None
+    names = sorted(set(re.findall(r"requires? ext-(\w+) \S+ -> it is missing", e.output)))
+    return Cause(
+        "system-package",
+        f"{match['who']} needs {listed(names)}, which PHP has as an extension.",
+        "known",
+        ("Composer tells people the same.",),
+        subject=f"ext-{', ext-'.join(names)}",
+        repairs=()
+        if e.local
+        else (Repair("admin", (f"install-php-extensions {' '.join(names)}",)),),
+    )
+
+
 def _go_sum(e: Evidence) -> Cause | None:
     match = re.search(r"missing go\.sum entry|updates to go\.(?:mod|sum) needed", e.output)
     if match is None:
@@ -1126,6 +1202,8 @@ def _system(e: Evidence) -> Cause | None:
                 "direct.h",
                 "io.h",
             }:
+                if said := e.facts.windows_only:
+                    return _for_windows(e.where(miss), f"includes {name}", said, name)
                 return Cause(
                     "windows-only",
                     f"{e.where(miss) or 'It'} includes {name}, which only exists on Windows.",
@@ -1148,6 +1226,56 @@ def _system(e: Evidence) -> Cause | None:
         cause = _system_cause(e, miss, what, package)
         if cause.key not in e.known:
             return cause
+    return None
+
+
+def _tool_of_some(e: Evidence) -> Cause | None:
+    """A compiler or another tool in a folder that only some computers have."""
+
+    for miss in e.misses:
+        if miss.kind != "tool" or miss.name.startswith((e.project, "/home/dev")):
+            continue
+        base = posixpath.basename(miss.name)
+        if re.match(r"/(?:usr/(?:local/)?)?s?bin/", miss.name):
+            cause = program_cause(e, base, "")
+            if cause is not None and cause.key not in e.known:
+                return cause
+            continue
+        used = literal_use(e.facts, posixpath.dirname(miss.name))
+        where = used[0] if used else e.where(miss)
+        parts = [part for part in miss.name.split("/") if len(part) > 3 and part not in _PLACES]
+        said = e.facts.documented(*parts)
+        ends = f"as {said} says" if said else "and nothing tells people how to get it"
+        return Cause(
+            "own-path",
+            f"{where or 'It'} uses {miss.name}, {ends}.",
+            "known" if said else "project",
+            details=("Other computers have no such folder.",),
+            fix=("Find the tool through PATH, or say in the README what to install.",),
+            where=where,
+            subject=miss.name,
+        )
+    return None
+
+
+_PLACES: Final[frozenset[str]] = frozenset("local tools share toolchain toolchains".split())
+
+
+def _told_program(e: Evidence) -> Cause | None:
+    """An unusual program that a document tells people to install."""
+
+    for miss in e.misses:
+        if miss.kind != "program" or len(miss.name) < 3 or program_package(miss.name):
+            continue
+        said = e.facts.documented(miss.name)
+        if said:
+            return Cause(
+                "system-package",
+                f"It needs the program {miss.name}, as {said} says.",
+                "known",
+                where=e.where(miss),
+                subject=miss.name,
+            )
     return None
 
 
@@ -1206,7 +1334,8 @@ def _no_version(e: Evidence) -> Cause | None:
     )
     if match:
         want, have = match["want"], match["have"].strip()
-        name, _, version = want.partition("==")
+        name = re.split(r"[\[<>=!~]", want, maxsplit=1)[0]
+        version = want.partition("==")[2]
         spot = next(
             (f"{path}:{n}" for path, n, line in _requirement_lines(e) if line.startswith(name)), ""
         )
@@ -1321,6 +1450,16 @@ def _conflict(e: Evidence) -> Cause | None:
         r"npm (?:error|ERR!) peer (?P<want>\S+)@\"(?P<range>[^\"\n]+)\" from (?P<who>\S+)",
         e.output,
     )
+    said = e.facts.documented("--legacy-peer-deps") if match else None
+    if match and said:
+        return Cause(
+            "conflict",
+            f"It installs only with: npm install --legacy-peer-deps, as {said} says.",
+            "known",
+            where="package.json",
+            subject=match["who"],
+            repairs=(Repair("run", ("npm install --legacy-peer-deps",)),),
+        )
     if match:
         return Cause(
             "conflict",
@@ -1372,6 +1511,9 @@ def compile_error(e: Evidence) -> Cause | None:
 
     if e.counts is not None and e.counts.total:
         return None
+    if e.step.advisory and "tsc " in e.step.command:
+        # A wrong type does not keep the program from starting.
+        return None
     for pattern in _COMPILE:
         found = [
             (relative(match["file"], e.project), int(match["line"]), match["text"].strip())
@@ -1406,7 +1548,10 @@ RULES: Final = (
     _undeclared,
     _optional,
     _go_sum,
+    _tool_of_some,
+    _php_extension,
     _system,
+    _told_program,
     _no_version,
     _conflict,
     _old_pin,

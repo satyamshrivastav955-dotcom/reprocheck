@@ -89,6 +89,10 @@ def _local(address: str) -> str | None:
 
 
 def _pages(facts: Facts) -> Iterator[tuple[str, list[tuple[str, int]], str]]:
+    for path in facts.here.match("manifest.json"):
+        links = _extension(facts.here.text(path) or "")
+        if links and not _IGNORED.search(path):
+            yield path, links, ""
     for path in facts.here.match("*.html", "*.htm", "*.css"):
         if _IGNORED.search(path):
             continue
@@ -102,6 +106,17 @@ def _pages(facts: Facts) -> Iterator[tuple[str, list[tuple[str, int]], str]]:
         parser.feed(text)
         parser.close()
         yield path, parser.found, parser.base
+
+
+def _extension(text: str) -> list[tuple[str, int]]:
+    """The files that the manifest of a browser extension names."""
+
+    if '"manifest_version"' not in text:
+        return []
+    found = []
+    for match in re.finditer(r"\"([\w./ -]+\.(?:js|css|html|png|svg|json))\"\s*([,}\]]|$)", text):
+        found.append((match[1], text.count("\n", 0, match.start()) + 1))
+    return found
 
 
 def broken_links(facts: Facts) -> list[Cause]:

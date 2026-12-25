@@ -32,6 +32,8 @@ The second row matters: a project that needs an API key and says so in its READM
 | `own-path` | app.py:2 uses C:\Users\bob\data.csv, a folder on one person's computer. | Use a path that starts in the project's own folder. |
 | `own-computer-line` | requirements.txt:1 points to a file on the computer that wrote it. | `pip list --format=freeze > requirements.txt` |
 | `variable` | app.py:2 needs the variable API_KEY, and nothing tells people to set it. | Add `API_KEY=` to .env.example. |
+| `login` | app.py:9 needs a login at Google Cloud, and nothing tells people about it. | Say in the README which account people need. |
+| `name-clash` | random.py has the same name as Python's own module, so Python loads the file instead. | `git mv random.py my_random.py` |
 | `runtime-version` | app.py:4 uses cgi, which Python 3.13 removed. | `echo 3.12 > .python-version` |
 | `system-package` | It needs libGL.so.1, and nothing tells people to install it. | Mention `sudo apt install libgl1` in the README. |
 | `service` | It needs PostgreSQL on port 5432, and nothing tells people to start it. | Mention it, or add a compose.yml that starts it. |
@@ -76,6 +78,8 @@ you see which tests failed.
 - `service`: a compose file or the README names the database. The check starts one itself.
 - `not-installed`: only the README says which package to install. The check installs it.
 - `run-first` and `language-data`: the README tells people to do it first. The check does it.
+- `browser`: Playwright downloads its browsers with a command of its own. The check runs it.
+- `login`: the README says which account people need.
 - `secret-file`: the README explains how to create the file.
 
 If the check cannot do the step itself, for example because a real API key is needed, the verdict
@@ -91,7 +95,8 @@ is COULDN'T TELL.
 | `gpu`, `device`, `browser` | It needs hardware or a program that a container does not have. |
 | `display` | It opens a window, and even a pretended screen did not help. |
 | `docker` | It starts Docker containers itself. |
-| `android`, `unsupported` | The tools for this kind of project are not available here. |
+| `room-version` | The clean room has an older version of a system library than the project needs. |
+| `android`, `visual-studio`, `unsupported` | The tools for this kind of project are not available here. |
 | `room` | The container could not be started. |
 | `other-program` | It runs inside another program, such as Blender. |
 | `missing-file` | The README tells people to download it first, such as a data set. |

@@ -40,7 +40,8 @@ def go(folder: Folder, hint: str = "") -> Part | None:
         language="go",
         runtime=f"Go {version}",
         manager="modules",
-        image=f"golang:{version}-bookworm",
+        # The images of older releases are no longer renewed.
+        image=f"golang:{version}-{'trixie' if _minor(version) >= 24 else 'bookworm'}",
         env={"GOTOOLCHAIN": "auto", "GOFLAGS": "-buildvcs=false", "GOPATH": f"{HOME}/go"},
         path=[f"{HOME}/go/bin"],
         notes=[request.note] if request is not None and request.note else [],
@@ -70,6 +71,10 @@ def go(folder: Folder, hint: str = "") -> Part | None:
         command = f"go run ./{where}" if where else "go run ."
         part.steps.append(start(command, programs[0], advisory=True))
     return part
+
+
+def _minor(version: str) -> int:
+    return int(version.split(".")[1])
 
 
 # Programs in these folders help the project's own developers.
@@ -105,7 +110,7 @@ def rust(folder: Folder, hint: str = "") -> Part | None:
         language="rust",
         runtime=f"Rust {forced(hint) or (request.version if request else 'stable')}",
         manager="cargo",
-        image="rust:1-bookworm",
+        image="rust:1-trixie",
         env={"CARGO_TERM_COLOR": "never", "CARGO_INCREMENTAL": "0"},
         programs=("cargo",),
     )
@@ -127,9 +132,32 @@ def rust(folder: Folder, hint: str = "") -> Part | None:
         )
     )
     workspace = " --workspace" if "workspace" in folder.toml("Cargo.toml") else ""
-    part.steps.append(Step("build", f"cargo build{workspace}", "Cargo.toml"))
+    # Some libraries refuse to be built until people choose one of their features.
+    chosen = {
+        command: f"cargo {command}{workspace} --all-features" for command in ("build", "test")
+    }
+    choices = "features" in folder.toml("Cargo.toml") or bool(workspace)
+    part.steps.append(
+        Step(
+            "build",
+            f"cargo build{workspace}",
+            "Cargo.toml",
+            fallback=chosen["build"] if choices else "",
+            warning="It builds only with a feature that people choose. "
+            f"This worked: {chosen['build']}"
+            if choices
+            else "",
+        )
+    )
     if _rust_tests(folder):
-        part.steps.append(Step("test", f"cargo test{workspace}", "Cargo.toml"))
+        part.steps.append(
+            Step(
+                "test",
+                f"cargo test{workspace}",
+                "Cargo.toml",
+                fallback=chosen["test"] if choices else "",
+            )
+        )
     elif folder.first("src/main.rs") and not folder.match("src/bin/*") and "[[bin]]" not in text:
         if not _WINDOW.search(text):
             part.steps.append(start("cargo run", "src/main.rs", advisory=True))
@@ -358,6 +386,15 @@ def dotnet(folder: Folder, hint: str = "") -> Part | None:
     projects = folder.match("*.csproj", "*.fsproj", "*.vbproj")
     if not solutions and not projects:
         return None
+    if not projects and folder.match("*.vcxproj"):
+        return Part(
+            folder=folder.path,
+            language="dotnet",
+            runtime="Visual Studio",
+            manager="",
+            image="",
+            refusal="It is a C++ project for Visual Studio, and the clean room runs Linux.",
+        )
     targets = frameworks(folder)
     request = versions.dotnet_version(folder, targets)
     number = versions.dotnet_version(_Hint(hint)) if hint else None

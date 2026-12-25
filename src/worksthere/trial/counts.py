@@ -247,10 +247,30 @@ def _go(output: str) -> Counts | None:
     return Counts(good, bad, unit="packages") if good or bad else None
 
 
+def _ava(output: str) -> Counts | None:
+    """AVA does not say how many tests passed when others failed."""
+
+    failed = re.search(r"^  (\d+) tests? failed$", output, re.MULTILINE)
+    passed = re.search(r"^  (\d+) tests? passed$", output, re.MULTILINE)
+    if failed is None and passed is None or not re.search(r"^  \u2500+$", output, re.MULTILINE):
+        return None
+    good = int(passed[1]) if passed else len(re.findall(r"^  +\u2714 ", output, re.MULTILINE))
+    return Counts(good, int(failed[1]) if failed else 0)
+
+
+# Tools for several packages in one project put a name before every line.
+_PREFIX: Final = re.compile(
+    r"^(?:@?[\w./-]+[:#](?:test|unit|check)[\w:-]*:|@?[\w./-]+ (?:test|unit)[\w:-]*:|"
+    r"\[[\w./@:-]*test[\w:-]*\]) ?",
+    re.MULTILINE,
+)
+
+
 def count_tests(output: str) -> Counts | None:
     """The number of tests in a step's output, or ``None`` when no tool said it."""
 
-    best: Counts | None = None
+    output = _PREFIX.sub("", output)
+    best: Counts | None = _ava(output)
     for pattern, reader, adds in _FORMATS:
         found = [reader(match) for match in pattern.finditer(output)]
         if not found:

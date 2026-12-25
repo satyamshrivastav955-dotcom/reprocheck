@@ -674,6 +674,25 @@ NODE = [
     ),
     Sample(
         "node",
+        "browser-of-playwright",
+        {
+            "package.json": _package(
+                scripts={"test": "node --test"}, devDependencies={"playwright": "^1.55.0"}
+            ),
+            "test/page.test.js": (
+                "const test = require('node:test');\nconst assert = require('node:assert');\n"
+                "const { chromium } = require('playwright');\n\n"
+                "test('title', async () => {\n  const browser = await chromium.launch();\n"
+                "  const page = await browser.newPage();\n"
+                "  await page.setContent('<title>Shop</title>');\n"
+                "  assert.equal(await page.title(), 'Shop');\n  await browser.close();\n});\n"
+            ),
+        },
+        passed=1,
+        notes=("It needs the browsers of Playwright",),
+    ),
+    Sample(
+        "node",
         "yarn",
         {
             "package.json": _package(
@@ -993,6 +1012,20 @@ RUST = [
             "src/main.rs": 'fn main() {\n    println!("{}", [1, 2].iter().sum::<i32>());\n}\n',
         },
         headline="A fresh clone installs, builds and starts. It has no tests.",
+    ),
+    Sample(
+        "rust",
+        "feature-to-choose",
+        {
+            "Cargo.toml": RUST_MANIFEST + "\n[features]\nfast = []\nsmall = []\n",
+            "src/lib.rs": (
+                '#[cfg(not(any(feature = "fast", feature = "small")))]\n'
+                'compile_error!("at least one feature must be enabled");\n\n'
+                "#[test]\nfn numbers() {\n    assert_eq!(2 + 3, 5);\n}\n"
+            ),
+        },
+        passed=1,
+        warns=("cargo build --all-features",),
     ),
     Sample(
         "rust",
@@ -1414,6 +1447,18 @@ PHP = [
         {"index.php": "<?php\nrequire 'top.php';\necho title();\n"}
         | {"top.php": "<?php\nfunction title() { return 'Hello'; }\n"},
         headline="Every file is valid.",
+    ),
+    Sample(
+        "php",
+        "extension-of-a-package",
+        {
+            **PHP_FILES,
+            "composer.json": PHP_FILES["composer.json"].replace(
+                '"php": ">=8.2"', '"php": ">=8.2",\n    "phpoffice/phpspreadsheet": "^5.0"'
+            ),
+        },
+        passed=1,
+        notes=("needs gd, which PHP has as an extension",),
     ),
     Sample(
         "php",

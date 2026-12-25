@@ -29,7 +29,7 @@ from .rooms import Outcome
 class Repair:
     """A change to the copy in the clean room, to see whether the project works then."""
 
-    # packages, run, project, files, service, screen, version, python-for or install
+    # packages, run, admin, project, files, service, screen, version, python-for or install
     kind: str
     values: tuple[str, ...] = ()
     service: Service | None = None
@@ -204,7 +204,10 @@ class Evidence:
     def imports(self) -> Imports:
         here = self.facts.here
         books = {path: self.facts.tree.notebook(here.full(path)) for path in here.match("*.ipynb")}
-        return scan(here, [path for path, book in books.items() if book and book.python])
+        # The notebooks that are run come first, so they are the ones that a message names.
+        planned = {step.source for step in self.part.steps if step.name == "notebook"}
+        paths = [path for path, book in books.items() if book and book.python]
+        return scan(here, sorted(paths, key=lambda path: path not in planned))
 
     def manifest(self, *names: str) -> str:
         """The project's file that lists dependencies."""
@@ -296,11 +299,34 @@ def _docker(e: Evidence) -> Cause | None:
     return None
 
 
+def _playwright(e: Evidence) -> Cause | None:
+    """Playwright brings its own browsers, with a command that it prints itself."""
+
+    found = re.findall(r"ms-playwright/(chromium|firefox|webkit|chrome|msedge)", e.output)
+    if not found and not re.search(r"\bplaywright install\b", e.output):
+        return None
+    names = " ".join(sorted({"chromium", *found} if not found else set(found)))
+    runner = re.match(r"(?:uv|poetry|pdm|pipenv) run ", e.step.command)
+    python = e.part.language == "python"
+    command = f"{runner[0] if runner else ''}python -m playwright" if python else "npx playwright"
+    repairs = (
+        Repair("admin", (f"{command} install-deps {names}",)),
+        Repair("run", (f"{command} install {names}",)),
+    )
+    said = f"{'python -m playwright' if python else 'npx playwright'} install"
+    return Cause(
+        "browser",
+        f"It needs the browsers of Playwright, which come with: {said}",
+        "known",
+        subject="playwright",
+        repairs=() if e.local else repairs,
+    )
+
+
 def _browser(e: Evidence) -> Cause | None:
     if _starts(
         e.output,
-        r"Executable doesn't exist at .*(?:ms-playwright|chrom)",
-        r"npx playwright install",
+        r"Executable doesn't exist at .*chrom",
         r"Cypress (?:binary|verification)",
         r"No binary for Chrome",
         r"(?:Cannot start|Could not find) (?:Chrome|browser|expected browser)",
@@ -379,6 +405,107 @@ def _hardware(e: Evidence) -> Cause | None:
     return None
 
 
+def _visual_studio(e: Evidence) -> Cause | None:
+    if _starts(
+        e.output,
+        r"error MSB4278:",
+        r"error MSB(?:4019|3644|3086|4216|8020):.*(?:Visual ?Studio|\.NETFramework|Microsoft\.Cpp|"
+        r"WebApplication|AL\.exe)",
+        r"error NETSDK1100:",
+        r"The imported project .*(?:VisualStudio|WindowsXaml|Microsoft\.Cpp)",
+    ):
+        return _room(
+            "visual-studio", "It needs Visual Studio on Windows, and the clean room runs Linux."
+        )
+    return None
+
+
+_TOO_OLD: Final[tuple[str, ...]] = (
+    r"Requested '(?P<what>[\w.+-]+) (?P<want>[^'\n]+)' but version of \S+ is (?P<have>[\w.]+)",
+    r"Dependency (?P<what>\S+) found: NO\W+found '?(?P<have>[\w.]+)'? but need: "
+    r"'(?P<want>[^'\n]+)'",
+    r"(?P<what>Meson) version is (?P<have>\S+) but project requires (?P<want>[^\n]+)",
+    r"(?P<what>CMake) (?P<want>[\d.]+) or higher is required\.\s+You are running version "
+    r"(?P<have>[\d.]+)",
+    r"Package dependency requirement '(?P<what>\S+) (?P<want>[^'\n]+)' could not be satisfied\.\s+"
+    r"Package '\S+' has version '(?P<have>[^'\n]+)'",
+)
+
+
+def _older_here(e: Evidence) -> Cause | None:
+    """A system package is there, in a version that the project does not take."""
+
+    for pattern in _TOO_OLD:
+        match = re.search(pattern, e.output)
+        if match:
+            here = f"The clean room has {match['what']} {match['have']}"
+            want = match["want"].strip().rstrip(".")
+            return _room("room-version", f"{here}, and the project needs {want}.")
+    return None
+
+
+# (who, what a library says without a login, how documents speak about it)
+_LOGINS: Final[tuple[tuple[str, str, tuple[str, ...]], ...]] = (
+    (
+        "Google Cloud",
+        r"DefaultCredentialsError|Could not automatically determine credentials|"
+        r"Could not load the default credentials",
+        ("gcloud", "Google Cloud", "Vertex AI", "GOOGLE_APPLICATION_CREDENTIALS"),
+    ),
+    (
+        "Amazon Web Services",
+        r"NoCredentialsError|Unable to locate credentials|CredentialsProviderError|"
+        r"Could not load credentials from any providers",
+        ("AWS", "AWS_ACCESS_KEY_ID", "Amazon Web Services"),
+    ),
+    ("Azure", r"DefaultAzureCredential failed|Please run 'az login'", ("Azure", "az login")),
+    (
+        "Kaggle",
+        r"Could not find kaggle\.json|Missing username in configuration",
+        ("kaggle.json", "KAGGLE_USERNAME", "Kaggle"),
+    ),
+    (
+        "Hugging Face",
+        r"GatedRepoError|LocalTokenNotFoundError|You are trying to access a gated repo",
+        ("huggingface-cli", "hf auth", "HF_TOKEN", "HUGGINGFACE_TOKEN", "access token"),
+    ),
+    (
+        "Weights & Biases",
+        r"api_key not configured \(no-tty\)|No API key configured\. Use `wandb login`",
+        ("wandb", "Weights & Biases", "WANDB_API_KEY"),
+    ),
+)
+
+
+def _login(e: Evidence) -> Cause | None:
+    if e.partly:
+        return None
+    for who, pattern, names in _LOGINS:
+        match = re.search(pattern, e.output)
+        if match is None:
+            continue
+        where = e.at(match.start())
+        needs = f"{where or 'It'} needs a login at {who}"
+        said = e.facts.documented(*names)
+        if said:
+            return Cause(
+                "login",
+                f"{needs}, as {said} says.",
+                "known",
+                ("Only you have such an account.",),
+                where=where,
+                subject=who,
+            )
+        return Cause(
+            "login",
+            f"{needs}, and nothing tells people about it.",
+            fix=("Say in the README which account people need, and how to log in.",),
+            where=where,
+            subject=who,
+        )
+    return None
+
+
 # A refused connection to this computer is about a missing service, not about the internet.
 _FAR: Final = r"(?!localhost|127\.|0\.0\.0\.0|\[?::1)"
 _BUSY: Final = r"(?:429|50[0234])"
@@ -439,7 +566,8 @@ _SECRET_FILE: Final = re.compile(
     re.IGNORECASE,
 )
 _BUILD_OUTPUT: Final = re.compile(
-    r"(?:^|/)(?:dist|build|out|lib|libs|target|generated|gen|\.next|coverage|bin|obj|es|esm|cjs)/"
+    r"(?:^|/)(?:dist|build|out|lib|libs|target|generated|gen|\.next|coverage|bin|obj|es|esm|cjs|"
+    r"(?:dist|build|out)[-_]\w[\w-]*)/"
 )
 
 
@@ -906,7 +1034,7 @@ _VARIABLES: Final[tuple[re.Pattern[str], ...]] = tuple(
 def _variable(e: Evidence) -> Cause | None:
     for number, pattern in enumerate(_VARIABLES):
         for match in pattern.finditer(e.output):
-            name = match["a"]
+            name = str(match["a"])
             if name in _NOT_VARIABLES or dict(e.part.env).get(name):
                 continue
             used = variable_use(e.facts, name)
@@ -914,6 +1042,8 @@ def _variable(e: Evidence) -> Cause | None:
                 continue
             if used is None and number not in {2, 3, 4, 5, 7, 8}:
                 continue
+            name = _asked_for(e, name, _line_at(e.output, match.start()))
+            used = variable_use(e.facts, name)
             return _variable_cause(e, name, used or e.at(match.start()))
     settings = re.search(
         r"validation errors? for (\w*(?:Settings|Config|Env)\w*)\n(\w+)\n\s+[Ff]ield required",
@@ -923,6 +1053,18 @@ def _variable(e: Evidence) -> Cause | None:
         name = settings[2].upper()
         return _variable_cause(e, name, variable_use(e.facts, settings[2]) or settings[1])
     return None
+
+
+def _asked_for(e: Evidence, name: str, line: str) -> str:
+    """Of several variables in one message, the one that this project speaks about."""
+
+    found = re.findall(r"\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b", line)
+    names: list[str] = [one for one in dict.fromkeys(found) if one not in _NOT_VARIABLES]
+    if len(names) < 2 or name not in names:
+        return name
+    documented = (one for one in names if e.facts.variable_documented(one))
+    used = (one for one in names if variable_use(e.facts, one))
+    return next(documented, None) or next(used, None) or names[0]
 
 
 def _variable_cause(e: Evidence, name: str, where: str) -> Cause:
@@ -1066,6 +1208,68 @@ def _own_path(e: Evidence) -> Cause | None:
     return None
 
 
+_SYSTEM_FOLDER: Final = re.compile(
+    r"/(?:usr|etc|tmp|proc|dev|sys|s?bin|lib\w*|var|run|root|home|opt/hostedtoolcache)(?:/|$)"
+)
+
+
+def literal_use(facts: Facts, path: str) -> tuple[str, str] | None:
+    """The longest beginning of an absolute path that stands in a file, and the line."""
+
+    parts = re.split(r"[\\/]+", path.rstrip("/\\"))
+    texts = [
+        (name, facts.tree.code(name) or "")
+        for name, entry in facts.tree.entries.items()
+        if entry.link is None and (entry.size <= 400_000 or name.endswith(".ipynb"))
+        if not _TEXTS.search(name)
+    ]
+    for count in range(len(parts), 2, -1):
+        start = r"[\\/]+".join(map(re.escape, parts[:count]))
+        pattern = re.compile(rf"(?<![\w.~}}]){start}(?![\w-])")
+        for name, text in texts:
+            match = pattern.search(text)
+            if match:
+                return facts.tree.spot(name, text.count("\n", 0, match.start()) + 1), match[0]
+    return None
+
+
+_TEXTS: Final = re.compile(r"\.(?:md|rst|txt|log|csv|adoc)$", re.IGNORECASE)
+
+
+def _fixed_path(e: Evidence) -> Cause | None:
+    """An absolute path in the project's code that other computers do not have."""
+
+    if e.partly:
+        return None
+    for miss in e.misses:
+        name = miss.name
+        if miss.kind != "file" or not re.match(r"/|[A-Za-z]:[\\/]", name):
+            continue
+        if _SYSTEM_FOLDER.match(name) or name.startswith((HOME, e.project)):
+            continue
+        used = literal_use(e.facts, name)
+        if used is None:
+            continue
+        where, path = used
+        file = posixpath.basename(re.sub(r":\d+$| cell \[\d+\]$", "", where))
+        change = re.compile(
+            rf"{re.escape(path)}|\b(?:change|modify|edit|set|adjust|replace|update)\b[^\n]{{0,80}}"
+            rf"(?:\bpaths?\b|{re.escape(file)})",
+            re.IGNORECASE,
+        )
+        said = next((doc for doc, text in e.facts.documents.items() if change.search(text)), None)
+        if said:
+            return Cause(
+                "missing-file",
+                f"{where} uses {path}, which {said} tells people to prepare.",
+                "known",
+                where=where,
+                subject=path,
+            )
+        return own_path(where, path)
+    return None
+
+
 def own_path(where: str, path: str) -> Cause:
     shown = path.replace("\\\\", "\\")
     place_ = "in one person's Google Drive" if "/drive/My" in shown else "on one person's computer"
@@ -1136,9 +1340,19 @@ def _rules() -> Iterator[Rule]:
     from . import cells, changes, packages
 
     yield from (_memory, _disk, _line_endings, _interpreter, _not_executable, _docker, _hardware)
-    yield from (_browser, _screen, *cells.RULES, _missing_file)
+    yield from (_visual_studio, _older_here, _playwright, _browser, _screen, _login)
+    yield from (*cells.RULES, _missing_file)
     yield from (*packages.FIRST, *changes.RULES, *packages.RULES)
-    yield from (_service, _own_path, _variable, _script, _time, _network, _nothing_there)
+    yield from (
+        _service,
+        _own_path,
+        _fixed_path,
+        _variable,
+        _script,
+        _time,
+        _network,
+        _nothing_there,
+    )
     yield from (changes.own_name, packages.compile_error, cells.cell_error)
 
 
@@ -1277,6 +1491,7 @@ __all__ = [
     "diagnose",
     "essence",
     "failed_tests",
+    "literal_use",
     "missing_folder",
     "own_path",
     "variable_use",

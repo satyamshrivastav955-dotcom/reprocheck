@@ -43,6 +43,23 @@ def test_install_commands(text: str, expected: list[str]) -> None:
     assert found == expected
 
 
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("### <img src='a.svg' /> Requirements\n\n***\n\n- python 3.8\n- torch 2.4.1+cu118\n"
+         "- numpy 1.24.1\n\n### Training\n\n- fast 2.0\n", ["torch==2.4.1", "numpy==1.24.1"]),
+        ("**Dependencies:**\n* PyTorch >= 1.8\n* `tqdm`\n* opencv\n",
+         ["torch>=1.8", "tqdm", "opencv-python"]),
+        ("Requirements\n------------\nscipy==1.10\nany text\n", ["scipy==1.10"]),
+        ("## Requirements\n- Python 3.8 or newer\n- A camera with 2.0 megapixels\n", []),
+        ("## Features\n- flask 2.0\n", []),
+    ],
+)  # fmt: skip
+def test_packages_in_a_list(text: str, expected: list[str]) -> None:
+    found = [name for one in installs_in(text, "README.md") for name in one.packages]
+    assert found == expected
+
+
 def test_where_packages_come_from() -> None:
     text = "# App\n\npip install torch -r more.txt --index-url https://example.com/cpu --pre\n"
     (one,) = installs_in(text, "docs/install.md")

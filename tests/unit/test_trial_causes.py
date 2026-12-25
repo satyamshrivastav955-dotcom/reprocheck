@@ -773,10 +773,212 @@ CASES = {
     ),
     "browser": Case(
         JS,
-        "browserType.launch: Executable doesn't exist at /home/dev/.cache/ms-playwright/chromium\n",
+        "Error: No binary for Chrome browser on your platform.\n",
         "browser",
         "It needs a web browser, which the clean room does not have.",
         fault="room",
+    ),
+}
+
+OPENAI = {
+    "requirements.txt": "openai\n",
+    "app.py": "import openai\nclient = openai.OpenAI()\n",
+}
+NO_KEY = (
+    TRACE.format(file="app.py", line=2) + "openai.OpenAIError: Missing credentials. Please pass an "
+    "`api_key`, `admin_api_key`, or set the `OPENAI_ADMIN_KEY` or `OPENAI_API_KEY` environment "
+    "variable.\n"
+)
+LOGIN = {"requirements.txt": "google-genai\n", "app.py": "from google import genai\n"}
+NO_LOGIN = (
+    TRACE.format(file="app.py", line=1) + "google.auth.exceptions.DefaultCredentialsError: Your "
+    "default credentials were not found.\n"
+)
+DATA = {"requirements.txt": "torch\n", "app.py": "FOLDER = '/data/ann/sets/MSRS'\n"}
+NO_DATA = (
+    TRACE.format(file="app.py", line=1)
+    + "FileNotFoundError: [Errno 2] No such file or directory: '/data/ann/sets/MSRS/IR'\n"
+)
+CPP = {"main.cpp": "#include <windows.h>\nint main() { return 0; }\n"}
+NO_HEADER = "main.cpp:1:10: fatal error: windows.h: No such file or directory\n"
+GRADLE = {"build.gradle": "plugins { id 'java' }\n", "src/main/java/A.java": "class A {}\n"}
+HANDHELD = {"Makefile": "CXX = /opt/miyoo/bin/arm-linux-g++\nall:\n\t$(CXX) main.cpp\n"}
+NO_COMPILER = "make: /opt/miyoo/bin/arm-linux-g++: No such file or directory\n"
+EXCEL = {
+    "composer.json": '{"require": {"maatwebsite/excel": "*"}}',
+    "phpunit.xml": "<phpunit/>",
+}
+
+CASES |= {
+    # what the 60 projects of the first trial needed
+    "browsers of Playwright": Case(
+        JS,
+        "browserType.launch: Executable doesn't exist at /home/dev/.cache/ms-playwright/firefox-1/"
+        "firefox\n",
+        "browser",
+        "It needs the browsers of Playwright, which come with: npx playwright install",
+        fault="known",
+    ),
+    "project for Visual Studio": Case(
+        {"app.sln": "", "app.csproj": "<TargetFramework>net8.0</TargetFramework>"},
+        '/home/dev/app/a/a.vcxproj(20,3): error MSB4278: The imported file "$(VCTargetsPath)/'
+        'Microsoft.Cpp.Default.props" does not exist.\n',
+        "visual-studio",
+        "It needs Visual Studio on Windows, and the clean room runs Linux.",
+        step="build",
+        fault="room",
+    ),
+    "Meson of the room is too old": Case(
+        {"meson.build": "project('a')\n"},
+        "meson.build:1:0: ERROR: Meson version is 1.0.1 but project requires >=1.1\n",
+        "room-version",
+        "The clean room has Meson 1.0.1, and the project needs >=1.1.",
+        step="build",
+        fault="room",
+    ),
+    "one of several variables, with a README": Case(
+        {**OPENAI, "README.md": "Set `OPENAI_API_KEY` to your key.\n"},
+        NO_KEY,
+        "variable",
+        "app.py:2 needs the variable OPENAI_API_KEY, as README.md says.",
+        step="start",
+        fault="known",
+    ),
+    "one of several variables, without a README": Case(
+        OPENAI,
+        NO_KEY.replace("`OPENAI_ADMIN_KEY` or `OPENAI_API_KEY`", "`OPENAI_API_KEY` or `OPENAI_ID`"),
+        "variable",
+        "app.py:2 needs the variable OPENAI_API_KEY, and nothing tells people to set it.",
+        step="start",
+    ),
+    "login that nobody mentions": Case(
+        LOGIN,
+        NO_LOGIN,
+        "login",
+        "app.py:1 needs a login at Google Cloud, and nothing tells people about it.",
+        step="start",
+    ),
+    "login that the README mentions": Case(
+        {**LOGIN, "README.md": "Run `gcloud auth application-default login` first.\n"},
+        NO_LOGIN,
+        "login",
+        "app.py:1 needs a login at Google Cloud, as README.md says.",
+        step="start",
+        fault="known",
+    ),
+    "folder of one computer": Case(
+        DATA,
+        NO_DATA,
+        "own-path",
+        "app.py:1 uses /data/ann/sets/MSRS, a folder on one person's computer.",
+        step="start",
+    ),
+    "folder that people have to change": Case(
+        {**DATA, "README.md": "Please change the path of the data in `app.py`.\n"},
+        NO_DATA,
+        "missing-file",
+        "app.py:1 uses /data/ann/sets/MSRS, which README.md tells people to prepare.",
+        step="start",
+        fault="known",
+    ),
+    "Windows header, and nothing says so": Case(
+        CPP,
+        NO_HEADER,
+        "windows-only",
+        "main.cpp:1 includes windows.h, which only exists on Windows.",
+        step="build",
+    ),
+    "Windows header in a program for Windows": Case(
+        {**CPP, "README.md": "A small tool for Windows 10.\n"},
+        NO_HEADER,
+        "windows-only",
+        "main.cpp:1 includes windows.h. The project is made for Windows, and the clean room runs "
+        "Linux.",
+        step="build",
+        fault="known",
+    ),
+    "Windows header in a program for every system": Case(
+        {**CPP, "README.md": "Works on Windows and Linux.\n"},
+        NO_HEADER,
+        "windows-only",
+        "main.cpp:1 includes windows.h, which only exists on Windows.",
+        step="build",
+    ),
+    "Gradle plugin for a newer Java": Case(
+        GRADLE,
+        "> Dependency requires at least JVM runtime version 25. This build uses a Java 21 JVM.\n"
+        "* Try:\n> Run this build using a Java 25 or newer JVM.\n",
+        "runtime-version",
+        "The project's build needs Java 25, not Java 21.",
+        step="build",
+    ),
+    "range of versions for a newer Python": Case(
+        {"requirements.txt": "thinc<8.4.0,>=8.3.12\n", ".python-version": "3.9\n"},
+        "ERROR: Ignored the following versions that require a different python version: 10.0.0 "
+        "Requires-Python >=3.11; 8.3.10 Requires-Python >=3.10,<3.15; 8.3.12 Requires-Python "
+        ">=3.10,<3.15\nERROR: Could not find a version that satisfies the requirement "
+        "thinc<8.4.0,>=8.3.12 (from versions: 1.0, 9.1.1)\n",
+        "runtime-version",
+        "thinc<8.4.0,>=8.3.12 does not support Python 3.9.",
+        step="install",
+    ),
+    "range of versions that nothing fits": Case(
+        {"requirements.txt": "thinc<8.4.0,>=8.3.12\n"},
+        "ERROR: Could not find a version that satisfies the requirement "
+        "thinc<8.4.0,>=8.3.12 (from versions: 1.0, 9.1.1)\n",
+        "no-such-version",
+        "requirements.txt:1 asks for thinc<8.4.0,>=8.3.12, which cannot be installed with Python "
+        "3.12.",
+        "Ask for a version that exists, for example thinc==9.1.1",
+        step="install",
+    ),
+    "compiler of one computer": Case(
+        HANDHELD,
+        NO_COMPILER,
+        "own-path",
+        "Makefile:1 uses /opt/miyoo/bin/arm-linux-g++, and nothing tells people how to get it.",
+        step="build",
+    ),
+    "compiler that the README explains": Case(
+        {**HANDHELD, "README.md": "Install the miyoo toolchain first.\n"},
+        NO_COMPILER,
+        "own-path",
+        "Makefile:1 uses /opt/miyoo/bin/arm-linux-g++, as README.md says.",
+        step="build",
+        fault="known",
+    ),
+    "extension of PHP": Case(
+        EXCEL,
+        "    - phpoffice/phpspreadsheet[1.30.7, ..., 1.30.9] require ext-gd * -> it is missing "
+        "from your system. Install or enable PHP's gd extension.\n",
+        "system-package",
+        "phpoffice/phpspreadsheet needs gd, which PHP has as an extension.",
+        step="install",
+        fault="known",
+    ),
+    "unusual program that the README explains": Case(
+        {**JS, "README.md": "Run `gem install compass` first.\n"},
+        "Warning: not found: compass Use --force to continue.\n",
+        "system-package",
+        "It needs the program compass, as README.md says.",
+        fault="known",
+    ),
+    "npm option that the README names": Case(
+        {**JS, "README.md": "Run `npm install --legacy-peer-deps`.\n"},
+        "npm error Could not resolve dependency:\n"
+        'npm error peer react@"^17" from old-table@1.0.0\n',
+        "conflict",
+        "It installs only with: npm install --legacy-peer-deps, as README.md says.",
+        step="install",
+        fault="known",
+    ),
+    "package that the README lists with a version": Case(
+        {**FLASK, "README.md": "## Requirements\n\n- python 3.8\n- flask 2.0.1\n"},
+        "ModuleNotFoundError: No module named 'flask'",
+        "not-installed",
+        "app.py:1 imports flask, and only README.md tells people to install it.",
+        step="imports",
+        fault="known",
     ),
 }
 
@@ -1035,6 +1237,16 @@ HEALTHY = {
         PY,
         "E   FileNotFoundError: [Errno 2] No such file or directory: 'no/such/file.txt'\n"
         "==== 1 failed, 40 passed in 1.12s ====\n",
+    ),
+    "build output that a test wants": (
+        {**JS, ".gitignore": "dist-electron\n"},
+        "Error: Cannot find module '../dist-electron/worker.cjs' from 'src/App.js'\n"
+        "Tests:       1 failed, 8 passed, 9 total\n",
+    ),
+    "java message inside a test": (
+        {**GRADLE, "src/test/java/T.java": ""},
+        "T > a FAILED\n  A compiled by a more recent version of the Java Runtime (class file "
+        "version 61.0)\n58 tests completed, 12 failed\n",
     ),
     "python test about a refused connection": (
         PY,

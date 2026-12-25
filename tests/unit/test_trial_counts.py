@@ -79,6 +79,20 @@ CASES = {
     "node": ("ℹ tests 5\nℹ suites 1\nℹ pass 4\nℹ fail 1\n", (4, 1, 0)),
     "tap": ("# tests 5\n# pass 5\n# fail 0\n", (5, 0, 0)),
     "julia": ("Test Summary: | Pass  Total  Time\nmy tests      |  148    148  1.2s", (148, 0, 0)),
+    "ava": (
+        "  \u2714 a \u203a adds\n  \u2718 [fail]: b \u203a removes\n  \u2500\n\n  1 test failed\n",
+        (1, 1, 0),
+    ),
+    "ava without failures": ("  \u2714 a\n  \u2714 b\n  \u2500\n\n  2 tests passed\n", (2, 0, 0)),
+    "turbo": (
+        "web:test: Tests:       1 failed, 8 passed, 9 total\n"
+        "@shop/api:test: Tests:       4 passed, 4 total\n",
+        (12, 1, 0),
+    ),
+    "pnpm for every package": (
+        "packages/a test:       Tests  3 passed (3)\npackages/b test:       Tests  2 passed (2)\n",
+        (5, 0, 0),
+    ),
     "nothing": ("everything is fine", None),
 }
 

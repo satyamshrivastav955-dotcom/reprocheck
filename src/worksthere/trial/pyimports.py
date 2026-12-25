@@ -238,6 +238,12 @@ HOSTS: Final[dict[str, str]] = {
 _ALSO_BLENDER: Final[frozenset[str]] = frozenset(
     "gpu aud cycles idprop freestyle nodeitems_utils".split()
 )
+# What every installation of ComfyUI brings along.
+_WITH_COMFY: Final[frozenset[str]] = frozenset(
+    """torch torchvision torchaudio torchsde numpy einops transformers tokenizers sentencepiece
+    safetensors aiohttp yarl yaml PIL scipy tqdm psutil kornia spandrel av requests pydantic
+    huggingface_hub""".split()
+)
 # Files that only a tool of the project's developers reads, with modules of its own.
 _FOR_TOOLS: Final = re.compile(r"(?:^|/)(?:setup|noxfile|conftest)\.py$")
 # Programs with a window cannot be started without a screen.
@@ -499,10 +505,20 @@ def scan(folder: Folder, notebooks: Iterable[str] = ()) -> Imports:
     for name in PROVIDED & set(result.outside):
         if result.outside[name].file.endswith(".ipynb"):
             del result.outside[name]
+    plugin = next((path for path in python_files(folder) if _comfy_plugin(folder, path)), None)
+    if plugin is not None:
+        # ComfyUI loads it into its own environment, which has these packages.
+        result.hosted.setdefault("comfy", Use(plugin, 1))
+        for name in _WITH_COMFY & set(result.outside):
+            del result.outside[name]
     if "bpy" in result.hosted:
         for name in _ALSO_BLENDER & set(result.outside):
             result.hosted[name] = result.outside.pop(name)
     return result
+
+
+def _comfy_plugin(folder: Folder, path: str) -> bool:
+    return path.endswith("__init__.py") and "NODE_CLASS_MAPPINGS" in (folder.text(path) or "")
 
 
 def _own_modules(folder: Folder) -> set[str]:

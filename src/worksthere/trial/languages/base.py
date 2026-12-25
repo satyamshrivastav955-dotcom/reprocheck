@@ -12,8 +12,9 @@ from ..tree import Folder
 HOME = "/home/dev"
 # A program that is still running after so many seconds has started.
 START_SECONDS = 15.0
-# Checked by hand against the registries on 2026-12-24.
-BASE_IMAGE = "buildpack-deps:bookworm"
+# Checked by hand against the registries on 2026-12-25.  Ubuntu 24.04 is also what
+# "runs-on: ubuntu-latest" means, so it has the compilers that most projects are built with.
+BASE_IMAGE = "buildpack-deps:noble"
 
 
 @dataclass(frozen=True)
@@ -44,8 +45,9 @@ def readme_version(folder: Folder, name: str, number: str) -> str | None:
     readme = folder.first("README.md", "README.rst", "README.txt", "README", "readme.md")
     text = folder.text(readme) if readme else None
     match = re.search(
-        rf"\b(?:{name})(?:\s+versions?)?\s*\(?\s*(>=|≥|>)?(?:==?|~)?\s*v?({number})\b(\s*\+|"
-        r"\s*(?:or|and)\s+(?:higher|above|newer|later|up)|\s*-|\s*(?:/|,|and|or|to)\s*v?\d)?",
+        rf"\b(?:{name})(?:\s+versions?)?\s*[:=]?\s*\(?\s*(>=|≥|>)?(?:==?|~)?\s*v?({number})\b"
+        r"(\s*\+|\s*(?:or|and)\s+(?:higher|above|newer|later|up)|[ \t]*[-–][ \t]*v?\d|"  # noqa: RUF001
+        r"[ \t]*(?:/|,|and|or|to)[ \t]*v?\d)?",
         text or "",
         re.IGNORECASE,
     )
