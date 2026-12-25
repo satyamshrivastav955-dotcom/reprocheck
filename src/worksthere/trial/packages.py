@@ -1284,6 +1284,15 @@ def _system(e: Evidence) -> Cause | None:
     return None
 
 
+# Every Linux desktop has these, and Windows and macOS do not need them.
+_DESKTOP: Final[frozenset[str]] = frozenset(
+    """libasound2 libatk-bridge2.0-0 libatk1.0-0 libcups2 libdbus-1-3 libdrm2 libegl1 libfontconfig1
+    libfreetype6 libgbm1 libgl1 libgles2 libglib2.0-0 libgomp1 libice6 libnspr4 libnss3 libopengl0
+    libpulse0 libsm6 libx11-6 libxcb1 libxcomposite1 libxdamage1 libxext6 libxfixes3 libxkbcommon0
+    libxrandr2 libxrender1""".split()
+)
+
+
 def _tool_of_some(e: Evidence) -> Cause | None:
     """A compiler or another tool in a folder that only some computers have."""
 
@@ -1377,6 +1386,15 @@ def _system_cause(e: Evidence, miss: Miss, what: str, package: str) -> Cause:
         return Cause(
             "system-package",
             f"{needs}, as {documented} says.",
+            "known",
+            where=where,
+            subject=package,
+            repairs=repairs,
+        )
+    if package in _DESKTOP:
+        return Cause(
+            "system-package",
+            f"{needs}. A Linux desktop has it, a server needs: sudo apt install {package}",
             "known",
             where=where,
             subject=package,

@@ -36,7 +36,7 @@ too good to be a fair guess.
 | List | Projects | Command | Purpose |
 | --- | ---: | --- | --- |
 | [development.tsv](development.tsv) | 60 | `choose.py development --seed 1 --size 30` | Finding mistakes and fixing them. These results do not count. |
-| [practice.tsv](practice.tsv) | 60 | `choose.py practice --seed 3 --size 30` | The same, with projects that the tool had never met. |
+| [practice.tsv](practice.tsv) | 60 | `choose.py practice --seed 3 --size 30` | The same, with projects that the tool had never met. First run: 82% got an answer. |
 | [held-out.tsv](held-out.tsv) | 100 | `choose.py held-out --seed 2 --size 50` | The result that counts. |
 
 ## How it runs

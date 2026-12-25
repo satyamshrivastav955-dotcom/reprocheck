@@ -627,8 +627,8 @@ CASES = {
         PY,
         "ImportError: libGL.so.1: cannot open shared object file: No such file or directory",
         "system-package",
-        "It needs libGL.so.1, and nothing tells people to install it.",
-        "Mention it in the README: sudo apt install libgl1",
+        "It needs libGL.so.1. A Linux desktop has it, a server needs: sudo apt install libgl1",
+        fault="known",
     ),
     "header that a Python package needs": Case(
         {"requirements.txt": "PyAudio==0.2.14\n", "main.py": "import pyaudio\n"},
