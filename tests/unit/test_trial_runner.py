@@ -749,6 +749,24 @@ def test_when_most_tests_fail_something_around_them_is_missing(
     assert scripted(MemoryTree(PY), {"pytest": [some] * 4}).parts[0].verdict is Verdict.BROKEN
 
 
+def test_a_test_file_that_cannot_be_loaded_is_not_one_test(
+    scripted: Callable[..., Report],
+) -> None:
+    stopped = (
+        2,
+        "ERROR tests/test_a.py - RuntimeError: no\n"
+        "!!!!!!!! Interrupted: 1 error during collection !!!!!!!!\n"
+        "==== 1 error in 0.28s ====\n",
+    )
+
+    part = scripted(MemoryTree(PY), {"pytest": [stopped] * 4}).parts[0]
+
+    assert part.verdict is Verdict.UNKNOWN
+    assert part.headline == (
+        "1 test file could not be loaded, so no test ran, and the reason is not clear."
+    )
+
+
 def test_an_add_on_for_comfyui_is_used_without_building_it(
     scripted: Callable[..., Report],
 ) -> None:

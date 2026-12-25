@@ -660,6 +660,18 @@ CASES = {
         "It needs PostgreSQL on port 5432, and nothing tells people to start it.",
         "Mention PostgreSQL in the README, or add a compose.yml that starts it.",
     ),
+    "variable that the project's own commands set": Case(
+        {
+            **PY,
+            ".railway/railway.py": "'migrate --url $DATABASE_URL'\n",
+            "app/db.py": "import os\n\nurl = os.environ['DATABASE_URL']\n",
+            "Taskfile.yml": "tasks:\n  test:\n    env:\n      DATABASE_URL: 'sqlite://'\n",
+        },
+        "E       ValueError: DATABASE_URL is not set\n==== 1 error in 0.10s ====\n",
+        "variable",
+        "app/db.py:3 needs the variable DATABASE_URL, as Taskfile.yml says.",
+        fault="known",
+    ),
     "database as Java says it": Case(
         {"pom.xml": "<project/>", "src/main/java/A.java": ""},
         "Caused by: org.postgresql.util.PSQLException: Connection to localhost:5432 refused. "
@@ -861,6 +873,15 @@ CASES = {
         {"CMakeLists.txt": "project(a)\nfind_package(Eigen3)\nfind_package(PNG REQUIRED)\n"},
         "CMake Warning at CMakeLists.txt:2 (find_package):\n  By not providing\n\n  Could not find "
         'a package configuration file provided by "Eigen3" with\n  any of the names\n\n\n'
+        "CMake Error at /usr/share/cmake/FindPackageHandleStandardArgs.cmake:230 (message):\n"
+        "  Could NOT find PNG (missing: PNG_LIBRARY PNG_PNG_INCLUDE_DIR)\n",
+        "system-package",
+        "It needs the library PNG, and nothing tells people to install it.",
+        step="build",
+    ),
+    "a library that CMake reports without stopping": Case(
+        {"CMakeLists.txt": "project(a CXX)\n", "a.cpp": ""},
+        "-- Could NOT find Eigen3 (missing: Eigen3_DIR)\n-- Using in-tree Eigen\n"
         "CMake Error at /usr/share/cmake/FindPackageHandleStandardArgs.cmake:230 (message):\n"
         "  Could NOT find PNG (missing: PNG_LIBRARY PNG_PNG_INCLUDE_DIR)\n",
         "system-package",

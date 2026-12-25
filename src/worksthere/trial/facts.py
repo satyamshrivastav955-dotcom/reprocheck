@@ -104,6 +104,12 @@ class Absent:
     rule: Rule | None = None
 
 
+_RUNS_COMMANDS: Final = re.compile(
+    r"^(?:[\w-]+/)?(?:GNUmakefile|[Mm]akefile|[Tt]askfile\.(?:dist\.)?ya?ml|\.?[Jj]ustfile|\.?mise\.toml|"
+    r"(?:docker-)?compose(?:\.[\w-]+)?\.ya?ml)$"
+)
+
+
 class Facts:
     """Lookups in one project, made only when a failure needs them."""
 
@@ -237,7 +243,18 @@ class Facts:
     def variable_documented(self, name: str) -> str | None:
         if name in self.example_variables:
             return self.here.full(self.env_example or "")
-        return self.documented(name)
+        return self.documented(name) or self._set_by(name)
+
+    def _set_by(self, name: str) -> str | None:
+        """The file with the project's own commands that gives a variable its value."""
+
+        given = re.compile(
+            rf"^[\s-]*(?:export\s+|\w+\s+-e\s+)?{re.escape(name)}\s*[:?]?[:=]", re.MULTILINE
+        )
+        for path in self.tree.entries:
+            if _RUNS_COMMANDS.search(path) and given.search(self.tree.text(path) or ""):
+                return path
+        return None
 
     # --- services --------------------------------------------------------------------
 

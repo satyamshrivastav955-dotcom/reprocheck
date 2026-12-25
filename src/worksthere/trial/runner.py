@@ -1050,6 +1050,7 @@ _ONLY_HERE: Final[frozenset[str]] = frozenset(
 )
 
 
+_STOPPED_EARLY: Final = re.compile(r"^!+ Interrupted: \d+ errors? during collection", re.MULTILINE)
 _NOTHING: Final = "was copied, and there was nothing to run."
 
 
@@ -1084,6 +1085,9 @@ def judge(tree: Tree, report: PartReport) -> None:
     if tests and counts is not None:
         some = f"{counts.failed:,} of {plural(counts.total, 'test')}"
         verb = "fails" if counts.failed == 1 else "fail"
+        if _STOPPED_EARLY.search(failed.output):
+            # Pytest counts files that it could not load as errors, and then runs no test.
+            some, verb = plural(counts.failed, "test file"), "could not be loaded, so no test ran"
         if report.blocked is not None:
             report.verdict = Verdict.UNKNOWN
             report.headline = f"{some} {verb}. {report.blocked.headline}"

@@ -2212,6 +2212,25 @@ tool: python -m venv /home/dev/venv
 imports: run-imports "import emoji"
 note: __init__.py runs only in ComfyUI, so it was not started.
 
+=== gradle project for an old java that its workflow builds with a new one
+--- build.gradle
+java { toolchain { languageVersion.set(JavaLanguageVersion.of(8)) } }
+--- gradlew
+--- .github/workflows/build.yml
+on: push
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: {java-version: '25'}
+      - run: ./gradlew build
+--- plan
+Java 25 · Gradle in gradle:jdk25
+test: ./gradlew build
+else: ./gradlew --no-daemon --console=plain assemble
+
 === extension of the Stable Diffusion web UI
 --- scripts/main.py
 import gradio as gr
