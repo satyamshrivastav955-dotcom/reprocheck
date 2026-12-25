@@ -1,0 +1,23 @@
+name: A wrong answer
+description: The check called a working project broken, missed a problem, or could not tell.
+labels: [wrong answer]
+body:
+  - type: input
+    id: project
+    attributes:
+      label: Which project?
+      description: A link, if it is public. If not, say what kind of project it is.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did it say, and what is true?
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: What does "worksthere log" print?
+      description: Please remove keys and passwords. The part around the error is enough.
+      render: text

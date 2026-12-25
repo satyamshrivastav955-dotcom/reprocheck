@@ -1,4 +1,6 @@
-# Supported platforms
+# Build tools it can compare
+
+`worksthere profiles` lists them. Every plan can be seen before it runs.
 
 ## P0 support
 
@@ -113,3 +115,24 @@ Local runs (`--local`) neither isolate the process nor enforce network isolation
 installs there go into a throwaway virtual environment instead of a user base. Installing unpinned
 requirements can work, but it does not establish locked dependency resolution or
 universal reproducibility.
+
+## Your own commands
+
+The `generic` profile takes its commands from a `worksthere.toml`:
+
+```toml
+[generic]
+image = "gcc:14"              # has to be installed already; it is never downloaded
+memory = "1g"                 # optional
+artifacts = ["out/app"]       # files or folders to compare
+
+[[generic.commands]]
+argv = ["make", "all"]
+phase = "verification"        # or "acquisition"
+network = false               # acquisition: true, verification: false, if left out
+purpose = "Build the project"
+timeout_seconds = 600
+env = { CC = "gcc" }
+```
+
+Use it with `worksthere plan . --profile generic`.

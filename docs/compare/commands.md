@@ -1,9 +1,7 @@
-# Command reference
+# Commands for comparing builds
 
-Install on Python 3.12 with `pip install .` (base CLI) or
-`pip install ".[terminal]"` (interactive workspace). From a checkout,
-`uv sync --locked --dev --extra terminal` installs the locked development tools.
-Use `worksthere --version`, `worksthere --help`, or any command's `--help`.
+`pip install "worksthere[terminal]"` adds the interactive session (`shell`). Every command here has
+its own `--help`. The everyday commands are on [another page](../commands.md).
 
 | Command | Purpose |
 | --- | --- |
@@ -19,7 +17,6 @@ Use `worksthere --version`, `worksthere --help`, or any command's `--help`.
 | `receipt validate FILE [--repository PATH]` | Integrity/invariants and optional source correspondence |
 | `receipt compare FIRST SECOND` | Changes and qualified recheck compatibility |
 | `pull [PATH]` | Download the image the plan needs, with Docker or Podman |
-| `doctor` | Executable capabilities; presence does not prove daemon availability |
 
 Execution options: `--profile python-uv|python-pip-editable|node-npm|python-build`,
 `--local`, `--backend docker|host`, `--approve`, `--approve-plan DIGEST`,
@@ -31,8 +28,7 @@ Docker is not installed. Artifacts are repeatable:
 Reporting commands accept `--format terminal|json|markdown` and `--output FILE`;
 `plan` and `doctor` offer terminal/JSON. Ordinary scan/run commands offer
 `--verbose`, `--plain`, `--color auto|always|never`, and `--fail-on SEVERITY`.
-Bare `worksthere` prints the welcome and exits 0; `worksthere shell` opens the
-prompt, and `--no-interactive` makes `shell` refuse to start. `NO_COLOR`/`TERM=dumb`
+`worksthere shell` opens the prompt, and `--no-interactive` makes `shell` refuse to start. `NO_COLOR`/`TERM=dumb`
 override color.
 JSON stdout contains one JSON document; execution review/progress uses stderr.
 Files are written atomically. Quote paths containing spaces.

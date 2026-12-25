@@ -1,12 +1,17 @@
 # Plan: finish and publish
 
-Written 2026-12-24. Status: started the same day on branch `worksthere-v1`. This replaces `archive/ROADMAP.md`.
+Written 2026-12-24, on branch `worksthere-v1`. This replaces `archive/ROADMAP.md`. The plan stays as it was
+written; this table says what became of it.
 
 | Phase | State |
 |---|---|
-| 0 Protect the work | Done locally; CI has not run because nothing is pushed |
-| 1 Honest clean room | Done; containers and Podman still need a check on a computer that has them |
-| 2 to 6 | Not started |
+| 0 Protect the work | Done |
+| 1 Honest clean room | Done, on Docker and Podman |
+| 2 One command and the new look | Done |
+| 3 Languages and diagnosis | Done; every language and cause is tried in real containers for every change |
+| 4 Prove it | [The study](../study/README.md) |
+| 5 Publish | Prepared: package, programs, action, site. See section 6 for what is still open |
+| 6 Later | Done: zip files, MCP server, badge, `worksthere fix` |
 
 The measurements in section 2 describe the version before phase 1.
 

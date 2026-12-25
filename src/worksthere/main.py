@@ -33,15 +33,15 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         print(f"worksthere {__version__}")
         return 0
-    if arguments[:1] in (["--help"], ["-h"], ["help"]):
-        from .helptext import HELP
-
-        print(HELP, end="")
-        return 0
     if arguments and arguments[0] in ADVANCED:
         from .cli import main as advanced
 
         return advanced(arguments)
+    if arguments[:1] == ["help"] or arguments[-1:] in (["--help"], ["-h"]):
+        from .helptext import HELP
+
+        print(HELP, end="")
+        return 0
     if not {"--json", "--plain"}.intersection(arguments) and _terminal():
         # Loading the rest takes a moment on a slow disk; show at once that it started.
         sys.stderr.write("  Reading the project\r")
