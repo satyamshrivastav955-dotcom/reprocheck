@@ -779,7 +779,7 @@ def _own_pip(part: Part, runner: str) -> str:
 _IMPORT: Final = (
     "exec('import sys, traceback\\nsys.path.insert(0, str())\\nbad = 0\\n"
     "for line in sys.argv[1:]:\\n try:\\n  exec(line, dict())\\n except BaseException:\\n"
-    "  bad = 1; print(chr(62) * 3, line, flush=True); traceback.print_exc()\\nsys.exit(bad)')"
+    "  bad = 1; print(chr(62) * 3, line, file=sys.stderr); traceback.print_exc()\\nsys.exit(bad)')"
 )
 # Longer commands are refused by Windows, and nobody could read them.
 _LONGEST: Final[int] = 12_000

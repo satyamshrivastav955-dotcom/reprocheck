@@ -129,7 +129,10 @@ def _projects_below(here: Folder) -> list[str]:
     )
     for path in folders:
         if path.count("/") > 2 or re.search(
-            r"(?:^|/)(?:docs?|examples?|samples?|vendor|third_party|node_modules|\..*)(?:/|$)", path
+            r"(?:^|/)(?:docs?|examples?|samples?|vendor|third_party|node_modules|msvs|msvc|"
+            r"vs\d+|visual-?studio|xcode|\..*)(?:/|$)",
+            path,
+            re.IGNORECASE,
         ):
             continue
         if any(path.startswith(parent + "/") for parent in found):
@@ -465,8 +468,10 @@ def _extra_language(name: str, version: str, here: Folder) -> list[str]:
     if name == "ruby":
         return ["apt-get install -y -qq ruby-full"]
     if name in {"bun", "deno"}:
-        package = f"{name}@{version}" if re.fullmatch(r"\d+\.\d+\.\d+", version) else name
-        return [f"command -v npm > /dev/null && npm install --global --silent {package} || true"]
+        install = "npm install --global --silent"
+        exact = f"{install} {name}@{version} || " if re.fullmatch(r"[\d.]+", version) else ""
+        # Not every version is on npm.
+        return [f"command -v npm > /dev/null && {{ {exact}{install} {name}; }} || true"]
     return []
 
 

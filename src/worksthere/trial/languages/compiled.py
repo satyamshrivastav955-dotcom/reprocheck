@@ -7,6 +7,7 @@ import re
 import shlex
 from collections.abc import Iterable
 from typing import Final
+from urllib.parse import unquote
 
 from ... import versions
 from ..plan import Part, Step
@@ -520,9 +521,34 @@ def c(folder: Folder, hint: str = "") -> Part | None:
         part.steps.append(Step("build", "make", "Makefile"))
         if test:
             part.steps.append(Step("test", f"make {test}", "Makefile"))
+    elif folder.first("SConstruct"):
+        part.manager, part.programs = "SCons", ("scons",)
+        part.packages.append("scons")
+        part.steps.append(Step("build", 'scons -j"$(nproc)"', "SConstruct", shown="scons"))
+    elif "ninja" in (folder.text("configure.py") or ""):
+        part.manager, part.programs = "Ninja", ("ninja",)
+        part.packages.append("ninja-build")
+        part.steps += [
+            Step("build", "python3 configure.py", "configure.py"),
+            Step("build", "ninja", "configure.py"),
+        ]
+    elif script := folder.first("build.sh", "compile.sh", "make.sh"):
+        part.manager, part.programs = "its own script", ("bash",)
+        part.steps.append(Step("build", f"bash {script}", script))
+    elif folder.top(*_OTHER_BUILD):
+        # What the compiler needs to be told is written in a file this tool cannot read.
+        return None
     else:
         return _plain_c(folder, part)
     return part
+
+
+_OTHER_BUILD: Final[tuple[str, ...]] = (
+    "configure.py", "build.py", "premake*.lua", "xmake.lua", "wscript", "WORKSPACE*",
+    "MODULE.bazel", "BUILD", "BUILD.bazel", "build.zig", "*.pro", "Jamroot*", "nob.c",
+    "conanfile.*", "vcpkg.json", "*.cbp", "*.uvprojx", "*.ioc", "platformio.ini", "Makefile.*",
+    "*.mk", "*.ino", "build.bat", "tup.config", "Tupfile", "BUILD.gn", "Android.bp",
+)  # fmt: skip
 
 
 # Headers and settings that only Windows programs with Visual Studio use.
@@ -546,17 +572,22 @@ def _visual_studio(folder: Folder) -> Part:
     )
     commands: list[str] = []
     count = 0
+    outside = ""
     for project in folder.match("*.vcxproj"):
         text = folder.text(project) or ""
         kinds = set(re.findall(r"<ConfigurationType>\s*(\w+)", text))
         inside = posixpath.dirname(project)
         files = [
-            posixpath.normpath(posixpath.join(inside, name.replace("\\", "/")))
+            posixpath.normpath(posixpath.join(inside, unquote(name).replace("\\", "/")))
             for name in re.findall(r"<ClCompile\s+Include=\"([^\"]+)\"", text)
         ]
         special = kinds - {"Application"} or re.search(
             r"<SubSystem>\s*Windows|<ProjectReference|<PackageReference|packages\.config", text
         )
+        for name in files:
+            # "../../Downloads/homework/main.cpp" exists on one computer only.
+            if posixpath.normpath(posixpath.join(folder.path, name)).startswith("../"):
+                outside = outside or f"{project} needs a file from outside the project: {name}"
         if special or any(name.startswith("../") or "$(" in name for name in files):
             commands = []
             break
@@ -566,6 +597,8 @@ def _visual_studio(folder: Folder) -> Part:
     sources = folder.match("*.c", "*.cpp", "*.cc", "*.cxx", "*.h", "*.hpp")
     if not commands or any(_ONLY_WINDOWS.search(folder.text(path) or "") for path in sources):
         part.refusal = "It is a C++ project for Visual Studio, and the clean room runs Linux."
+        if outside:
+            part.refusal = outside + "."
         return part
     shown = f"g++, {count} file{'s' if count != 1 else ''}"
     source = folder.match("*.vcxproj")[0]
@@ -608,16 +641,22 @@ def _plain_c(folder: Folder, part: Part) -> Part | None:
 _MAIN: Final = re.compile(r"\bmain\s*\(")
 
 
-def _each(part: Part, compiler: str, programs: list[tuple[list[str], bool]]) -> None:
+def _each(
+    part: Part,
+    compiler: str,
+    programs: list[tuple[list[str], bool]],
+    folders: Iterable[str] = (),
+) -> None:
     """One step that builds several programs, and files that belong to none."""
 
     commands = []
+    include = "".join(f" -I {shlex.quote(name)}" for name in folders)
     for number, (files, whole) in enumerate(programs[:60], 1):
         if whole:
-            commands.append(_compile(compiler, f"/tmp/program{number}", files))
+            commands.append(_compile(compiler, f"/tmp/program{number}", files, folders))
         else:
             names = " ".join(shlex.quote(name) for name in files)
-            commands.append(f"{compiler} -fsyntax-only {names}")
+            commands.append(f"{compiler}{include} -fsyntax-only {names}")
     count = sum(len(files) for files, _ in programs[:60])
     shown = f"{compiler}, {count} file{'s' if count != 1 else ''}"
     part.steps.append(Step("build", " && ".join(commands), programs[0][0][0], shown=shown))
@@ -634,9 +673,9 @@ def _nested_c(folder: Folder, part: Part) -> Part | None:
     compiler = "g++" if part.runtime == "C++" else "gcc"
     part.programs = (compiler,)
     mains = {path for path in files if _MAIN.search(folder.text(path) or "")}
+    headers = sorted({posixpath.dirname(path) or "." for path in folder.match("*.h", "*.hpp")})
     if len(mains) == 1:
-        headers = {posixpath.dirname(path) or "." for path in folder.match("*.h", "*.hpp")}
-        command = _compile(compiler, "/tmp/program", files, sorted(headers))
+        command = _compile(compiler, "/tmp/program", files, headers)
         count = f"{len(files)} file{'s' if len(files) != 1 else ''}"
         part.steps.append(Step("build", command, next(iter(mains)), shown=f"{compiler}, {count}"))
         return part
@@ -647,7 +686,7 @@ def _nested_c(folder: Folder, part: Part) -> Part | None:
             programs.append((here, True))
         else:
             programs += [([path], path in mains) for path in here]
-    _each(part, compiler, programs)
+    _each(part, compiler, programs, headers)
     return part
 
 
