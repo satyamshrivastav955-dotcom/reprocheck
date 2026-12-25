@@ -132,6 +132,11 @@ _PATTERNS: Final[tuple[tuple[str, re.Pattern[str]], ...]] = tuple(
             r"^(?P<user>\S+\.swift):(?P<line>\d+):\d+: error: cannot find (?:type )?"
             r"'(?P<name>[A-Z]\w*)' in scope",
         ),
+        # Docker, for a COPY of something that is not there
+        (
+            "file",
+            r"failed to calculate checksum of ref [^\n]*?: \"/?(?P<name>[^\"\n]+)\": not found",
+        ),
         ("file", r"Error when reading '(?P<name>[^'\n]+)': No such file"),
         (
             "dotnet",

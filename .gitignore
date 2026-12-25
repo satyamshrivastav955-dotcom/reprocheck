@@ -231,3 +231,6 @@ self-scan.json
 .worksthere/
 # Evidence written under the old project name.
 .reprocheck/
+
+# Copied from docs/ when the site is published
+site/demo.svg

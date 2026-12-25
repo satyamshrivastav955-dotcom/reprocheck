@@ -16,6 +16,9 @@ from pathlib import Path
 CELL, LINE, EDGE, BAR = 8.4, 19.0, 18.0, 34.0
 # Longer than this, nothing new but a counter appears.
 LONGEST_WAIT = 0.9
+# An answer stays long enough to read it.
+READING = 6.0
+PROMPT = "\x1b[1;32m$\x1b[0m "
 COLORS = {
     "31": "#ff7b72",
     "32": "#56d364",
@@ -108,7 +111,7 @@ def frames(path: Path) -> tuple[int, int, list[tuple[float, tuple]]]:
         waited = 0.0 if len(screen) != height or step < 0.07 else waited + step
         if waited > LONGEST_WAIT:
             step = 0.0
-        now += min(step, 1.6)
+        now += READING if text == PROMPT and shown else min(step, 1.6)
         if shown and (screen == shown[-1][1] or now - shown[-1][0] < 0.04):
             shown[-1] = (shown[-1][0], screen)
         else:
