@@ -101,7 +101,7 @@ def _names(value: Any) -> list[str]:
 def requirement_name(line: str) -> str | None:
     """The normalized project name in a requirement line."""
 
-    line = line.split("#", 1)[0].strip()
+    line = re.split(r"(?:^|\s)#", line, maxsplit=1)[0].strip()
     match = re.match(r"([A-Za-z0-9][A-Za-z0-9._-]*)\s*(?:\[|[<>=!~;@ ]|$)", line)
     if match is not None:
         return normalized(match[1])
@@ -258,7 +258,16 @@ class Project:
             add([item], "environment.yml")
         for section in _ini(self.folder.text("tox.ini")).values():
             add((section.get("deps") or "").splitlines(), "tox.ini")
+        # Such as requirements_demo.txt, which the README tells people to install for a part.
+        for name in self.folder.match("*requirements*.txt", "requirements/*.txt"):
+            add(self._lines(name), name)
         return found
+
+    def line_of(self, name: str, package: str) -> str:
+        """How a requirements file asks for a package, with the version or the address."""
+
+        lines = (re.split(r"\s#", line)[0].strip() for line in self._lines(name))
+        return next((line for line in lines if requirement_name(line) == package), package)
 
     def _lines(self, name: str, depth: int = 0) -> list[str]:
         """The lines of a requirements file, following ``-r other.txt``."""
@@ -318,12 +327,12 @@ def _setup_extras(text: str) -> dict[str, list[str]]:
     return {}
 
 
-def _conda_file(folder: Folder) -> str | None:
+def conda_file(folder: Folder) -> str | None:
     return folder.first("environment.yml", "environment.yaml", "conda.yml", "conda.yaml")
 
 
 def _conda_packages(folder: Folder) -> list[str]:
-    name = _conda_file(folder)
+    name = conda_file(folder)
     data = folder.yaml(name) if name else None
     items = data.get("dependencies") if isinstance(data, dict) else None
     found: list[str] = []
@@ -490,7 +499,7 @@ def _manager(project: Project) -> str:
         return "uv"
     if project.table and not project.packaged and not project.requirements:
         return "uv"
-    if _conda_file(folder) and not project.requirements and not project.packaged:
+    if conda_file(folder) and not project.requirements and not project.packaged:
         return "conda"
     tests = project.test_extras() or project.test_requirements
     if not tests and _hatch_test(project):
@@ -683,7 +692,7 @@ def _tox(project: Project, part: Part) -> str:
 
 
 def _conda(project: Project, part: Part) -> str:
-    name = _conda_file(project.folder) or "environment.yml"
+    name = conda_file(project.folder) or "environment.yml"
     part.prepare.append(
         "curl -fsSL https://micro.mamba.pm/api/micromamba/linux-$(dpkg --print-architecture "
         "| sed 's/amd64/64/;s/arm64/aarch64/')/latest | tar -xj -C /usr/local bin/micromamba"
@@ -1015,4 +1024,12 @@ LANGUAGE: Final = Language(
     loose=True,
 )
 
-__all__ = ["ENTRY_POINTS", "LANGUAGE", "Project", "image_for", "recipe", "requirement_name"]
+__all__ = [
+    "ENTRY_POINTS",
+    "LANGUAGE",
+    "Project",
+    "conda_file",
+    "image_for",
+    "recipe",
+    "requirement_name",
+]

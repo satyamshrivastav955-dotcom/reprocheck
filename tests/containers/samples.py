@@ -1427,6 +1427,34 @@ C = [
     ),
     Sample(
         "c",
+        "exercises in folders",
+        {
+            "week 1/hello world.c": '#include <stdio.h>\n\nint main(void) { puts("hi"); }\n',
+            "week 2/main.c": '#include "sum.h"\n\nint main(void) { return sum(1, -1); }\n',
+            "week 2/sum.c": '#include "sum.h"\n\nint sum(int a, int b) { return a + b; }\n',
+            "week 2/sum.h": "int sum(int a, int b);\n",
+        },
+        headline="A fresh clone builds. It has no tests.",
+    ),
+    Sample(
+        "c",
+        "visual-studio",
+        {
+            "Homework.sln": "Microsoft Visual Studio Solution File, Format Version 12.00\n",
+            "Lab 1/Lab 1.vcxproj": (
+                "<Project>\n<ConfigurationType>Application</ConfigurationType>\n"
+                '<ItemGroup><ClCompile Include="main.cpp" /></ItemGroup>\n</Project>\n'
+            ),
+            "Lab 1/main.cpp": (
+                "#include <iostream>\nusing namespace std;\n\nint main()\n{\n"
+                '    cout << "hi" << endl;\n    system("pause");\n}\n'
+            ),
+        },
+        headline="A fresh clone builds. It has no tests.",
+        notes=("built with g++ and not with Visual Studio",),
+    ),
+    Sample(
+        "c",
         "header-not-committed",
         {
             ".gitignore": "*.o\nsettings.h\n",

@@ -715,6 +715,9 @@ class _Attempt:
             raise _Restart(_needs_python(cause, repair.values, version), "python", version)
         if repair.kind == "install":
             return self._add_packages(cause, *repair.values)
+        if repair.kind == "variable":
+            self.env.update(value.partition("=")[::2] for value in repair.values)
+            return True
         if repair.kind == "admin" and isinstance(room, ContainerRoom):
             return all(
                 room.run(
@@ -858,7 +861,8 @@ class _Attempt:
             tested = [result.counts for result in report.results if result.counts is not None]
             for counts in tested:
                 report.counts = counts if report.counts is None else report.counts + counts
-        report.no_tests = self.no_tests
+        # One command that finds nothing does not hide the tests of another one.
+        report.no_tests = self.no_tests and report.counts is None
         judge(self.tree, report)
 
 

@@ -29,7 +29,8 @@ from .rooms import Outcome
 class Repair:
     """A change to the copy in the clean room, to see whether the project works then."""
 
-    # packages, run, admin, project, files, service, screen, version, python-for or install
+    # packages, run, admin, project, files, service, screen, version, python-for, install or
+    # variable
     kind: str
     values: tuple[str, ...] = ()
     service: Service | None = None
@@ -405,7 +406,30 @@ def _hardware(e: Evidence) -> Cause | None:
     return None
 
 
+def _apple(e: Evidence) -> Cause | None:
+    """Apple's MLX comes without its main part when it is installed on Linux."""
+
+    if not _starts(e.output, r"\S*ImportError: libmlx\.so: cannot open shared object file"):
+        return None
+    from .packages import python_repair
+
+    return _room(
+        "apple",
+        "It uses MLX, which is made for Macs. On Linux, MLX needs the package mlx-cpu too.",
+        repairs=python_repair(e, "mlx[cpu]"),
+    )
+
+
 def _visual_studio(e: Evidence) -> Cause | None:
+    if e.part.manager == "Visual Studio":
+        # Only a file that is not in git stops people with Visual Studio as well.
+        absent = _missing_file(e)
+        if absent is not None and absent.id == "not-committed":
+            return absent
+        return _room(
+            "visual-studio",
+            "It is made for Visual Studio, and the compiler of the clean room cannot build it.",
+        )
     if _starts(
         e.output,
         r"error MSB4278:",
@@ -1431,6 +1455,7 @@ def _rules() -> Iterator[Rule]:
     yield from (_memory, _disk, _line_endings, _interpreter, _not_executable, _docker, _hardware)
     yield from (
         _compiler_words,
+        _apple,
         _visual_studio,
         _older_here,
         _playwright,
@@ -1438,7 +1463,7 @@ def _rules() -> Iterator[Rule]:
         _screen,
         _login,
     )
-    yield from (*cells.RULES, _missing_file)
+    yield from (*cells.RULES, _crash, _missing_file)
     yield from (*packages.FIRST, *changes.RULES, *packages.RULES)
     yield from (
         _service,
@@ -1450,6 +1475,7 @@ def _rules() -> Iterator[Rule]:
         _unbuilt,
         _time,
         _network,
+        _beside,
         _nothing_there,
     )
     yield from (changes.own_name, packages.compile_error, cells.cell_error)
@@ -1459,7 +1485,7 @@ def _nothing_there(e: Evidence) -> Cause | None:
     """A file that the project itself opens and that is nowhere to be found."""
 
     if e.partly:
-        return None
+        return _tests_lack_files(e)
     for miss in e.misses:
         if miss.kind != "file" or not e.candidates(miss):
             continue
@@ -1480,6 +1506,75 @@ def _nothing_there(e: Evidence) -> Cause | None:
     return None
 
 
+def _tests_lack_files(e: Evidence) -> Cause | None:
+    """At least half of the tests that fail look for files that nobody else has."""
+
+    failed = e.counts.failed if e.counts is not None else 0
+    lacking = len(re.findall(r"^E\s+FileNotFoundError: ", e.output, re.MULTILINE))
+    names = list(
+        dict.fromkeys(
+            relative(miss.name, e.project)
+            for miss in e.misses
+            if miss.kind == "file" and miss.name.startswith(e.project + "/")
+        )
+    )
+    names = [name for name in names if name not in e.facts.tree.entries]
+    if not names or lacking * 2 < failed:
+        return None
+    others = f", and {len(names) - 1} more like it" if len(names) > 1 else ""
+    return Cause(
+        "missing-file",
+        f"{lacking} of {failed} failing tests need files that are not in the project.",
+        details=(f"The first one is {names[0]}{others}.",),
+        fix=("Add the files, or skip these tests where the files are absent.",),
+        subject=names[0],
+    )
+
+
+def _crash(e: Evidence) -> Cause | None:
+    """A mistake that ends a Go program at once, so that no test is named."""
+
+    match = _starts(
+        e.output,
+        r"^fatal error: (?P<why>stack overflow|concurrent map [\w ]+|"
+        r"all goroutines are asleep[^\n]*)",
+    )
+    if match is None or e.step.name != "test":
+        return None
+    started = re.findall(r"^=== RUN +(\S+)", e.output[: match.start()], re.MULTILINE)
+    return Cause(
+        "crash",
+        f"A test ends the whole program: {match['why']}.",
+        details=(f"The last test that started is {started[-1]}.",) if started else (),
+        subject=match["why"],
+    )
+
+
+def _beside(e: Evidence) -> Cause | None:
+    """A Makefile that needs the folder of another project next to this one."""
+
+    match = _starts(e.output, r"No rule to make target '(?P<name>[^'\n]+)', needed by")
+    path = e.facts.here.first("Makefile", "makefile", "GNUmakefile")
+    if match is None or path is None:
+        return None
+    text = e.facts.here.text(path) or ""
+    for number, line in enumerate(text.splitlines(), 1):
+        found = re.match(r"\s*\w+\s*[:?]?=\s*(\.\./[\w./-]+)", line)
+        if found is None:
+            continue
+        target = posixpath.normpath(posixpath.join(e.facts.folder, found[1]))
+        if target.startswith("../"):
+            where = e.facts.tree.spot(e.facts.here.full(path), number)
+            return Cause(
+                "outside",
+                f"{where} needs {found[1]}, which is outside the project.",
+                fix=(f"Move what is needed from {found[1]} into the project.",),
+                where=where,
+                subject=found[1],
+            )
+    return None
+
+
 def diagnose(evidence: Evidence) -> Cause | None:
     """The reason for a failure, or ``None`` when nothing proves one."""
 
@@ -1493,7 +1588,7 @@ def diagnose(evidence: Evidence) -> Cause | None:
 # --- without an explanation ------------------------------------------------------------
 
 _NOISE: Final = re.compile(
-    r"^\s*(?:=+ .* =+$|npm (?:error|ERR!) (?:A complete log|This is related|\s*$|Lifecycle|"
+    r"^\s*(?:[✔✓] |=+ .* =+$|npm (?:error|ERR!) (?:A complete log|This is related|\s*$|Lifecycle|"
     r"code (?:ELIFECYCLE|\d+)|errno|"
     r"command|path|workspace|location|at |node v|cwd)|error Command failed|"
     r"info Visit|make(?:\[\d+\])?: \*\*\*|"

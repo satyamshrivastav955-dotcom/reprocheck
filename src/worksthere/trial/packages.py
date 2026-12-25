@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import posixpath
 import re
+import shlex
 import sys
 from collections.abc import Callable
 from dataclasses import replace
@@ -14,7 +15,7 @@ from .. import versions
 from .causes import Cause, Edit, Evidence, Repair, literal_use
 from .languages.base import listed
 from .languages.node import dependencies, manager_of, package_of_script
-from .languages.python import Project
+from .languages.python import Project, conda_file
 from .missing import Miss, relative
 from .pyimports import (
     HOSTS,
@@ -635,6 +636,8 @@ def python_fix(e: Evidence, *packages: str, test: bool) -> str:
     )
     if lists:
         return f"Add {plain} to {e.facts.here.full(lists[0])}."
+    if e.part.manager == "conda" and (listing := conda_file(e.facts.here)):
+        return f"Add {plain} to {e.facts.here.full(listing)}."
     if project.table:
         quoted = listed([f'"{name.strip(chr(34))}"' for name in packages])
         return f"Add {quoted} to dependencies in pyproject.toml."
@@ -648,7 +651,7 @@ def python_fix(e: Evidence, *packages: str, test: bool) -> str:
 def python_edits(e: Evidence, *packages: str, test: bool) -> tuple[Edit, ...]:
     """The same suggestion for ``worksthere fix``, when no command does it."""
 
-    if e.part.manager in {"uv", "poetry", "pdm", "pipenv"}:
+    if e.part.manager in {"uv", "poetry", "pdm", "pipenv", "conda"}:
         return ()
     project = Project(e.facts.here)
     lists = (
@@ -828,13 +831,16 @@ def _python_package(
 
     test = bool(re.search(r"(?:^|/)(?:tests?|conftest)", where))
     if place and re.search(r"extra$|group$|\.txt$|tox\.ini", place):
+        asked = package
+        if place.endswith(".txt"):
+            asked = Project(e.facts.here).line_of(place, normalized(package))
         return Cause(
             "not-installed",
             f"{where or 'The project'} needs {package}, which only {place} installs.",
             "known",
             where=where,
             subject=package,
-            repairs=python_repair(e, package),
+            repairs=python_repair(e, shlex.quote(asked)),
         )
     if place:
         return None
@@ -1580,6 +1586,9 @@ _COMPILE: Final[tuple[re.Pattern[str], ...]] = tuple(
         r"^(?:\./)?(?P<file>[\w./-]+\.go):(?P<line>\d+):\d+: (?P<text>[^\n]+)",
         r"^(?:\[ERROR\] )?(?P<file>[\w./-]+\.java):\[?(?P<line>\d+)(?:,\d+\])?:? (?:error: )?"
         r"(?P<text>[^\n]+)",
+        # Next.js puts the place on a line of its own.
+        r"^(?:\./)?(?P<file>[^\s:]+\.[cm]?[jt]sx?):(?P<line>\d+):\d+\n"
+        r"(?P<text>(?:Type error|Syntax Error|Error|Parsing|Export|Ecmascript)[^\n]*)",
         r"^e: (?:file://)?(?P<file>\S+\.kts?):(?P<line>\d+):\d+ (?P<text>[^\n]+)",
         r"File \"(?P<file>[^\"\n]+)\", line (?P<line>\d+)\n(?:[^\n]*\n){1,3}?"
         r"(?P<text>(?:SyntaxError|IndentationError|TabError): [^\n]+)",

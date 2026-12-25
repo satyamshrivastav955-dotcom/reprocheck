@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import posixpath
 import re
+import shlex
+from collections.abc import Iterable
 from typing import Final
 
 from ... import versions
@@ -387,14 +389,7 @@ def dotnet(folder: Folder, hint: str = "") -> Part | None:
     if not solutions and not projects:
         return None
     if not projects and folder.match("*.vcxproj"):
-        return Part(
-            folder=folder.path,
-            language="dotnet",
-            runtime="Visual Studio",
-            manager="",
-            image="",
-            refusal="It is a C++ project for Visual Studio, and the clean room runs Linux.",
-        )
+        return _visual_studio(folder)
     targets = frameworks(folder)
     request = versions.dotnet_version(folder, targets)
     number = versions.dotnet_version(_Hint(hint)) if hint else None
@@ -530,34 +525,135 @@ def c(folder: Folder, hint: str = "") -> Part | None:
     return part
 
 
+# Headers and settings that only Windows programs with Visual Studio use.
+_ONLY_WINDOWS: Final = re.compile(
+    r"^\s*#\s*include\s*[<\"](?:windows|winsock2?|ws2tcpip|conio|tchar|direct|io|process|atl\w+|"
+    r"afx\w*|d3d\w*|d2d1|dxgi\w*|comdef|shlobj\w*|commctrl|psapi|tlhelp32|SDKDDKVer|graphics)\.h",
+    re.IGNORECASE | re.MULTILINE,
+)
+
+
+def _visual_studio(folder: Folder) -> Part:
+    """Console programs of Visual Studio are often plain C++, which every compiler can build."""
+
+    part = Part(
+        folder=folder.path,
+        language="dotnet",
+        runtime="C++",
+        manager="Visual Studio",
+        image=BASE_IMAGE,
+        programs=("g++",),
+    )
+    commands: list[str] = []
+    count = 0
+    for project in folder.match("*.vcxproj"):
+        text = folder.text(project) or ""
+        kinds = set(re.findall(r"<ConfigurationType>\s*(\w+)", text))
+        inside = posixpath.dirname(project)
+        files = [
+            posixpath.normpath(posixpath.join(inside, name.replace("\\", "/")))
+            for name in re.findall(r"<ClCompile\s+Include=\"([^\"]+)\"", text)
+        ]
+        special = kinds - {"Application"} or re.search(
+            r"<SubSystem>\s*Windows|<ProjectReference|<PackageReference|packages\.config", text
+        )
+        if special or any(name.startswith("../") or "$(" in name for name in files):
+            commands = []
+            break
+        if files:
+            commands.append(_compile("g++", f"/tmp/program{len(commands) + 1}", files))
+            count += len(files)
+    sources = folder.match("*.c", "*.cpp", "*.cc", "*.cxx", "*.h", "*.hpp")
+    if not commands or any(_ONLY_WINDOWS.search(folder.text(path) or "") for path in sources):
+        part.refusal = "It is a C++ project for Visual Studio, and the clean room runs Linux."
+        return part
+    shown = f"g++, {count} file{'s' if count != 1 else ''}"
+    source = folder.match("*.vcxproj")[0]
+    part.steps.append(Step("build", " && ".join(commands), source, shown=shown))
+    part.notes.append("It was built with g++ and not with Visual Studio.")
+    return part
+
+
+def _compile(compiler: str, output: str, files: list[str], folders: Iterable[str] = ()) -> str:
+    """The command for one program, whose files may have a space in their names."""
+
+    # The name of a file must not look like an option.
+    names = " ".join(shlex.quote(f"./{name}" if name[0] == "-" else name) for name in files)
+    include = "".join(f" -I {shlex.quote(name)}" for name in folders)
+    return f"{compiler}{include} -o {output} {names} -lm -pthread"
+
+
 def _plain_c(folder: Folder, part: Part) -> Part | None:
     """C files without a build tool: one program, or one program per file."""
 
     files = [path for path in folder.match("*.c", "*.cpp", "*.cc", "*.cxx") if "/" not in path]
     if not files:
-        return None
-    mains = [p for p in files if re.search(r"\bmain\s*\(", folder.text(p) or "")]
+        return _nested_c(folder, part)
+    mains = [p for p in files if _MAIN.search(folder.text(p) or "")]
     cpp = part.runtime == "C++"
     compiler = "g++" if cpp else "gcc"
     part.programs = (compiler,)
-    libraries = " -lm -pthread"
     if len(mains) == 1:
-        command = f"{compiler} -o /tmp/program {' '.join(files)}{libraries}"
+        command = _compile(compiler, "/tmp/program", files)
         part.steps.append(Step("build", command, mains[0], shown=f"{compiler} {' '.join(files)}"))
         texts = [folder.text(path) or "" for path in files]
         plain = re.search(r"\bmain\s*\(\s*(?:void)?\s*\)", folder.text(mains[0]) or "")
         if plain and not any(_WINDOW.search(text) for text in texts):
             part.steps.append(start("/tmp/program", mains[0], "the program", advisory=True))
         return part
-    each = " && ".join(
-        f"{compiler} -o /tmp/{posixpath.basename(name)}.out {name}{libraries}"
-        if name in mains
-        else f"{compiler} -c -o /tmp/{posixpath.basename(name)}.o {name}"
-        for name in files[:60]
-    )
-    count = f"{len(files)} file{'s' if len(files) != 1 else ''}"
-    part.steps.append(Step("build", each, files[0], shown=f"{compiler}, {count}"))
+    _each(part, compiler, [([name], name in mains) for name in files])
     return part
+
+
+_MAIN: Final = re.compile(r"\bmain\s*\(")
+
+
+def _each(part: Part, compiler: str, programs: list[tuple[list[str], bool]]) -> None:
+    """One step that builds several programs, and files that belong to none."""
+
+    commands = []
+    for number, (files, whole) in enumerate(programs[:60], 1):
+        if whole:
+            commands.append(_compile(compiler, f"/tmp/program{number}", files))
+        else:
+            names = " ".join(shlex.quote(name) for name in files)
+            commands.append(f"{compiler} -fsyntax-only {names}")
+    count = sum(len(files) for files, _ in programs[:60])
+    shown = f"{compiler}, {count} file{'s' if count != 1 else ''}"
+    part.steps.append(Step("build", " && ".join(commands), programs[0][0][0], shown=shown))
+
+
+def _nested_c(folder: Folder, part: Part) -> Part | None:
+    """Files in folders: one program for all of them, or exercises in a folder each."""
+
+    files = [
+        path for path in folder.match("*.c", "*.cpp", "*.cc", "*.cxx") if not _NOT_OURS.search(path)
+    ]
+    if not files:
+        return None
+    compiler = "g++" if part.runtime == "C++" else "gcc"
+    part.programs = (compiler,)
+    mains = {path for path in files if _MAIN.search(folder.text(path) or "")}
+    if len(mains) == 1:
+        headers = {posixpath.dirname(path) or "." for path in folder.match("*.h", "*.hpp")}
+        command = _compile(compiler, "/tmp/program", files, sorted(headers))
+        count = f"{len(files)} file{'s' if len(files) != 1 else ''}"
+        part.steps.append(Step("build", command, next(iter(mains)), shown=f"{compiler}, {count}"))
+        return part
+    programs: list[tuple[list[str], bool]] = []
+    for place in dict.fromkeys(posixpath.dirname(path) for path in files):
+        here = [path for path in files if posixpath.dirname(path) == place]
+        if len(mains & set(here)) == 1:
+            programs.append((here, True))
+        else:
+            programs += [([path], path in mains) for path in here]
+    _each(part, compiler, programs)
+    return part
+
+
+_NOT_OURS: Final = re.compile(
+    r"(?:^|/)(?:vendor|third_party|thirdparty|external|extern|deps|node_modules|build|\.\w[^/]*)/"
+)
 
 
 C: Final = Language(

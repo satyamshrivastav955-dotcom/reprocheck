@@ -545,6 +545,24 @@ def _no_default(e: Evidence) -> Cause | None:
     )
 
 
-RULES: Final = (_drift, _lacks, _no_default)
+def _security_warning(e: Evidence) -> Cause | None:
+    """NuGet learns about a security problem, and from that day nobody can build."""
+
+    match = re.search(
+        r"error (NU190[1-4]): Warning As Error: Package '([\w.-]+)' ([\w.-]+) has a known", e.output
+    )
+    if match is None:
+        return None
+    return Cause(
+        "dependency-changed",
+        f"NuGet now warns about a security problem in {match[2]} {match[3]}, and the project "
+        "treats warnings as errors.",
+        fix=(f"Update {match[2]}, or let the project build with the warning {match[1]}.",),
+        subject=match[2],
+        repairs=(Repair("variable", ("NuGetAudit=false",)),),
+    )
+
+
+RULES: Final = (_drift, _lacks, _no_default, _security_warning)
 
 __all__ = ["RULES", "own_name"]

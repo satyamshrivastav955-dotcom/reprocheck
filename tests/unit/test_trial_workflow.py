@@ -397,6 +397,8 @@ def test_a_job_that_runs_a_part_of_the_tests() -> None:
     text = "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps: [{run: '%s'}]\n"
     assert is_partial(jobs({"ci.yml": text % "cargo test -p core"})[0])
     assert is_partial(jobs({"ci.yml": text % "pytest -k fast"})[0])
+    assert is_partial(jobs({"ci.yml": text % "cargo test pass"})[0])
+    assert not is_partial(jobs({"ci.yml": text % "cargo test --workspace"})[0])
     assert not is_partial(jobs({"ci.yml": text % "python -m pytest"})[0])
 
 

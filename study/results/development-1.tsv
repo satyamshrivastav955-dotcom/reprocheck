@@ -1,0 +1,61 @@
+project	language	group	verdict	minutes	reached	reason	headline
+Tautulli/Tautulli	Python	known	works	1.0	1556 tests		A fresh clone installs and passes its tests.
+nghuyong/WeiboSpider	Python	known	works	0.5	imports		A fresh clone installs, and everything it imports is there. It has no tests.
+emcf/engshell	Python	known	broken	1.0	imports	variable	A fresh clone does not start.
+vinyzu-archive/Botright	Python	known	broken	0.4	nothing	conflict	A fresh clone cannot be installed.
+vyperlang/vyper	Python	known	works	6.3	14522 tests		A fresh clone installs and passes its tests.
+openai/evals	Python	known	broken	0.9	install	no-such-version	A fresh clone cannot be installed.
+scikit-rf/scikit-rf	Python	known	works	13.0	3366 tests		A fresh clone installs and passes its tests.
+godotengine/godot-blender-exporter	Python	known	broken	0.4	install	missing-file	A fresh clone misses a package it imports.
+dmno-dev/varlock	TypeScript	known	works	2.7	test		A fresh clone installs, builds and passes its tests.
+ZuodaoTech/everyone-can-use-english	TypeScript	known	works	1.4	install		A fresh clone installs. It has no tests.
+piskelapp/piskel	TypeScript	known	unknown	11.8	build	(browser)	It needs a web browser, which the clean room does not have.
+HeyPuter/puter	TypeScript	known	crashed				exit code -1 stopped after 2700 seconds
+ertdfgcvb/play.core	JavaScript	known	works	0.2	44 tests		A fresh clone passes its tests.
+backmeupplz/voicy	JavaScript	known	unknown	0.6	install		npx tsc --noEmit failed, and the reason is not clear.
+gruntjs/grunt-contrib-compass	JavaScript	known	unknown	0.3	install		npm test failed, and the reason is not clear.
+gajus/surgeon	JavaScript	known	unknown	1.0	build		npm test failed, and the reason is not clear.
+CleanroomMC/Cleanroom	Java	known	unknown	0.3	nothing		./gradlew assemble failed, and the reason is not clear.
+eclipse-ditto/ditto	Java	known	unknown	20.3	nothing	(timeout)	It was still running after 20 minutes, so it was stopped.
+F6JO/RouteVulScan	Java	known	works	0.3	build		A fresh clone builds. It has no tests.
+huandu/facebook	Go	known	works	0.6	24 tests		A fresh clone builds and passes its tests.
+timelinize/timelinize	Go	known	broken	2.3	install	system-package	A fresh clone cannot be built.
+JelteF/derive_more	Rust	known	broken	0.4	install	compile-error	A fresh clone cannot be built.
+cobalt-org/liquid-rust	Rust	known	works	0.9	2632 tests		A fresh clone installs and passes its tests.
+sfztools/sfizz	C++	known	works	12.4	825 tests		A fresh clone builds and passes its tests.
+moverest/wl-kbptr	C	known	unknown	0.2	nothing		meson setup build failed, and the reason is not clear.
+jxlpzqc/TMSpeech	C#	known	unknown	0.4	install		dotnet build --no-restore failed, and the reason is not clear.
+laravel/slack-notification-channel	PHP	known	works	0.6	136 tests		A fresh clone installs and passes its tests.
+mhyrr/sketchup-mcp	Ruby	known	works	0.4	imports		A fresh clone installs, and everything it imports is there. It has no tests.
+theapache64/stackzy	Kotlin	known	broken	2.8	build	runtime-version	A fresh clone does not pass its tests.
+dataquestio/solutions	Jupyter Notebook	known	broken	1.4	imports	undeclared missing-file notebook-error	A fresh clone cannot run 10 of its 10 notebooks.
+sefadogann/noto-multilanguage	Python	small	broken	0.7	imports	undeclared	A fresh clone does not work without changes.
+shiyuanyou/AI-Shovel-Index	Python	small	unknown	0.7	install	(browser)	28 of 65 tests fail. It needs a web browser, which the clean room does not have.
+AmmarYasser455/ovc	Python	small	works	2.2	194 tests		A fresh clone installs and passes its tests.
+cpark88/SyNCRec	Python	small	broken	0.3	nothing	no-such-version	A fresh clone cannot be installed.
+QiaoLiuHit/PPIFuse	Python	small	broken	1.5	imports	undeclared	A fresh clone does not start.
+ramSeraph/indian_cadastrals	Python	small	broken	0.3	start	undeclared	A fresh clone does not work without changes.
+IhtishamAliii/sublime-patcher	Python	small	broken	0.7	start	undeclared	A fresh clone does not work without changes.
+ciga2011/ComfyUI-PromptOptimizer	Python	small	broken	0.3	imports	undeclared	A fresh clone does not work without changes.
+Kritzkingvoid/Prescripts	JavaScript	small	works	0.0	nothing		Every file that the pages use is there.
+Sanskargupta0/Studdy-Buddy	JavaScript	small	broken	0.8	nothing	conflict	A fresh clone cannot be installed.
+Aierwd312/firedouyin	JavaScript	small	unknown	0.2	nothing		node --check 抖音.js failed, and the reason is not clear.
+mokimoko/SillyTavern-UIBedazzler	JavaScript	small	unknown	0.1	nothing		node index.js failed, and the reason is not clear.
+aradhyapavan/markdown-editor	JavaScript	small	works	0.3	start		A fresh clone installs and starts. It has no tests.
+simbovk/FaceKD	Jupyter Notebook	small	broken	1.9	imports	undeclared run-first	A fresh clone does not start.
+VidhiShah100/Implementation-of-various-ML-Models	Jupyter Notebook	small	broken	2.3	imports	undeclared missing-file	A fresh clone cannot run 2 of its 2 notebooks.
+YuchengWang/OptionAnalyze	Jupyter Notebook	small	broken	0.9	imports	undeclared notebook-error (variable)	A fresh clone cannot run 2 of its 2 notebooks.
+Kishankumar1328/covid-analysis-statewise	Jupyter Notebook	small	broken	0.5	imports	undeclared notebook-error	A fresh clone cannot run its notebook.
+vectrix-space/sync	Java	small	works	2.3	1243 tests		A fresh clone builds and passes its tests.
+SL1dee36/life-is-support	Java	small	works	0.1	build		A fresh clone builds. It has no tests.
+Young5566/my-agi	Java	small	broken	0.1	nothing	not-executable runtime-version	A fresh clone cannot be built.
+adicodeswell/Bittorrent-Client	Java	small	works	0.3	25 tests		A fresh clone builds and passes its tests.
+ikuzweelisa/code-editor	TypeScript	small	works	0.4	build		A fresh clone installs and builds. It has no tests.
+GUAPIXIA/qingyu	TypeScript	small	broken	3.4	build	not-committed	A fresh clone does not pass its tests.
+steel-dev/browserbench	TypeScript	small	works	0.1	build		A fresh clone installs and builds. It has no tests.
+metasplits/Injecting-a-class-without-using-DLL	C++	small	broken	0.0	nothing	windows-only	A fresh clone cannot be built.
+QQxiaoming/rg35xx-app-DinguxCommander	C++	small	unknown	0.0	nothing		make failed, and the reason is not clear.
+weespin/RomeoIsUltrawide	C	small	broken	0.1	install	compile-error	A fresh clone cannot be built.
+Mohsen-malekifard/CS-Project-Practice-1	C#	small	works	0.2	start		A fresh clone installs, builds and starts. It has no tests.
+MistSilv/GombrowiczXD	PHP	small	unknown	0.4	nothing		composer install --no-progress failed, and the reason is not clear.
+WoodProgrammer/prometheus-llm-proxy	Go	small	works	0.4	build		A fresh clone installs and builds. It has no tests.

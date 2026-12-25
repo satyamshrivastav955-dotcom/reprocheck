@@ -348,7 +348,8 @@ def _learn(part: Part, job: Job, language: str, here: Folder) -> None:
 # Commands that prepare files before the tests, in the way every shell knows.
 _EASY: Final = re.compile(
     r"^(?:cp|mv|mkdir|touch|chmod|ln|sed|export|echo|printf|cat|rm|git config|git clone|"
-    r"python3? -c|python3? -m|node -e|unset|ulimit|source|\.)\b|^[A-Za-z_]\w*=\S*$"
+    r"python3? -c|python3? -m|node -e|unset|ulimit|source|\.)\b|"
+    r"^[A-Za-z_]\w*=(?:\S*|\$\(.*\))$"
 )
 
 
@@ -427,7 +428,9 @@ def _merged(steps: list[Step]) -> list[Step]:
     for step in steps:
         previous = result[-1] if result else None
         sets = previous is not None and re.search(
-            r"(?:^|\n)\s*(?:export |source |\. |cd |unset |[A-Za-z_]\w*=\S*\s*$)", previous.command
+            r"(?:^|\n)\s*(?:export |source |\. |cd |unset |"
+            r"[A-Za-z_]\w*=(?:\S*|\$\([^\n]*\)|`[^`\n]*`|\"[^\"\n]*\"|'[^'\n]*')\s*$)",
+            previous.command,
         )
         if previous is not None and sets and previous.folder == step.folder:
             result[-1] = replace(
@@ -461,8 +464,9 @@ def _extra_language(name: str, version: str, here: Folder) -> list[str]:
         return [install_java(number)]
     if name == "ruby":
         return ["apt-get install -y -qq ruby-full"]
-    if name == "bun":
-        return ["command -v npm > /dev/null && npm install --global --silent bun || true"]
+    if name in {"bun", "deno"}:
+        package = f"{name}@{version}" if re.fullmatch(r"\d+\.\d+\.\d+", version) else name
+        return [f"command -v npm > /dev/null && npm install --global --silent {package} || true"]
     return []
 
 

@@ -49,6 +49,7 @@ The second row matters: a project that needs an API key and says so in its READM
 | `windows-only` | requirements.txt:2 asks for pywin32, which only exists for Windows. | `pywin32==306 ; sys_platform == "win32"` |
 | `python-two` | app.py:4 is written for Python 2, which has been retired since 2020. | Convert the code, or say so in the README. |
 | `compile-error` | main.go:7 does not compile: undefined: greet | |
+| `crash` | A test ends the whole program: stack overflow. | |
 | `secret-file` | app.py:4 needs credentials.json, which holds secrets and is rightly not in git. | Describe it in the README. |
 | `outside` | app.py:4 needs ../shared/data.csv, which is outside the project. | Move it into the project. |
 | `submodule` | vendor/json is a git submodule, which a plain git clone leaves empty. | Tell people to clone with `--recurse-submodules`. |
@@ -97,6 +98,7 @@ is COULDN'T TELL.
 | `display` | It opens a window, and even a pretended screen did not help. |
 | `docker` | It starts Docker containers itself. |
 | `room-version` | The clean room has an older version of a system library than the project needs. |
+| `apple` | It uses MLX, which is made for Macs. The check tries it with the package for Linux. |
 | `android`, `visual-studio`, `unsupported` | The tools for this kind of project are not available here. |
 | `room` | The container could not be started. |
 | `other-program` | It runs inside another program, such as Blender. |

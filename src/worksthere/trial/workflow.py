@@ -148,6 +148,7 @@ def _score(job: Job, path: str) -> float:
 _SELECTED: Final = re.compile(
     r"\s(?:--package|--filter|-run|-k|--shard|--features?|-F|--test|--bench\w*)[ =]\S"
     r"|\bcargo\b.*\s-p[ =]\S"
+    r"|\bcargo (?:\+\S+ )?test (?!-)\w"
     r"|\s-m[ =][\"']?(?!not\b|pytest|unittest|tox|nox|coverage|pip|trial|nose)\w"
 )
 _NARROW: Final = re.compile(rf"{_SELECTED.pattern}|\s(?:test-|test:)\S+")
