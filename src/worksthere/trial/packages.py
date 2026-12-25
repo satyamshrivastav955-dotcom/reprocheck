@@ -1662,6 +1662,18 @@ def _tool_version(e: Evidence) -> Cause | None:
             fix=("Add the wrapper: gradle wrapper --gradle-version " + str(int(match[1]) - 1),),
             subject="gradle",
         )
+    if e.facts.folder != "." and re.search(r"^\.git can't be found", e.output, re.MULTILINE):
+        path = e.facts.here.full("package.json")
+        return Cause(
+            "git-hooks",
+            f"{path} runs husky install, which fails in every folder that is not the top of the "
+            "repository.",
+            details=("Since version 9, husky only warns about it.",),
+            fix=("npm install --save-dev husky@latest", "npm pkg set scripts.prepare=husky"),
+            where=path,
+            subject="husky",
+            repairs=(Repair("variable", ("HUSKY=0",)),),
+        )
     match = re.search(r"SyntaxError: [^\n]*? in (?P<path>\S*yarn\.lock)\b", e.output)
     if match:
         path = relative(match["path"], e.project)
