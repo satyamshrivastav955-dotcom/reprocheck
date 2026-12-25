@@ -6,6 +6,7 @@ import json
 import os
 import subprocess
 from collections.abc import Iterable, Mapping
+from datetime import date
 from pathlib import Path
 
 from worksthere.trial.causes import Cause, Evidence, diagnose
@@ -31,6 +32,7 @@ class MemoryTree(Tree):
         submodules: Iterable[str] = (),
         name: str = "app",
         own: bool = True,
+        day: date | None = None,
     ) -> None:
         self.content = {path: text.encode("utf-8") for path, text in files.items()}
         marked = set(executable)
@@ -40,6 +42,10 @@ class MemoryTree(Tree):
         self.left_out = tuple(left_out)
         self.absent_submodules = tuple(submodules)
         self.own = own
+        self.day = day
+
+    def last_change(self) -> date | None:
+        return self.day
 
     def read(self, path: str) -> bytes:
         return self.content[path]

@@ -1,0 +1,122 @@
+# What it explains
+
+When a step fails, WorksThere compares the error with what it knows about the project: which
+files git leaves out, what the dependency lists say, what the README tells people, and what
+exists on PyPI and npm. If something fits, it names the cause, the place and the fix.
+
+Then it **tries the fix** on its copy in the clean room, repeats the step and goes on. So one
+run finds several causes, and a fix it shows has been tried. Your own files are not touched
+until you run `worksthere fix`.
+
+If nothing fits, you get the real error lines. There is no guessing.
+
+## Three kinds of reasons
+
+| Kind | Meaning | Verdict |
+| --- | --- | --- |
+| The project | Somebody who gets the project cannot run it, and nothing tells them why | **BROKEN** |
+| A known step | The README or an example file already explains it | A note; the check does the step itself |
+| The clean room | It has no camera, no graphics card, or the internet was down | **COULDN'T TELL** |
+
+The second row matters: a project that needs an API key and says so in its README is not broken.
+
+## The project is the reason
+
+| Cause | What you see | The fix |
+| --- | --- | --- |
+| `not-committed` | app.py:1 imports helper, but helper.py is not in git. | `git add helper.py` |
+| `undeclared` | app.py:2 imports cv2, but the project does not declare it. | Add opencv-python to requirements.txt. |
+| `missing-file` | app.py:1 imports utils, which is not in the project. | Add the file, or say in the README where it comes from. |
+| `run-first` | app.py:2 needs model.pkl, which train.py creates. | Say in the README that people start train.py first. |
+| `letter-case` | src/App.js uses ./components/Button, but the file is named button.js. | Write the name exactly as the file has it. |
+| `own-path` | app.py:2 uses C:\Users\bob\data.csv, a folder on one person's computer. | Use a path that starts in the project's own folder. |
+| `own-computer-line` | requirements.txt:1 points to a file on the computer that wrote it. | `pip list --format=freeze > requirements.txt` |
+| `variable` | app.py:2 needs the variable API_KEY, and nothing tells people to set it. | Add `API_KEY=` to .env.example. |
+| `runtime-version` | app.py:4 uses cgi, which Python 3.13 removed. | `echo 3.12 > .python-version` |
+| `system-package` | It needs libGL.so.1, and nothing tells people to install it. | Mention `sudo apt install libgl1` in the README. |
+| `service` | It needs PostgreSQL on port 5432, and nothing tells people to start it. | Mention it, or add a compose.yml that starts it. |
+| `language-data` | app.py:3 needs the spaCy model en_core_web_sm, and nothing tells people to download it. | Mention the download command in the README. |
+| `lockfile` | go.sum does not match go.mod. | `go mod tidy` |
+| `no-script` | package.json has no script named build:css. | Add it, or change the command that calls it. |
+| `conflict` | old-table needs react ^16.8.0, but the project uses another. | Update the packages, or allow the difference in .npmrc. |
+| `no-such-version` | requirements.txt:3 asks for numpy==1.16, which cannot be installed with Python 3.12. | Ask for a version that exists. |
+| `private-package` | It downloads git@github.com:shop/tools through SSH, which only works with your key. | Use the public address. |
+| `dependency-changed` | NumPy 1.24 removed names such as np.float. | Add `numpy<1.24` to requirements.txt. |
+| `wrong-name` | requirements.txt:2 asks for cv2, but the package is called opencv-python. | Write opencv-python instead of cv2. |
+| `windows-only` | requirements.txt:2 asks for pywin32, which only exists for Windows. | `pywin32==306 ; sys_platform == "win32"` |
+| `python-two` | app.py:4 is written for Python 2, which has been retired since 2020. | Convert the code, or say so in the README. |
+| `compile-error` | main.go:7 does not compile: undefined: greet | |
+| `secret-file` | app.py:4 needs credentials.json, which holds secrets and is rightly not in git. | Describe it in the README. |
+| `outside` | app.py:4 needs ../shared/data.csv, which is outside the project. | Move it into the project. |
+| `submodule` | vendor/json is a git submodule, which a plain git clone leaves empty. | Tell people to clone with `--recurse-submodules`. |
+| `line-endings` | run.sh has Windows line endings, so Linux and macOS cannot run it. | A line in .gitattributes |
+| `not-executable` | run.sh is not marked as a program, so Linux and macOS refuse to run it. | `git update-index --chmod=+x run.sh` |
+
+If the project's own tests fail and none of these is the reason, the verdict is BROKEN too, and
+you see which tests failed.
+
+### Notebooks
+
+| Cause | What you see | The fix |
+| --- | --- | --- |
+| `cell-order` | analysis.ipynb cell [3] uses df, which is only made later, in cell [7]. | Move the cell up, then restart and run all cells. |
+| `missing-file` | analysis.ipynb cell [2] needs /content/drive/data.csv, which exists only in one person's Google Drive. | Add the file, or say where to get it. |
+| `notebook-error` | analysis.ipynb cell [5] stops with ValueError: … | |
+
+### Comparing two builds
+
+| Cause | What you see |
+| --- | --- |
+| `not-reproducible` | It works, but every build gives different files. Only with `--twice`. |
+
+## Known steps
+
+- `variable`: the README or `.env.example` names the variable. Give it a value with
+  `worksthere --env API_KEY=...`.
+- `service`: a compose file or the README names the database. The check starts one itself.
+- `not-installed`: only the README says which package to install. The check installs it.
+- `run-first` and `language-data`: the README tells people to do it first. The check does it.
+- `secret-file`: the README explains how to create the file.
+
+If the check cannot do the step itself, for example because a real API key is needed, the verdict
+is COULDN'T TELL.
+
+## The clean room is the reason
+
+| Cause | Meaning |
+| --- | --- |
+| `network` | A download failed three times. |
+| `memory`, `disk` | The container ran out of it. |
+| `timeout` | A step took longer than 20 minutes. `--timeout` allows more. |
+| `gpu`, `device`, `browser` | It needs hardware or a program that a container does not have. |
+| `display` | It opens a window, and even a pretended screen did not help. |
+| `docker` | It starts Docker containers itself. |
+| `android`, `unsupported` | The tools for this kind of project are not available here. |
+| `room` | The container could not be started. |
+| `other-program` | It runs inside another program, such as Blender. |
+| `missing-file` | The README tells people to download it first, such as a data set. |
+
+These never count against the project.
+
+## Problems it can see without running anything
+
+Even when everything works, WorksThere points out things that fail for others. It does this
+for your own projects, not for links:
+
+- a path that exists on one person's computer only
+- a variable that the code needs and nothing explains
+- a file name that differs from the real one in capital letters
+- two names that differ only in capital letters, which Windows and macOS cannot keep apart
+- names that Windows does not allow, so that `git clone` fails there
+- commands in the README or a workflow that do not exist, such as `npm run biuld`
+- files that need Git LFS
+- a committed `.env` that seems to hold real secrets
+
+## Making the changes
+
+```
+worksthere fix
+```
+
+shows every change as a diff and asks before it writes. Changes that need a decision from you,
+such as where a missing file is, stay as text.

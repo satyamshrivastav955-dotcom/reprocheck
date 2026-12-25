@@ -18,6 +18,7 @@ from ..pyimports import (
     HOSTS,
     IGNORED_FOLDERS,
     Imports,
+    host_of,
     imports_of,
     normalized,
     package_for,
@@ -764,15 +765,30 @@ def _own_pip(part: Part, runner: str) -> str:
     return "uv pip install" if part.manager in {"conda", "pdm"} else f"{runner}pip install"
 
 
-# Prints the modules that are not there.  "a.b" needs "a" first.
-_FIND: Final = (
-    "import importlib.util as u, sys; "
-    "sys.path.insert(0, ''); "
-    "m = [n for n in sys.argv[1:] if not all(u.find_spec(n.rsplit('.', i)[0]) "
-    "for i in range(n.count('.'), -1, -1))]; "
-    "[print('ModuleNotFoundError: No module named ' + repr(n)) for n in m]; "
-    "sys.exit(bool(m))"
+# Runs each import line on its own, so that one that fails does not hide the others.  The
+# escapes are for Python: a line break would end the command on Windows.
+_IMPORT: Final = (
+    "exec('import sys, traceback\\nsys.path.insert(0, str())\\nbad = 0\\n"
+    "for line in sys.argv[1:]:\\n try:\\n  exec(line, dict())\\n except BaseException:\\n"
+    "  bad = 1; print(chr(62) * 3, line, flush=True); traceback.print_exc()\\nsys.exit(bad)')"
 )
+# Longer commands are refused by Windows, and nobody could read them.
+_LONGEST: Final[int] = 12_000
+
+
+def _import_lines(found: Imports, outside: list[str]) -> str:
+    """The project's own import lines as arguments, shorter ones when they are too many."""
+
+    roots = [f"import {name}" for name in outside]
+    if "django" in found.outside:
+        # Most modules around Django load only inside a project with its settings.
+        return " ".join(f'"{line}"' for line in roots[:400])
+    modules = [re.sub(r"^from (\S+) .*", r"import \1", line) for line in found.statements(outside)]
+    for lines in (found.statements(outside), list(dict.fromkeys(modules))):
+        text = " ".join(f'"{line}"' for line in lines)
+        if len(text) <= _LONGEST:
+            return text
+    return " ".join(f'"{line}"' for line in roots[:400])
 
 
 def _add_start(project: Project, part: Part, runner: str) -> None:
@@ -786,14 +802,14 @@ def _add_start(project: Project, part: Part, runner: str) -> None:
         part.steps.append(
             Step(
                 "imports",
-                f'{runner}python -c "{_FIND}" {" ".join(outside)}',
+                f'{runner}python -c "{_IMPORT}" {_import_lines(found, outside)}',
                 "import lines",
                 shown=f"{len(outside)} imported package{'s' if len(outside) != 1 else ''}",
             )
         )
     _add_program(project, part, runner, found, outside, notebooks)
     _add_notebooks(folder, part, runner, notebooks)
-    hosts = {HOSTS[module]: use.file for module, use in reversed(found.hosted.items())}
+    hosts = {host_of(module): use.file for module, use in reversed(found.hosted.items())}
     for host, file in hosts.items():
         part.notes.append(f"{file} runs only in {host}, so it was not started.")
 
@@ -854,7 +870,7 @@ def _for_colab(cells: tuple[str, ...]) -> bool:
     for cell in cells:
         if "google.colab" in cell:
             try:
-                names = [module for module, _, _ in imports_of(plain_python(cell))]
+                names = [item.module for item in imports_of(plain_python(cell))]
             except (SyntaxError, ValueError, RecursionError):
                 continue
             if any(name.startswith("google.colab") for name in names):
@@ -951,7 +967,7 @@ def _entry(folder: Folder, found: Imports, packaged: bool) -> tuple[str, str] | 
     name = told.file if told is not None else names[0]
     text = folder.text(name) or ""
     try:
-        used = {module.split(".", 1)[0] for module, _, _ in imports_of(text)}
+        used = {item.module.split(".", 1)[0] for item in imports_of(text)}
     except (SyntaxError, ValueError, RecursionError):
         used = set()
     if (used | set(found.outside) | found.standard) & DISPLAY_MODULES or used & set(HOSTS):

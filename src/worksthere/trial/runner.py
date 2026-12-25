@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import IO, Final
 
 from .. import versions
+from . import past
 from .causes import Cause, Evidence, Repair, diagnose, essence, failed_tests
 from .counts import Counts, count_tests, junit
 from .facts import Facts
@@ -26,7 +27,7 @@ from .pyimports import normalized
 from .review import Review, ignores_case
 from .rooms import ContainerRoom, Engine, LocalRoom, Outcome, Room, RoomError
 from .store import cache_folder
-from .tree import Entry, FolderTree, Tree
+from .tree import Entry, Folder, FolderTree, Tree
 from .twice import differences, outputs, with_packaging
 
 DEFAULT_LIMIT: Final[float] = 1200.0
@@ -34,6 +35,8 @@ _MAX_REPAIRS: Final[int] = 8
 _MAX_RESTARTS: Final[int] = 3
 # A second look at a few failing tests is worth this much time.
 _RETRY_SECONDS: Final[float] = 120.0
+# A second run with the packages of an earlier day is worth it when the first was not longer.
+_REWIND_SECONDS: Final[float] = 900.0
 # Download servers have short outages, also those of GitHub and PyPI.
 _PAUSES: Final = (5.0, 20.0)
 
@@ -82,6 +85,8 @@ class PartReport:
     verified: bool = False
     # Why the check could not finish, when that is not the project's fault.
     blocked: Cause | None = None
+    # What explains the step that failed, whoever is to blame.
+    reason: Cause | None = None
     # Things to know and things worth fixing that do not decide the verdict.
     notes: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
@@ -93,6 +98,8 @@ class PartReport:
     no_tests: bool = False
     # Files that the build made and their checksums; only for a comparison.
     outputs: dict[str, str] = field(default_factory=dict)
+    # Packages with their versions; only when an earlier day may explain a failure.
+    installed: dict[str, str] = field(default_factory=dict)
     # The command that would start the program, when it was left out here.
     not_started: str = ""
 
@@ -183,8 +190,9 @@ class Settings:
 class _Restart(Exception):
     """The part has to start again with another runtime version."""
 
-    def __init__(self, language: str, version: str) -> None:
+    def __init__(self, cause: Cause, language: str, version: str) -> None:
         super().__init__(language)
+        self.cause = cause
         self.language = language
         self.version = version
 
@@ -229,6 +237,8 @@ class _Attempt:
         self.report = PartReport(part, self.room.kind)
         self.env: dict[str, str] = {}
         self.path = list(part.path)
+        # Why it already started again with another version, and what was found since then.
+        self.before: list[Cause] = []
         self.known: dict[tuple[str, str], Cause] = {}
         # Python packages that were added, those PyPI does not have, and how to list them all.
         self.added: set[str] = set()
@@ -265,10 +275,24 @@ class _Attempt:
                 if self.settings.twice and isinstance(self.room, ContainerRoom):
                     self.report.outputs = outputs(self.room, self.part.folder)
                 self._add_versions()
+            if self.settings.options.day or self._other_packages_may_help():
+                self.report.installed = past.installed(self.part, self._ask)
         finally:
             self.room.close()
         self._judge()
         return self.report
+
+    def _other_packages_may_help(self) -> bool:
+        if self.report.failed is None or self.settings.local:
+            return False
+        return past.may_help(self.part, self.tree.last_change(), self.report.reason)
+
+    def _ask(self, command: str) -> str:
+        """The answer of a short command that belongs to the check, not to the project."""
+
+        return self.room.run(
+            command, folder=self.part.folder, env=self.env, path=self.path, limit=60
+        ).output
 
     def _steps(self) -> list[Step]:
         if not self.settings.local:
@@ -512,7 +536,7 @@ class _Attempt:
             counts,
             self._note(step, outcome, counts),
         )
-        if not good and step.advisory:
+        if not good and step.advisory and not _NOT_LOADED.search(outcome.output):
             result.status = "skipped"
             lines = essence(outcome.output, 1)
             why = f": {lines[0]}" if lines else f" with code {outcome.code}."
@@ -560,6 +584,8 @@ class _Attempt:
             return counts.text()
         if step.name == "test" and _found_no_tests(outcome):
             return "no tests found"
+        if not self._good(step, outcome):
+            return ""
         if step.stays_up and outcome.timed_out:
             if step.name == "notebook":
                 self.report.notes.append(
@@ -665,15 +691,12 @@ class _Attempt:
             picked = _Picked(self.tree, repair.values)
             return bool(picked.entries) and bool(room.send(picked))
         if repair.kind == "version" and not self.settings.local:
-            raise _Restart(*repair.values)
+            raise _Restart(cause, *repair.values)
         if repair.kind == "python-for" and isinstance(room, ContainerRoom):
             version = self._python_for(*repair.values)
             if version is None:
                 return False
-            # The restart takes along what is known, so only the better explanation stays.
-            self.known.pop(cause.key, None)
-            self._remember(_needs_python(cause, repair.values, version))
-            raise _Restart("python", version)
+            raise _Restart(_needs_python(cause, repair.values, version), "python", version)
         if repair.kind == "install":
             return self._add_packages(cause, *repair.values)
         if repair.kind in {"run", "project"}:
@@ -695,6 +718,9 @@ class _Attempt:
 
     def _add_packages(self, cause: Cause, command: str, *names: str) -> bool:
         """Install Python packages, and notice when PyPI has none of that name."""
+
+        if self.settings.options.day:
+            command = past.with_uv(command)
 
         def install(*some: str) -> Outcome:
             return self.room.run(
@@ -775,6 +801,7 @@ class _Attempt:
         self, step: Step, outcome: Outcome, counts: Counts | None, cause: Cause | None
     ) -> None:
         self.report.counts = counts
+        self.report.reason = cause
         if counts is not None and counts.failed:
             self.report.failures = failed_tests(outcome.output)
         if cause is None:
@@ -786,7 +813,9 @@ class _Attempt:
 
     def _judge(self) -> None:
         report = self.report
-        report.causes = [cause for cause in self.known.values() if cause.fault == "project"]
+        report.causes = [
+            cause for cause in (*self.before, *self.known.values()) if cause.fault == "project"
+        ]
         for cause in self.known.values():
             if cause.fault != "project" and cause is not report.blocked:
                 report.notes.append(cause.headline)
@@ -818,6 +847,10 @@ _LOCKFILE: Final = re.compile(
     r"in sync|frozen|lock ?-?file|out[- ]of[- ]date|outdated|--locked|needs? to be updated|"
     r"immutable|not up[- ]to[- ]date|not in sync|does not satisfy|Pipfile\.lock|\.lock\b",
     re.IGNORECASE,
+)
+# Python could not even load the program, so nobody else can start it either.
+_NOT_LOADED: Final = re.compile(
+    r"^(?:ModuleNotFoundError|ImportError|SyntaxError|IndentationError|TabError): ", re.MULTILINE
 )
 _NO_TESTS: Final = re.compile(
     r"^(?:=+ )?no tests ran|^NO TESTS RAN|No tests? (?:files? )?(?:were )?found|"
@@ -987,15 +1020,19 @@ def _try(tree: Tree, part: Part, settings: Settings, watch: Watch) -> PartReport
     """One plan, started again when it needs another runtime version."""
 
     wanted = dict(settings.options.versions)
-    known: dict[tuple[str, str], Cause] = {}
+    before: list[Cause] = []
+    tried: set[tuple[str, str]] = set()
     for restarts in range(_MAX_RESTARTS + 1):
         attempt = _Attempt(tree, part, settings, watch)
-        attempt.known = dict(known)
+        attempt.before = before
         try:
             return attempt.run()
         except _Restart as restart:
-            known = attempt.known
-            again = wanted.get(restart.language) == restart.version
+            # Everything else is found again in the new room, unless the version explains it.
+            # Of several versions for one language, only the last one is worth writing down.
+            before = [*(_without_version(cause) for cause in before), restart.cause]
+            again = (restart.language, restart.version) in tried
+            tried.add((restart.language, restart.version))
             wanted[restart.language] = restart.version
             settings = replace(
                 settings,
@@ -1006,9 +1043,14 @@ def _try(tree: Tree, part: Part, settings: Settings, watch: Watch) -> PartReport
             part = _replanned(tree, part, settings.options)
             watch.say(f"Starting again with {part.runtime}")
     report = attempt.report
-    report.causes = [cause for cause in known.values() if cause.fault == "project"]
+    report.causes = [cause for cause in before if cause.fault == "project"]
+    report.reason = before[-1]
     judge(tree, report)
     return report
+
+
+def _without_version(cause: Cause) -> Cause:
+    return replace(cause, fix=tuple(text for text in cause.fix if not text.startswith("echo ")))
 
 
 def _replanned(tree: Tree, part: Part, options: Options) -> Part:
@@ -1143,18 +1185,65 @@ def _check_part(tree: Tree, part: Part, settings: Settings, watch: Watch) -> Par
         from .dockerfile import check_dockerfile
 
         return check_dockerfile(tree, part, settings, watch)
-    first = _try(tree, part, settings, watch)
-    explained = first.causes or (first.blocked is not None and first.blocked.id in _FINAL)
-    if first.verdict is Verdict.WORKS or explained or part.alternative is None:
-        return first
-    source = part.source or part.steps[0].source
-    other = part.alternative.source or "the project's own files"
-    watch.say(f"{source} could not be followed, so trying {other}")
-    second = _try(tree, part.alternative, settings, watch)
-    if _progress(second) <= _progress(first):
-        return first
-    second.notes.append(f"The commands of {source} did not work here.")
-    return second
+    report = _try(tree, part, settings, watch)
+    explained = report.causes or (report.blocked is not None and report.blocked.id in _FINAL)
+    if report.verdict is not Verdict.WORKS and not explained and part.alternative is not None:
+        source = part.source or part.steps[0].source
+        other = part.alternative.source or "the project's own files"
+        watch.say(f"{source} could not be followed, so trying {other}")
+        second = _try(tree, part.alternative, settings, watch)
+        if _progress(second) > _progress(report):
+            second.notes.append(f"The commands of {source} did not work here.")
+            report = second
+    return _on_that_day(tree, report, settings, watch)
+
+
+def _on_that_day(tree: Tree, report: PartReport, settings: Settings, watch: Watch) -> PartReport:
+    """Repeat a failed check with the packages of the day of the project's last change."""
+
+    failed, day, part = report.failed, tree.last_change(), report.part
+    if failed is None or day is None or settings.local or report.seconds > _REWIND_SECONDS:
+        return report
+    if not past.may_help(part, day, report.reason):
+        return report
+    here = Folder(tree, part.folder)
+    version = past.runtime(here, part, day)
+    options = replace(
+        settings.options,
+        day=day,
+        versions=tuple({**dict(settings.options.versions), part.language: version}.items()),
+    )
+    then = _replanned(tree, part, options)
+    if then.runtime == part.runtime and not past.rewound(then):
+        # The same packages would be installed again.
+        return report
+    text = f"again with the packages of {past.spoken(day)}"
+    watch.begin("rewind", text)
+    second = _try(tree, then, replace(settings, options=options), _Quiet(watch))
+    works = second.failed is None and second.blocked is None and failed.name in second.passed
+    result = Result(
+        "rewind",
+        text,
+        "ok" if works else "failed",
+        second.seconds,
+        output="\n".join(f"$ {item.command}\n{item.output}" for item in second.results),
+        note=second.counts.text() if second.counts is not None else "",
+    )
+    report.results.append(result)
+    watch.end(result)
+    if works:
+        found = past.moves(here, then, second.installed, report.installed)
+        if not found and second.part.runtime == part.runtime:
+            # The same versions and another result: nothing that can be explained.
+            report.warnings.append("The same check failed at first and passed when repeated.")
+            return report
+        cause = past.changed(here, part, second.part, report.reason, day, found)
+        report.causes = [*second.causes, cause]
+        report.reason, report.blocked, report.verified = cause, None, True
+        judge(tree, report)
+    elif not {"install", "build"} & {item.name for item in second.results if not item.ok}:
+        report.notes.append(f"With the packages of {past.spoken(day)} it does not work either.")
+    return report
 
 
 def check(

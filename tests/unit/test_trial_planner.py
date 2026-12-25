@@ -21,7 +21,7 @@ from .trial_projects import MemoryTree, plan_part
 EXAMPLES = Path(__file__).with_name("plans.txt")
 # Long programs that say nothing about one project.
 _LONG = (
-    (re.compile(r'python -c "import importlib\.util[^"]*"'), "find-modules"),
+    (re.compile(r"""python -c "exec\('import sys, traceback[^"]*\""""), "run-imports"),
     (re.compile(r"curl \S+ (?:\S+ )*?&& chmod \+x \S+ && (install-php-extensions)"), r"\1"),
     (re.compile(r"curl .*micromamba"), "install micromamba"),
 )

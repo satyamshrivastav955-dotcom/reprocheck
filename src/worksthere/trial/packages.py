@@ -7,6 +7,7 @@ import posixpath
 import re
 import sys
 from collections.abc import Callable
+from dataclasses import replace
 from typing import Final
 
 from .. import versions
@@ -19,6 +20,7 @@ from .pyimports import (
     HOSTS,
     PACKAGE_NAMES,
     STANDARD,
+    host_of,
     normalized,
     package_for,
     package_of_program,
@@ -516,112 +518,10 @@ def _dotnet_runtime(e: Evidence) -> Cause | None:
     return _wrong_runtime(e, f"The project needs .NET {match[1]}.", match[1])
 
 
-# --- dependencies that changed ---------------------------------------------------------
-
-# What the output shows, the version that still worked, and what happened.
-_DRIFT: Final[tuple[tuple[str, str, str], ...]] = (
-    (
-        r"module 'numpy' has no attribute '(?:float|int|bool|object|str|complex)'",
-        "numpy<1.24",
-        "NumPy 1.24 removed names such as np.float.",
-    ),
-    (
-        r"compiled using NumPy 1\.x cannot be run in|numpy\.dtype size changed|"
-        r"was removed in the NumPy 2\.0 release|numpy\.core\.multiarray failed to import",
-        "numpy<2",
-        "NumPy 2 does not work with packages made for NumPy 1.",
-    ),
-    (
-        r"cannot import name '(?:url_quote|url_decode|url_encode|parse_rule)' from 'werkzeug",
-        "werkzeug<3",
-        "Werkzeug 3 removed functions that the project's Flask still uses.",
-    ),
-    (
-        r"cannot import name '(?:escape|Markup|contextfilter|evalcontextfilter)' from 'jinja2'",
-        "jinja2<3.1",
-        "Jinja2 3.1 removed functions that the project still uses.",
-    ),
-    (
-        r"cannot import name 'soft_unicode' from 'markupsafe'",
-        "markupsafe<2.1",
-        "MarkupSafe 2.1 removed a function that Jinja2 still uses.",
-    ),
-    (
-        r"cannot import name '(?:JSONEncoder|_app_ctx_stack|_request_ctx_stack|Markup|escape)' "
-        r"from 'flask",
-        "flask<2.3",
-        "Flask 2.3 removed names that the project still uses.",
-    ),
-    (
-        r"`?BaseSettings`? has been moved to the `?pydantic-settings|"
-        r"pydantic\.errors\.PydanticUserError|PydanticImportError",
-        "pydantic<2",
-        "Pydantic 2 works differently from the version this project was written for.",
-    ),
-    (
-        r"'(?:DataFrame|Series)' object has no attribute '(?:append|iteritems|ix)'",
-        "pandas<2",
-        "pandas 2 removed methods that the project still uses.",
-    ),
-    (
-        r"You tried to access openai\.\w+, but this is no longer supported",
-        "openai<1",
-        "openai 1.0 works differently from the version this project was written for.",
-    ),
-    (
-        r"No module named 'sklearn\.externals|cannot import name '\w+' from 'sklearn\.externals",
-        "scikit-learn<0.23",
-        "scikit-learn removed sklearn.externals.",
-    ),
-    (
-        r"module 'PIL\.Image' has no attribute '(?:ANTIALIAS|LINEAR|CUBIC)'",
-        "pillow<10",
-        "Pillow 10 removed names such as Image.ANTIALIAS.",
-    ),
-    (
-        r"module 'tensorflow' has no attribute '(?:placeholder|Session|ConfigProto|app|flags)'",
-        "tensorflow<2",
-        "The code is written for TensorFlow 1.",
-    ),
-    (
-        r"No module named 'pkg_resources'",
-        "setuptools<81",
-        "Newer versions of setuptools no longer contain pkg_resources.",
-    ),
-)
-
-
-def _drift(e: Evidence) -> Cause | None:
-    if e.part.language != "python":
-        return None
-    for pattern, wanted, story in _DRIFT:
-        match = re.search(pattern, e.output)
-        if match is None:
-            continue
-        name = re.split(r"[<>=]", wanted, maxsplit=1)[0]
-        place = Project(e.facts.here).declared().get(name)
-        told = (
-            f"{place} does not say which version of {name} it needs."
-            if place
-            else f"Nothing in the project says which version of {name} it needs."
-        )
-        return Cause(
-            "dependency-changed",
-            story,
-            details=(told,),
-            fix=(_python_fix(e, f'"{wanted}"', test=False),),
-            edits=_python_edits(e, wanted, test=False),
-            where=e.at(match.start()),
-            subject=wanted,
-            repairs=_python_repair(e, f"'{wanted}'"),
-        )
-    return None
-
-
 # --- packages nobody declared ----------------------------------------------------------
 
 
-def _python_repair(e: Evidence, *packages: str) -> tuple[Repair, ...]:
+def python_repair(e: Evidence, *packages: str) -> tuple[Repair, ...]:
     manager = e.part.manager
     if manager == "pip" or not manager:
         return (Repair("install", ("pip install", *packages)),)
@@ -633,7 +533,7 @@ def _python_repair(e: Evidence, *packages: str) -> tuple[Repair, ...]:
     return ()
 
 
-def _python_fix(e: Evidence, *packages: str, test: bool) -> str:
+def python_fix(e: Evidence, *packages: str, test: bool) -> str:
     package = " ".join(packages)
     plain = listed([name.strip('"') for name in packages])
     command = {
@@ -660,7 +560,7 @@ def _python_fix(e: Evidence, *packages: str, test: bool) -> str:
     return f"echo {package} >> requirements.txt"
 
 
-def _python_edits(e: Evidence, *packages: str, test: bool) -> tuple[Edit, ...]:
+def python_edits(e: Evidence, *packages: str, test: bool) -> tuple[Edit, ...]:
     """The same suggestion for ``worksthere fix``, when no command does it."""
 
     if e.part.manager in {"uv", "poetry", "pdm", "pipenv"}:
@@ -691,7 +591,7 @@ def _forgotten_list(e: Evidence) -> Cause | None:
         if rule is not None
         else ("It exists on this computer only, so nobody else knows which packages to install.",)
     )
-    manager = _python_repair(e, f"-r {path}")
+    manager = python_repair(e, f"-r {path}")
     return Cause(
         "not-committed",
         f"{path} is not in git.",
@@ -757,11 +657,11 @@ def _several(e: Evidence, causes: list[Cause]) -> Cause:
         "undeclared",
         headline,
         details=tuple(details[:4]),
-        fix=(_python_fix(e, *names, test=False),),
-        edits=_python_edits(e, *names, test=False),
+        fix=(python_fix(e, *names, test=False),),
+        edits=python_edits(e, *names, test=False),
         where=causes[0].where,
         subject=", ".join(names),
-        repairs=_python_repair(e, *names),
+        repairs=python_repair(e, *names),
     )
 
 
@@ -800,7 +700,7 @@ def _undeclared_python(e: Evidence, miss: Miss) -> Cause | None:
         where = e.where(miss)
         return Cause(
             "other-program",
-            f"{where or 'The project'} imports {top}, which only {HOSTS[top]} has.",
+            f"{where or 'The project'} imports {top}, which only {host_of(top)} has.",
             "room",
             where=where,
             subject=top,
@@ -818,8 +718,7 @@ def _undeclared_python(e: Evidence, miss: Miss) -> Cause | None:
     place = declared.get(normalized(package)) or declared.get(normalized(top))
     if not place:
         if package in e.added and "." in miss.name:
-            inner = miss.name.split(".", 1)[1]
-            return _own_module(e, miss, f"but the package {package} on PyPI has no {inner}")
+            return _other_package(e, miss, package, miss.name.split(".", 1)[1])
         if package in e.unknown:
             return _own_module(e, miss, "which is neither in the project nor on PyPI")
         if top.lower() in _OWN_NAMES:
@@ -850,7 +749,7 @@ def _python_package(
             "known",
             where=where,
             subject=package,
-            repairs=_python_repair(e, package),
+            repairs=python_repair(e, package),
         )
     if place:
         return None
@@ -863,7 +762,7 @@ def _python_package(
             "known",
             where=where,
             subject=package,
-            repairs=_python_repair(e, f'"{name}"' if re.search(r"[^\w.-]", name) else name),
+            repairs=python_repair(e, f'"{name}"' if re.search(r"[^\w.-]", name) else name),
         )
     return Cause(
         "undeclared",
@@ -871,11 +770,11 @@ def _python_package(
         details=()
         if normalized(package) == normalized(module)
         else (f"Its package is {package}.",),
-        fix=(_python_fix(e, f'"{package}"' if "[" in package else package, test=test),),
-        edits=_python_edits(e, package, test=test),
+        fix=(python_fix(e, f'"{package}"' if "[" in package else package, test=test),),
+        edits=python_edits(e, package, test=test),
         where=where,
         subject=package,
-        repairs=_python_repair(e, package),
+        repairs=python_repair(e, package),
     )
 
 
@@ -980,7 +879,15 @@ def _wrong_package(e: Evidence, miss: Miss) -> Cause | None:
     package, _, name = miss.name.rpartition(".")
     if package_for(package.split(".", 1)[0]) not in e.added:
         return None
-    return _own_module(e, miss, f"but the package {package} on PyPI has no {name}")
+    return _other_package(e, miss, package, name)
+
+
+def _other_package(e: Evidence, miss: Miss, package: str, name: str) -> Cause:
+    """PyPI has a package of this name, and it is not what the project uses."""
+
+    cause = _own_module(e, miss, f"but the package {package} on PyPI has no {name}")
+    detail = f"An older version of {package} may have had it, or it is a file of the author."
+    return replace(cause, details=(detail,))
 
 
 def _language_data(e: Evidence) -> Cause | None:
@@ -1491,11 +1398,9 @@ def compile_error(e: Evidence) -> Cause | None:
     return None
 
 
+# Rules about packages that have changed come between these two.
+FIRST: Final = (_own_computer_lines, _private, _runtime)
 RULES: Final = (
-    _own_computer_lines,
-    _private,
-    _runtime,
-    _drift,
     _language_data,
     _forgotten_list,
     _undeclared,
@@ -1507,4 +1412,12 @@ RULES: Final = (
     _old_pin,
 )
 
-__all__ = ["RULES", "compile_error", "program_cause"]
+__all__ = [
+    "FIRST",
+    "RULES",
+    "compile_error",
+    "program_cause",
+    "python_edits",
+    "python_fix",
+    "python_repair",
+]

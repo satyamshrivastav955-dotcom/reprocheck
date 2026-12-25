@@ -5,6 +5,7 @@ from __future__ import annotations
 import posixpath
 import re
 from dataclasses import dataclass, replace
+from datetime import date
 from typing import Any, Final
 
 from .. import versions
@@ -35,6 +36,8 @@ class Options:
     repository: str = ""
     # Versions that the check insists on after another one failed: "python" -> "3.9".
     versions: Variables = ()
+    # Install only what was already there on this day.
+    day: date | None = None
 
 
 class ConfigError(ValueError):
@@ -81,7 +84,7 @@ def make_plan(tree: Tree, folder: str, options: Options) -> Plan:
                 plan.parts.append(_part(here, found[0][0], jobs, options, found))
     plan.parts = [part for part in plan.parts if part.steps or part.refusal]
     for part in plan.parts:
-        _apply(part, options)
+        _apply(tree, part, options)
     return plan
 
 
@@ -576,11 +579,15 @@ def _custom(here: Folder, options: Options) -> Part:
     )
 
 
-def _apply(part: Part, options: Options) -> None:
+def _apply(tree: Tree, part: Part, options: Options) -> None:
     """Add the person's own variables and time limit to a part."""
 
     current: Part | None = part
     while current is not None:
+        if options.day is not None:
+            from .past import rewind
+
+            rewind(Folder(tree, current.folder), current, options.day)
         current.env.update(dict(options.env))
         if options.limit:
             current.steps = [

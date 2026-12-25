@@ -322,7 +322,7 @@ UNDECLARED = (
 def test_undeclared_packages_are_one_problem(scripted: Callable[..., Report]) -> None:
     answers = {
         "pip freeze": [(0, "numpy==2.4.0\nPyYAML==6.0.3\nsix==1.17.0\n")],
-        "numpy yaml": [UNDECLARED, OK],
+        '"import numpy" "import yaml"': [UNDECLARED, OK],
     }
 
     part = scripted(MemoryTree(LOOSE), answers).parts[0]
@@ -349,7 +349,7 @@ def test_a_name_that_pypi_does_not_have_is_no_package(scripted: Callable[..., Re
     answers = {
         "pip install numpy frobnicate": [(1, nothing)],
         "pip install frobnicate": [(1, nothing)],
-        " frobnicate numpy": [first],
+        '"import frobnicate" "import numpy"': [first],
     }
 
     part = scripted(MemoryTree(files), answers).parts[0]
@@ -462,6 +462,45 @@ def test_a_new_room_keeps_only_the_better_explanation(scripted: Callable[..., Re
     assert part.causes[0].fix == ("echo 3.9 > .python-version",)
     assert part.verified
     assert [room.image.split("python")[1][:4] for room in ScriptedRoom.rooms] == ["3.12", "3.9-"]
+
+
+def test_a_repair_is_made_again_in_a_new_room(scripted: Callable[..., Report]) -> None:
+    files = {
+        "pom.xml": "<project><properties><java.version>17</java.version></properties></project>",
+        "mvnw": "#!/bin/sh\n",
+        ".mvn/wrapper/maven-wrapper.properties": "",
+        "src/test/java/ATest.java": "class ATest {}\n",
+    }
+    refused = (126, "sh: 1: ./mvnw: Permission denied\n")
+    older = (1, "error: invalid target release: 25\n")
+
+    part = scripted(MemoryTree(files), {"./mvnw": [refused, older, refused, PASSED]}).parts[0]
+
+    assert part.verdict is Verdict.BROKEN and part.verified
+    assert [cause.id for cause in part.causes] == ["runtime-version", "not-executable"]
+    assert [sum("chmod" in text for text in room.commands) for room in ScriptedRoom.rooms] == [1, 1]
+
+
+def test_a_program_that_fails_does_not_ask_for_input(scripted: Callable[..., Report]) -> None:
+    files = {"main.py": "print(input())\n"}
+    broken = (1, "Error: the wheel does not turn\n")
+
+    part = scripted(MemoryTree(files), {"python main.py": [broken]}).parts[0]
+
+    assert part.failed is not None and part.failed.note == ""
+
+
+def test_a_package_that_cannot_be_loaded_does_not_work(scripted: Callable[..., Report]) -> None:
+    files = {
+        "pyproject.toml": '[project]\nname = "app"\n[project.scripts]\napp = "app:main"\n'
+        '[build-system]\nrequires = ["hatchling"]\n',
+        "app/__init__.py": "def main(): ...\n",
+    }
+    broken = (1, "Traceback (most recent call last):\nImportError: the wheel does not turn\n")
+    ends = (2, "Error: no such option\n")
+
+    assert scripted(MemoryTree(files), {"app --help": [ends]}).verdict is Verdict.WORKS
+    assert scripted(MemoryTree(files), {"app --help": [broken]}).verdict is Verdict.UNKNOWN
 
 
 def test_changes_that_are_not_committed_are_mentioned(
