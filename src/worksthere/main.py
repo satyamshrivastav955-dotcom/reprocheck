@@ -26,6 +26,8 @@ ADVANCED: Final[frozenset[str]] = frozenset(
 
 def main(argv: Sequence[str] | None = None) -> int:
     arguments = list(sys.argv[1:] if argv is None else argv)
+    if getattr(sys, "frozen", False):
+        _hide_own_libraries()
     if arguments[:1] in (["--version"], ["-V"]):
         from ._version import __version__
 
@@ -47,6 +49,24 @@ def main(argv: Sequence[str] | None = None) -> int:
     from .trial.command import run
 
     return run(arguments)
+
+
+def _hide_own_libraries() -> None:
+    """The standalone program carries libraries that git and Docker must not load."""
+
+    if sys.platform == "win32":
+        import ctypes
+
+        ctypes.windll.kernel32.SetDllDirectoryW(None)
+        return
+    import os
+
+    for name in ("LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH"):
+        before = os.environ.pop(f"{name}_ORIG", None)
+        if before is None:
+            os.environ.pop(name, None)
+        else:
+            os.environ[name] = before
 
 
 def _terminal() -> bool:

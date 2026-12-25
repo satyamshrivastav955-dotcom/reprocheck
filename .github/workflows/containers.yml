@@ -59,6 +59,40 @@ jobs:
           name: containers-${{ matrix.name }}
           path: results
 
+  action:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Make a project that works, and one that lacks a file
+        run: |
+          for name in good bad; do
+            mkdir "${name}" && cd "${name}"
+            printf 'import helper\n' > app.py
+            printf 'X = 1\n' > helper.py
+            printf 'import app\n\n\ndef test_app():\n    assert app\n' > test_app.py
+            printf 'pytest\n' > requirements.txt
+            cd ..
+          done
+          rm bad/helper.py
+      - id: good
+        uses: ./
+        with:
+          folder: good
+      - id: bad
+        uses: ./
+        continue-on-error: true
+        with:
+          folder: bad
+          run: |
+            pytest -q
+            python app.py
+      - name: Both answers have to be right
+        run: |
+          test "${{ steps.good.outputs.verdict }}" = works
+          test "${{ steps.bad.outputs.verdict }}" = broken
+          test "${{ steps.bad.outcome }}" = failure
+
   old-engine:
     runs-on: ubuntu-latest
     timeout-minutes: 30
