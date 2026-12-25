@@ -707,7 +707,8 @@ def _java_runtime(e: Evidence) -> Cause | None:
         why = f"A dependency needs Java {wanted}, not Java {current}."
     elif match := re.search(
         r"(?P<newer>JCTree\$JCImport)|IllegalAccessError[^\n]*lombok\.javac|"
-        r"lombok\.javac[^\n]*IllegalAccessError",
+        r"lombok\.javac[^\n]*IllegalAccessError|"
+        r"Unable to make field private com\.sun\.tools\.javac",
         e.output,
     ):
         # Java 16 closed the door that old releases of Lombok used.
@@ -1787,11 +1788,20 @@ def _cmake_modules(e: Evidence) -> Cause | None:
 def _cmake(e: Evidence) -> Cause | None:
     """A library that CMake looks for and that is not installed."""
 
+    # After a warning, CMake goes on and may use a copy that the project brings along.
+    output = e.output
+    if "CMake Error" in output:
+        output = re.sub(
+            r"^CMake Warning[^\n]*\n(?:(?:  [^\n]*)?\n)*",
+            lambda warning: " " * len(warning[0]),
+            output,
+            flags=re.MULTILINE,
+        )
     for match in re.finditer(
         r"(?:CMake Error at (?P<file>[^\s:]+):(?P<line>\d+)[^\n]*\n)?(?:[^\n]*\n){0,8}?[^\n]*"
         r"(?:package\s+configuration\s+file\s+provided\s+by\s+\"(?P<name>[\w.+-]+)\"|"
         r"Could NOT find (?P<other>[\w.+-]+) \(missing)",
-        e.output,
+        output,
     ):
         name = match["name"] or match["other"]
         where = ""
