@@ -1,6 +1,6 @@
 # Evidence receipts
 
-New receipts use `receipt-v2` ([schema](../schemas/receipt-v2.json)). Legacy
+New receipts use `receipt-v2` ([schema](../../schemas/receipt-v2.json)). Legacy
 `receipt-v1` files remain readable under their historical interpretation. Unknown
 versions fail explicitly. The tool never rewrites historical outcomes.
 

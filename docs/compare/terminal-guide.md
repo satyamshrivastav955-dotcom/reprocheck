@@ -121,5 +121,5 @@ make POSIX pre-exec unsafe. No automatic source repair or resumable execution ex
 `worksthere diff RECEIPT` reopens retained text/JSON/archive differences after exit.
 `worksthere diff A B --artifact PATH` compares live directories without executing
 repository code. `/quit` and `/exit` both leave the session.
-See [artifact investigation](artifact-investigation.md), [command reference](command-reference.md),
+See [artifact investigation](artifact-investigation.md), [command reference](commands.md),
 and [receipt compatibility](receipt-format.md).

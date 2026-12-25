@@ -21,7 +21,7 @@ from worksthere.verification.experiment import ExperimentStatus
 
 ESCAPE = re.compile(r"\x1b\[[0-9;]*m")
 WIDTHS = (20, 40, 80, 120)
-STORED_RECEIPT = Path(__file__).resolve().parents[2] / "docs/assets/product-drift-receipt.json"
+STORED_RECEIPT = Path(__file__).resolve().parents[2] / "docs/compare/drift-receipt.json"
 
 
 def _command(exit_code: int = 0, *, stderr: str = "", timed_out: bool = False, ms: int = 14200):
