@@ -20,7 +20,7 @@ class Sample:
 
     group: str
     name: str
-    files: Mapping[str, str]
+    files: Mapping[str, str | bytes]
     verdict: str = "works"
     # The causes, in the order in which they are found, and a part of the first message.
     causes: tuple[str, ...] = ()
@@ -2218,6 +2218,41 @@ jobs:
         verdict="broken",
         causes=("line-endings",),
         says="check.sh has Windows line endings",
+    ),
+    Sample(
+        "causes",
+        "java-in-an-old-encoding",
+        {
+            "Main.java": (
+                b"/** Pr\xe9sente la m\xe9t\xe9o. */\npublic class Main {\n"
+                b"    public static void main(String[] args) {\n"
+                b'        System.out.println("\xe7a va");\n    }\n}\n'
+            )
+        },
+        verdict="broken",
+        causes=("encoding",),
+        says="Main.java is saved in an old Windows encoding, and Java reads UTF-8.",
+        by_hand={
+            "Main.java": (
+                "/** Présente la météo. */\npublic class Main {\n"
+                "    public static void main(String[] args) {\n"
+                '        System.out.println("ça va");\n    }\n}\n'
+            )
+        },
+    ),
+    Sample(
+        "causes",
+        "address-of-one-computer",
+        {
+            "server.py": (
+                "from http.server import HTTPServer, SimpleHTTPRequestHandler\n\n"
+                'HTTPServer(("192.168.77.12", 8000), SimpleHTTPRequestHandler).serve_forever()\n'
+            ),
+            "README.md": "# Files\n\nStart it with `python server.py`.\n",
+        },
+        verdict="broken",
+        causes=("own-address",),
+        says="server.py:3 listens on 192.168.77.12",
     ),
     Sample(
         "causes",

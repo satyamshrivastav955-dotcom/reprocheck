@@ -1000,6 +1000,58 @@ def _line_endings(e: Evidence) -> Cause | None:
     )
 
 
+_NOT_UTF_8: Final[tuple[tuple[str, str, re.Pattern[str]], ...]] = (
+    (
+        ".java",
+        "Java",
+        re.compile(r"\.java:\[?\d+[\d,]*\]?:? (?:error: )?unmappable character[^\n]* UTF-?8"),
+    ),
+    (
+        ".py",
+        "Python",
+        re.compile(
+            r"SyntaxError: (?:Non-UTF-8 code starting with|"
+            r"\(unicode error\) 'utf-8' codec can't decode byte)"
+        ),
+    ),
+)
+
+
+def _encoding(e: Evidence) -> Cause | None:
+    """Source files in an old encoding, which only some computers read."""
+
+    for suffix, language, pattern in _NOT_UTF_8:
+        match = pattern.search(e.output)
+        if match is None:
+            continue
+        files = []
+        for path, entry in e.facts.tree.entries.items():
+            if not path.endswith(suffix) or entry.link is not None or entry.size > 400_000:
+                continue
+            try:
+                e.facts.tree.read(path).decode("utf-8")
+            except UnicodeDecodeError:
+                files.append(path)
+        if not files:
+            continue
+        others = f" and {len(files) - 1} more files are" if len(files) > 2 else " is"
+        what = f"{files[0]} and {files[1]} are" if len(files) == 2 else files[0] + others
+        names = " ".join(_quoted(path) for path in files)
+        change = "iconv -f CP1252 -t UTF-8 $f > /tmp/text && cat /tmp/text > $f"
+        return Cause(
+            "encoding",
+            f"{what} saved in an old Windows encoding, and {language} reads UTF-8.",
+            details=("Java before version 18 read it on Windows only.",) * (language == "Java"),
+            fix=(f"Save {'it' if len(files) == 1 else 'them'} as UTF-8 in your editor.",),
+            where=files[0],
+            subject=files[0],
+            repairs=(
+                Repair("project", (f"for f in {names}; do {change}; done".replace("$f", '"$f"'),)),
+            ),
+        )
+    return None
+
+
 def _own_script(e: Evidence, name: str) -> str:
     """The project's script with this name, or the one that the step's command runs."""
 
@@ -1091,18 +1143,40 @@ _VARIABLES: Final[tuple[re.Pattern[str], ...]] = tuple(
 )
 
 
+# "KEY is not set. Falling back to the demo" does not stop anything.
+_ONLY_SAID: Final = re.compile(
+    r"\bwill (?:fail|be|use|not)\b|\bfall(?:s|ing)? back\b|\bskip\w*|\boptional|\bdisabl|"
+    r"\bdefault(?:s|ing)\b|\bwarn(?:ing)?\b|\bto enable\b|^↓",
+    re.IGNORECASE,
+)
+_STOPS: Final = re.compile(r"Error\b|Exception\b|\bpanic|\bfatal\b|\berror:")
+_EMPTY_VARIABLE: Final = re.compile(
+    r"^(?:-+> *\d+)? *os\.environ\[['\"](?P<to>\w+)['\"]\] *=(?P<value>[^\n]*)$(?=[\s\S]*?"
+    r"TypeError: str expected, not NoneType)",
+    re.MULTILINE,
+)
+
+
 def _variable(e: Evidence) -> Cause | None:
+    if empty := _EMPTY_VARIABLE.search(e.output):
+        # os.environ["KEY"] = os.getenv("KEY")
+        read = re.search(r"(?:getenv|environ\.get)\(['\"](\w+)", empty["value"])
+        name = read[1] if read else empty["to"]
+        return _variable_cause(e, name, variable_use(e.facts, name) or "")
     for number, pattern in enumerate(_VARIABLES):
         for match in pattern.finditer(e.output):
             name = str(match["a"])
             if name in _NOT_VARIABLES or dict(e.part.env).get(name):
+                continue
+            line = _line_at(e.output, match.start())
+            if _ONLY_SAID.search(line) and not _STOPS.search(line):
                 continue
             used = variable_use(e.facts, name)
             if number == 0 and "environ" not in e.output[max(0, match.start() - 900) :]:
                 continue
             if used is None and number not in {2, 3, 4, 5, 7, 8}:
                 continue
-            name = _asked_for(e, name, _line_at(e.output, match.start()))
+            name = _asked_for(e, name, line)
             used = variable_use(e.facts, name)
             return _variable_cause(e, name, used or e.at(match.start()))
     settings = re.search(
@@ -1498,7 +1572,8 @@ def _app_key(e: Evidence) -> Cause | None:
 def _rules() -> Iterator[Rule]:
     from . import cells, changes, packages
 
-    yield from (_memory, _disk, _line_endings, _interpreter, _not_executable, _docker, _hardware)
+    yield from (_memory, _disk, _line_endings, _encoding, _interpreter)
+    yield from (_not_executable, _docker, _hardware)
     yield from (
         _compiler_words,
         _apple,
@@ -1524,6 +1599,7 @@ def _rules() -> Iterator[Rule]:
         _network,
         _beside,
         _nothing_there,
+        _large_files,
     )
     yield from (changes.own_name, packages.compile_error, cells.cell_error)
 
@@ -1623,6 +1699,23 @@ def _beside(e: Evidence) -> Cause | None:
                 subject=found[1],
             )
     return None
+
+
+def _large_files(e: Evidence) -> Cause | None:
+    """Nothing else explains the failure, and some files arrived without their content."""
+
+    files = e.facts.large_file_pointers
+    if not files:
+        return None
+    more = f" and {len(files) - 1} more are" if len(files) > 1 else " is"
+    return Cause(
+        "large-files",
+        f"{files[0]}{more} in Git LFS, and this check does not have the content.",
+        "room",
+        fix=("Run git lfs pull in the project and check that folder.",),
+        where=files[0],
+        subject=files[0],
+    )
 
 
 def diagnose(evidence: Evidence) -> Cause | None:
