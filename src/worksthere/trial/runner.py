@@ -1323,10 +1323,23 @@ def _check_part(tree: Tree, part: Part, settings: Settings, watch: Watch) -> Par
         if _progress(second) > _progress(report):
             second.notes.append(f"The commands of {source} did not work here.")
             report = second
-            if report.verdict is Verdict.BROKEN and not report.verified:
+            proven = _PROVEN | ({"not-committed"} if tree.own else set())
+            certain = report.verified or any(cause.id in proven for cause in report.causes)
+            if report.verdict is Verdict.BROKEN and not certain:
                 # The project knows a way that works, and this was only a guess at it.
                 _doubt(report, source)
     return _on_that_day(tree, report, settings, watch)
+
+
+# The project's own files prove these, whatever command found them.
+_PROVEN: Final[frozenset[str]] = _ONLY_HERE - {"not-committed"} | {
+    "conflict",
+    "encoding",
+    "no-such-version",
+    "not-executable",
+    "private-package",
+    "submodule",
+}
 
 
 def _doubt(report: PartReport, source: str) -> None:
