@@ -632,6 +632,41 @@ def test_a_new_room_keeps_only_the_better_explanation(scripted: Callable[..., Re
     assert [room.image.split("python")[1][:4] for room in ScriptedRoom.rooms] == ["3.12", "3.9-"]
 
 
+def test_a_version_that_nobody_published_is_not_blamed_on_python(
+    scripted: Callable[..., Report],
+) -> None:
+    files = {
+        **PY,
+        "requirements.txt": "diffusers==0.36.0.dev0\npytest\n",
+        ".python-version": "3.10",
+    }
+    first = (
+        "ERROR: Package 'diffusers==0.36.0.dev0' requires a different Python: "
+        "3.10.19 not in '>=3.11'"
+    )
+    second = (
+        "ERROR: Could not find a version that satisfies the requirement diffusers==0.36.0.dev0 "
+        "(from versions: 0.35.1, 0.36.0)\nERROR: No matching distribution found\n"
+    )
+
+    answers = {"pip install -r": [(1, first + "\n"), (1, second)]}
+    part = scripted(MemoryTree(files), answers).parts[0]
+
+    assert [cause.id for cause in part.causes] == ["no-such-version"]
+
+
+def test_the_readme_at_the_top_names_the_python_of_a_folder() -> None:
+    files = {
+        "README.md": "- Python 3.9.18\n",
+        "tracking/requirements.txt": "numpy\n",
+        "tracking/main.py": "import numpy\n",
+    }
+
+    part = make_plan(MemoryTree(files), "tracking", Options()).parts[0]
+
+    assert part.runtime == "Python 3.9"
+
+
 def test_a_repair_is_made_again_in_a_new_room(scripted: Callable[..., Report]) -> None:
     files = {
         "pom.xml": "<project><properties><java.version>17</java.version></properties></project>",
