@@ -1,0 +1,101 @@
+project	verdict	checked	what was wrong
+QuentinFuxa/WhisperLiveKit	works	right	
+oxylabs/amazon-scraper	broken	right	
+python/mypy	works	right	
+meraki-analytics/cassiopeia	broken	right	
+tuna/blogroll	broken	wrong	The workflow makes the missing file.
+angr/angrop	unknown	no answer	
+stanfordnlp/pyreft	unknown	no answer	
+rawpython/remi	broken	right	
+Henry-23/VideoChat	broken	wrong	It cannot be installed, but because CMake 4 refuses an old package and not because of the age of that package.
+pythonguis/pythonguis-examples	unknown	no answer	
+nextcord/nextcord	works	right	
+exercism/python	broken	wrong	The files are gaps for students to fill in. Its own CI tests the solutions.
+autonomousvision/transfuser	unknown	no answer	
+VMsec/ihoneyBakFileScan_Modify	works	right	
+euangoddard/clipboard2markdown	works	right	
+zulip/zulip-desktop	works	right	
+stoplightio/spectral	works	right	It has tests. They were not run.
+runk/node-maxmind	works	right	
+MurhafSousli/ngx-gallery	broken	wrong	The 7 tests control a browser and its clock. They pass in its own CI.
+factoriolab/factoriolab	works	right	It has tests. They were not run.
+inversify/inversify-express-utils	works	right	
+makafeli/n8n-workflow-builder	works	right	
+Anil-matcha/Open-Generative-AI	unknown	no answer	
+iterative/cml	unknown	no answer	
+preactjs/compressed-size-action	works	right	
+garris/BackstopJS	unknown	no answer	
+intri-in/manage-my-damn-life-nextjs	works	right	
+hneemann/Digital	works	right	
+LeonardoZ/java-concurrency-patterns	works	right	
+javacc/javacc	unknown	no answer	
+dyn4j/dyn4j	works	right	
+dbeaver/dbeaver	broken	wrong	Its wiki tells people to clone a second repository beside it.
+helmfile/vals	unknown	no answer	
+crazy-max/swarm-cronjob	works	right	
+hrfee/jfa-go	unknown	no answer	
+normen/whatscli	works	right	
+RoaringBitmap/roaring-rs	works	right	
+dimforge/nalgebra	unknown	no answer	
+Jake-Shadle/xwin	works	right	
+VcDevel/Vc	works	right	It has tests. They were not run.
+nmslib/hnswlib	works	right	
+microsoft/ProcMon-Linux	broken	wrong	BUILD.md tells people to install SysinternalsEBPF first. That brings the missing header.
+tidwall/tg	works	right	
+ClementGre/ThreeFingerDragOnWindows	unknown	no answer	
+waf/CSharpRepl	broken	wrong	15 of 598 tests failed here, and all pass in its own CI.
+nextcloud/news	unknown	no answer	
+Benjamin-Loison/YouTube-operational-API	works	right	
+SteveLTN/https-portal	unknown	no answer	
+Kotlin/kotlinx-io	unknown	no answer	
+google-research/big_vision	works	right	It has tests. They were not run.
+christophercruz98112/HackerEarth-Solution	unknown	no answer	
+ikanam-ai/SLAVA	broken	right	
+kingenbomb/chatnowAppProxy	broken	right	
+marie6789040106650/wechat-insight-engine	broken	right	
+yueqirex/fMRLRec	broken	wrong	The versions do not fit together, but the advice was wrong: Python 3.11 is too new for its torch.
+heejokong/DivCon	broken	right	
+OminousIndustries/FiverrAutomation	broken	wrong	The missing module is part of OmniParser, and the README tells people to clone that.
+bigbillfighter/interview-codes	broken	right	
+0n4li/collab-ai	broken	right	
+varunyn/wiki-langGraph	works	right	
+NanGePlus/CrewAIKnowledgeTest	broken	right	
+sinancan34/chronomaly	unknown	no answer	
+yukinashiGG/blender-surface-weight-paint	broken	wrong	The file runs inside Blender, which brings numpy along.
+CS-153/ai-agent	broken	right	
+abrusx/livedigital-custom-themes	works	right	
+Iruk14/Menu	unknown	no answer	
+CY83R-3X71NC710N/Eclipse-Shield	works	right	
+nixliuxin/Awesome-Gaussian-Splatting-Artists	works	right	
+ryjohnson09/quarto-git-sandbox	unknown	no answer	
+trcrsired/pwa-store	works	right	
+amcgready/Surge-Web	works	right	
+Hsnmughal/Free-Triager	works	right	
+sdatkinson/NAMTrainerColab	broken	wrong	The notebook for Google Colab installs the package itself, in the same cell.
+StarLight-noob-dev/IST-EPI-WS2526	broken	wrong	A lesson shows this error on purpose, as the comment on that line says.
+visezion/Multiple-Disease-Prediction-System-with-Multiple-Algorithm	unknown	no answer	
+kokilamariyayi/financial-fraud-detection-ai	broken	right	
+di37/classification-electrical-feedback-finetuning	broken	right	
+fnusatvik07/agent-builder-thinkinginglanggraph	broken	wrong	fastapi is declared, as an extra of the project in that folder, and the README asks for the missing key.
+joshlong-attic/bootiful-spring-boot-2024-blog	unknown	no answer	
+MrSong0914/nybx	unknown	no answer	
+Bala-6478/JAVA-BASICS	unknown	no answer	
+BlockLegend001/ImmersiveOres	broken	right	
+Gable-github/auth-microservice	unknown	no answer	
+Finally-A-Decent/AdvancedServerZones	broken	right	
+Rapiders/react-hooks	works	right	
+aleclarson/vite-react-classname	broken	right	
+convex/components-submissions-directory	works	right	It has tests. They were not run.
+abhinav7895/interviewgenie	works	right	
+sun0225SUN/starter	works	right	
+gionzo/praticaProgrammazione1	broken	right	
+tzf230201/go2w	unknown	no answer	
+damianjurkiewicz/comp.injector	unknown	no answer	
+sandflow/openexr-ht-private	unknown	no answer	
+ZaneWright05/picOBD2	unknown	no answer	
+HermanSchoenfeld/LocalNotion	works	right	
+MDA2AV/Unhinged	works	right	
+Amaranese/youtube-clone-2025	broken	right	
+Inspect-Element-Ltd/vm	works	right	
+cyphersnake/halo2-workshop	works	right	
+zsc/rate_distortion_tutorial	works	right	

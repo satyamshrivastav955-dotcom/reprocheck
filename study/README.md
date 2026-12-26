@@ -65,6 +65,42 @@ memory), because it runs the code of strangers. A project gets 45 minutes.
 
 ## Results
 
+### First run on the final list, 26 December 2026
+
+100 more projects that the tool had never met. **One goal was met and one was not**: no WORKS is
+wrong, but only 72 of 100 got an answer.
+
+| | Projects | Right | Wrong |
+| --- | ---: | ---: | ---: |
+| WORKS | 41 | 41 | 0 |
+| BROKEN | 31 | 18 | 13 |
+| COULDN'T TELL | 28 | | |
+
+59 of the 72 answers were right. Five projects were rightly called WORKS, but with the words "It has
+no tests", although they have tests that were not run: factoriolab/factoriolab, stoplightio/spectral,
+VcDevel/Vc, google-research/big_vision and convex/components-submissions-directory.
+
+All verdicts: [results/final-1.tsv](results/final-1.tsv), the hand-check:
+[results/final-1-checked.tsv](results/final-1-checked.tsv). The misses:
+
+| Project | Verdict | What was wrong |
+| --- | --- | --- |
+| tuna/blogroll | BROKEN | The workflow makes the missing file. |
+| Henry-23/VideoChat | BROKEN | It cannot be installed, but because CMake 4 refuses an old package and not because of the age of that package. |
+| exercism/python | BROKEN | The files are gaps for students to fill in. Its own CI tests the solutions. |
+| MurhafSousli/ngx-gallery | BROKEN | The 7 tests control a browser and its clock. They pass in its own CI. |
+| dbeaver/dbeaver | BROKEN | Its wiki tells people to clone a second repository beside it. |
+| microsoft/ProcMon-Linux | BROKEN | BUILD.md tells people to install SysinternalsEBPF first. That brings the missing header. |
+| waf/CSharpRepl | BROKEN | 15 of 598 tests failed here, and all pass in its own CI. |
+| yueqirex/fMRLRec | BROKEN | The versions do not fit together, but the advice was wrong: Python 3.11 is too new for its torch. |
+| OminousIndustries/FiverrAutomation | BROKEN | The missing module is part of OmniParser, and the README tells people to clone that. |
+| yukinashiGG/blender-surface-weight-paint | BROKEN | The file runs inside Blender, which brings numpy along. |
+| sdatkinson/NAMTrainerColab | BROKEN | The notebook for Google Colab installs the package itself, in the same cell. |
+| StarLight-noob-dev/IST-EPI-WS2526 | BROKEN | A lesson shows this error on purpose, as the comment on that line says. |
+| fnusatvik07/agent-builder-thinkinginglanggraph | BROKEN | fastapi is declared, as an extra of the project in that folder, and the README asks for the missing key. |
+
+So a WORKS can be trusted. A BROKEN is a strong hint: read the reason it gives before you believe it.
+
 ### First run on the held-out list, 25 December 2026
 
 This is the result that counts. **Neither goal was met.**
