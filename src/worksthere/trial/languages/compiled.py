@@ -327,22 +327,52 @@ def _plain_java(folder: Folder) -> Part | None:
     )
     found = "$(find . -name '*.jar' | tr '\\n' ':')" if folder.match("*.jar") else ""
     jars = f' -cp "{found}"' if found else ""
+    apart = _java_apart(folder, files)
     part.steps.append(
         Step(
             "build",
-            f"find . -name '*.java' > /tmp/sources && javac -d /tmp/classes{jars} @/tmp/sources",
+            apart
+            # The quotes keep names with spaces together.
+            or "find . -name '*.java' -printf '\"%p\"\\n' > /tmp/sources "
+            f"&& javac -d /tmp/classes{jars} @/tmp/sources",
             files[0],
             windows=f"javac -d %TEMP%\\classes {' '.join(files[:200])}",
             shown=f"javac, {len(files)} file{'s' if len(files) != 1 else ''}",
         )
     )
     programs = _java_programs(folder, files)
-    if len(programs) == 1:
+    if len(programs) == 1 and not apart:
         path = f'"/tmp/classes:{found}"' if found else "/tmp/classes"
         shown = f"java {programs[0]}"
         command = f"java -cp {path} {programs[0]}"
         part.steps.append(start(command, files[0], shown, advisory=True))
     return part
+
+
+def _java_apart(folder: Folder, files: list[str]) -> str:
+    """How to compile exercises that all have a class named Main, for example."""
+
+    seen: set[str] = set()
+    repeated = False
+    for path in files:
+        text = folder.text(path) or ""
+        package = re.search(r"^\s*package\s+([\w.]+)\s*;", text, re.MULTILINE)
+        for name in re.findall(
+            r"^(?:(?:public|final|abstract|sealed)\s+)*(?:class|interface|enum|record)\s+(\w+)",
+            text,
+            re.MULTILINE,
+        ):
+            full = f"{package[1]}.{name}" if package else name
+            repeated |= full in seen
+            seen.add(full)
+    if not repeated or len(files) > 300:
+        return ""
+    # With its folder as the source path, a file finds the others that it needs.
+    return (
+        "find . -name '*.java' > /tmp/sources; bad=0; while IFS= read -r file; do "
+        'javac -d "$(mktemp -d)" -sourcepath "$(dirname "$file")" "$file" || bad=1; '
+        "done < /tmp/sources; exit $bad"
+    )
 
 
 def _java_programs(folder: Folder, files: list[str]) -> list[str]:

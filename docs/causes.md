@@ -28,6 +28,7 @@ The second row matters: a project that needs an API key and says so in its READM
 | `undeclared` | app.py:2 imports cv2, but the project does not declare it. | Add opencv-python to requirements.txt. |
 | `missing-file` | app.py:1 imports utils, which is not in the project. | Add the file, or say in the README where it comes from. |
 | `run-first` | app.py:2 needs model.pkl, which train.py creates. | Say in the README that people start train.py first. |
+| `generator` | It uses C++20, and CMake 3.28 and newer can build that with Ninja only, not with make. | `cmake -S . -B build -G Ninja` |
 | `letter-case` | src/App.js uses ./components/Button, but the file is named button.js. | Write the name exactly as the file has it. |
 | `own-path` | app.py:2 uses C:\Users\bob\data.csv, a folder on one person's computer. | Use a path that starts in the project's own folder. |
 | `own-address` | launchSettings.json:17 listens on 192.168.1.20, an address in one person's network. | Listen on 0.0.0.0. |

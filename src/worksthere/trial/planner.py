@@ -82,10 +82,22 @@ def make_plan(tree: Tree, folder: str, options: Options) -> Plan:
                 plan.parts.append(generic)
             elif found:
                 plan.parts.append(_part(here, found[0][0], jobs, options, found))
+    if not any(part.tested for part in plan.parts):
+        board = next((path for path in tree.entries if _FOR_A_BOARD.search(path)), None)
+        if board is not None:
+            for part in plan.parts:
+                part.refusal = (
+                    f"It is built into MicroPython for a board, as {board} shows, and this check "
+                    "has no board."
+                )
     plan.parts = [part for part in plan.parts if part.steps or part.refusal]
     for part in plan.parts:
         _apply(tree, part, options)
     return plan
+
+
+# Files that MicroPython reads when it is built together with a module in C.
+_FOR_A_BOARD: Final = re.compile(r"(?:^|/)micropython\.(?:mk|cmake)$")
 
 
 def _apart(here: Folder, main: Part) -> list[str]:

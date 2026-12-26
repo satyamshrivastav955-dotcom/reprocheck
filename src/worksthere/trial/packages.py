@@ -436,6 +436,16 @@ def _python_two(e: Evidence) -> Cause | None:
         where = e.facts.tree.spot(e.facts.here.full(use.file), use.line) if use else ""
     if not where:
         return None
+    told = re.compile(r"\b(?:python ?2(?:\.\d|\.x)?|pip2)(?![\w.])", re.IGNORECASE)
+    said = next((path for path, text in e.facts.recipes.items() if told.search(text)), None)
+    if said:
+        return Cause(
+            "python-two",
+            f"It needs Python 2, as {said} says. This check has Python 3 only.",
+            "room",
+            where=where,
+            subject=where.rsplit(":", 1)[0],
+        )
     return Cause(
         "python-two",
         f"{where} is written for Python 2, which has been retired since 2020.",
@@ -904,6 +914,30 @@ def _own_module(e: Evidence, miss: Miss, reason: str) -> Cause:
     )
 
 
+def _from_github(e: Evidence, module: str, where: str) -> Cause | None:
+    """A library that a document tells people to get from GitHub and not from PyPI."""
+
+    name = re.sub(r"[-_.]", "[-_.]?", re.escape(module))
+    link = re.compile(
+        rf"(?:git clone (?:-\S+ (?:\d+ )?)*|git\+)(https://github\.com/[\w.-]+/{name})(?:\.git)?"
+        r"(?![\w-])",
+        re.IGNORECASE,
+    )
+    for file, text in e.facts.recipes.items():
+        match = link.search(text)
+        if match and f"git+{match[1]}" not in {*e.added, *e.unknown}:
+            return Cause(
+                "not-installed",
+                f"{where or 'The project'} imports {module}, which people get from {match[1]}, "
+                f"as {file} says.",
+                "known",
+                where=where,
+                subject=module,
+                repairs=python_repair(e, f"git+{match[1]}"),
+            )
+    return None
+
+
 def _undeclared_python(e: Evidence, miss: Miss) -> Cause | None:
     top = miss.name.split(".", 1)[0]
     if top in STANDARD or top.startswith("_") or e.part.language != "python":
@@ -931,6 +965,8 @@ def _undeclared_python(e: Evidence, miss: Miss) -> Cause | None:
     where = e.where(miss)
     place = declared.get(normalized(package)) or declared.get(normalized(top))
     if not place:
+        if cause := _from_github(e, root, where):
+            return cause
         if package in e.added and "." in miss.name:
             return _other_package(e, miss, package, miss.name.split(".", 1)[1])
         if package in e.unknown:
@@ -1343,6 +1379,27 @@ def _undeclared_java(e: Evidence, miss: Miss) -> Cause | None:
         return None
     where = e.where(miss)
     file = e.manifest("pom.xml", "build.gradle.kts", "build.gradle")
+    text = (e.facts.tree.text(file) or "").lower()
+    if miss.name.startswith("net.minecraft."):
+        return Cause(
+            "other-program",
+            f"{where or 'The project'} uses {miss.name}, which another step of its build makes "
+            "from Minecraft. This check did not run that step.",
+            "room",
+            where=where,
+            subject="net.minecraft",
+        )
+    parts = [part for part in miss.name.split(".")[:3] if len(part) > 4]
+    if re.search(r"\bfiles\(\s*\w+\s*\)", text) and any(part in text for part in parts):
+        # implementation(files(jarOfTheGame))
+        return Cause(
+            "other-program",
+            f"{where or 'The project'} uses {miss.name}, which {file} takes from a program on "
+            "the computer. This check does not have it.",
+            "room",
+            where=where,
+            subject=miss.name,
+        )
     return Cause(
         "undeclared",
         f"{where or 'The project'} uses {miss.name}, but {file} has no dependency with it.",
@@ -1469,6 +1526,30 @@ def _system(e: Evidence) -> Cause | None:
         if cause.key not in e.known:
             return cause
     return None
+
+
+def _cmake_modules(e: Evidence) -> Cause | None:
+    """C++20 with a recent CMake, which then needs Ninja instead of make."""
+
+    if "has C++ sources that may use modules, but" not in " ".join(e.output.split()):
+        return None
+    said = e.facts.documented("ninja", "Ninja")
+    again = f"cmake -S . -B build -G Ninja{'' if e.local else ' --fresh'}"
+    return Cause(
+        "generator",
+        "It uses C++20, and CMake 3.28 and newer can build that with Ninja only, not with make"
+        + (f", as {said} says." if said else "."),
+        "known" if said else "project",
+        fix=("cmake -S . -B build -G Ninja",),
+        subject="ninja",
+        repairs=()
+        if e.local
+        else (
+            Repair("packages", ("ninja-build",)),
+            Repair("variable", ("CMAKE_GENERATOR=Ninja",)),
+            Repair("run", (again,)),
+        ),
+    )
 
 
 def _cmake(e: Evidence) -> Cause | None:
@@ -1995,6 +2076,7 @@ RULES: Final = (
     _php_extension,
     _phpunit,
     _system,
+    _cmake_modules,
     _cmake,
     _told_program,
     _asked_twice,

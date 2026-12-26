@@ -51,6 +51,8 @@ class Job:
     services: list[Service] = field(default_factory=list)
     extensions: list[str] = field(default_factory=list)
     image: str = ""
+    # Where it puts the project, when that is a folder below the usual one.
+    root: str = ""
     submodules: bool = False
     # How many combinations of its matrix run on Linux.
     width: int = 1
@@ -59,6 +61,22 @@ class Job:
     @property
     def source(self) -> str:
         return f"{self.file.rsplit('/', 1)[-1]}, job {self.name}"
+
+    def settle(self) -> None:
+        """Write the folders as seen from the project, wherever the job has put it."""
+
+        if self.root in {"", "."}:
+            return
+        moved = []
+        for line in self.lines:
+            if re.match(r"(?:export\s+)?GOPATH=", line.command):
+                # The project is no longer in the place that this is about.
+                continue
+            folder = line.folder
+            if folder == self.root or folder.startswith(f"{self.root}/"):
+                folder = folder[len(self.root) + 1 :] or "."
+            moved.append(replace(line, folder=folder))
+        self.lines = moved
 
     def of(self, *kinds: str) -> list[Line]:
         return [line for line in self.lines if line.kind in kinds]
@@ -445,6 +463,7 @@ class _Reader:
                 facts["env"] = env
         self._services(found, job.get("services"), facts)
         self._steps(found, job.get("steps"), facts, env, _run_folder(job, folder))
+        found.settle()
         return found
 
     def _services(self, job: Job, table: Any, facts: dict[str, Any]) -> None:
@@ -600,6 +619,8 @@ class _Reader:
             if other and other != self.repository and given.get("path"):
                 target = given["path"]
                 line("other", f"git clone --depth 1 https://github.com/{other} {target}")
+            elif given.get("path"):
+                job.root = _join(".", given["path"])
         elif action == "ruby/setup-ruby":
             if given.get("bundler-cache") == "true":
                 line("install", "bundle install")

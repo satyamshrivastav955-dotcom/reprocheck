@@ -798,6 +798,35 @@ CASES = {
         "python-two",
         "app.py:4 is written for Python 2, which has been retired since 2020.",
     ),
+    "python two as the README says": Case(
+        {**PY, "README.md": "    python2 app.py\n"},
+        '  File "$PROJECT/app.py", line 4\n    print "hello"\n    ^^^^^^^^^^^^^\n'
+        "SyntaxError: Missing parentheses in call to 'print'. Did you mean print(...)?\n",
+        "python-two",
+        "It needs Python 2, as README.md says. This check has Python 3 only.",
+        fault="room",
+    ),
+    "library from GitHub": Case(
+        {
+            "main.py": "import lavis\n",
+            "eval/README.md": "git clone https://github.com/salesforce/LAVIS.git\ncd LAVIS\n",
+        },
+        TRACE.format(file="main.py", line=1) + "ModuleNotFoundError: No module named 'lavis'\n",
+        "not-installed",
+        "main.py:1 imports lavis, which people get from https://github.com/salesforce/LAVIS, as "
+        "eval/README.md says.",
+        step="start",
+        fault="known",
+    ),
+    "Minecraft": Case(
+        {"build.gradle": "", "src/main/java/A.java": "import net.minecraft.world.phys.B;\n"},
+        "$PROJECT/src/main/java/A.java:1: error: package net.minecraft.world.phys does not exist\n",
+        "other-program",
+        "src/main/java/A.java:1 uses net.minecraft.world.phys, which another step of its build "
+        "makes from Minecraft. This check did not run that step.",
+        step="build",
+        fault="room",
+    ),
     "python two in an import": Case(
         {"main.py": "import os\nimport urllib2\n", "a.py": ""},
         "ModuleNotFoundError: No module named 'urllib2'\n",
@@ -1584,6 +1613,36 @@ CASES |= {
         "system-package",
         "It needs the program cmake, which most computers have.",
         fault="known",
+    ),
+    "C++20 without Ninja": Case(
+        {"CMakeLists.txt": "project(a CXX)\n", "a.cpp": ""},
+        'CMake Error in CMakeLists.txt:\n  The target named "a" has C++ sources that may use '
+        "modules, but\n  modules are not supported by this generator:\n\n    Unix Makefiles\n",
+        "generator",
+        "It uses C++20, and CMake 3.28 and newer can build that with Ninja only, not with make.",
+        "cmake -S . -B build -G Ninja",
+        step="build",
+    ),
+    "program that a script calls by its path": Case(
+        {"Makefile": "all:\n\t./scripts/translate.sh\n", "scripts/translate.sh": ""},
+        "./scripts/translate.sh: line 9: /usr/bin/msgfmt: No such file or directory\n",
+        "system-package",
+        "It needs the program msgfmt, and nothing tells people to install it.",
+        step="build",
+    ),
+    "library from a program on the computer": Case(
+        {
+            "build.gradle": 'def jar = "$home/Hytale/HytaleServer.jar"\n'
+            "dependencies { implementation(files(jar)) }\n",
+            "src/main/java/Books.java": "import com.hypixel.hytale.component.A;\n",
+        },
+        "$PROJECT/src/main/java/Books.java:1: error: package com.hypixel.hytale.component does "
+        "not exist\n",
+        "other-program",
+        "src/main/java/Books.java:1 uses com.hypixel.hytale.component, which build.gradle takes "
+        "from a program on the computer. This check does not have it.",
+        step="build",
+        fault="room",
     ),
     "GTK without a screen": Case(
         {"Cargo.toml": "[package]\nname = 'a'\n"},
