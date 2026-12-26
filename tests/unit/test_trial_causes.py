@@ -1626,6 +1626,17 @@ CASES |= {
         step="imports",
         fault="known",
     ),
+    "program beside notebooks for Colab": Case(
+        {
+            "a.ipynb": '{"cells": [{"cell_type": "code", "source": ["import numpy"]}, '
+            '{"cell_type": "markdown", "source": ["https://colab.research.google.com/a"]}]}',
+            "plot.py": "import numpy\n",
+        },
+        TRACE.format(file="plot.py", line=1) + "ModuleNotFoundError: No module named 'numpy'\n",
+        "undeclared",
+        "plot.py:1 imports numpy, but the project does not declare it.",
+        step="imports",
+    ),
     "script that installs packages": Case(
         {
             "server.py": "import fastapi\n",

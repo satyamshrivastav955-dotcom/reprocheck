@@ -830,7 +830,12 @@ def _excused(e: Evidence, cause: Cause) -> Cause:
     if elsewhere is not None:
         headline = f"{elsewhere} says that the environment is that of another project. "
         headline += f"Installed here: {listed(names)}."
-    elif e.facts.for_colab and {normalized(name) for name in names} <= _IN_COLAB:
+    elif (
+        e.facts.for_colab
+        and {normalized(name) for name in names} <= _IN_COLAB
+        # A program beside the notebooks runs somewhere else.
+        and ".py" not in " ".join((cause.where, *cause.details))
+    ):
         headline = f"Its notebooks run in Google Colab, which already has {listed(names)}."
     else:
         return cause
