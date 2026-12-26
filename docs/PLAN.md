@@ -9,8 +9,8 @@ written; this table says what became of it.
 | 1 Honest clean room | Done, on Docker and Podman |
 | 2 One command and the new look | Done |
 | 3 Languages and diagnosis | Done; every language and cause is tried in real containers for every change |
-| 4 Prove it | [The study](../study/README.md) |
-| 5 Publish | Prepared: package, programs, action, site. See section 6 for what is still open |
+| 4 Prove it | Done, with one goal missed: in the last of three rounds no WORKS was wrong, but 72 of 100 got an answer and not 80. See [the study](../study/README.md). |
+| 5 Publish | Prepared as version 1.0.0. The first release needs the owner's accounts, see [releasing](releasing.md). |
 | 6 Later | Done: zip files, MCP server, badge, `worksthere fix` |
 
 The measurements in section 2 describe the version before phase 1.
