@@ -24,7 +24,8 @@ at random. The seed is written in the command, and nobody picks a project by han
 - Left out are only projects that the documentation says cannot be checked: apps for phones,
   game engines, graphics card code and microcontrollers.
   The script counted them while it drew: 5 for the development list (4 Android apps, 1 for
-  graphics cards) and 19 for the held-out list (18 Android apps, 1 for microcontrollers).
+  graphics cards) 19 for the held-out list (18 Android apps, 1 for
+  microcontrollers), 4 for the second practice list and 8 for the fresh list.
 - [seen.txt](seen.txt) lists projects whose public workflow files were read while the tool was
   written. They cannot be chosen.
 - Every project is pinned to one commit.
@@ -37,7 +38,9 @@ too good to be a fair guess.
 | --- | ---: | --- | --- |
 | [development.tsv](development.tsv) | 60 | `choose.py development --seed 1 --size 30` | Finding mistakes and fixing them. These results do not count. |
 | [practice.tsv](practice.tsv) | 60 | `choose.py practice --seed 3 --size 30` | The same, with projects that the tool had never met. First run: 82% got an answer. |
-| [held-out.tsv](held-out.tsv) | 100 | `choose.py held-out --seed 2 --size 50` | The result that counts. |
+| [held-out.tsv](held-out.tsv) | 100 | `choose.py held-out --seed 2 --size 50` | The first fair result. Its mistakes were then fixed, so later runs do not count. |
+| [practice-2.tsv](practice-2.tsv) | 50 | `choose.py practice-2 --seed 5 --size 25` | One more round of finding mistakes. |
+| [fresh.tsv](fresh.tsv) | 100 | `choose.py fresh --seed 4 --size 50` | The second fair result. The tool runs on it once, after the last change. |
 
 ## How it runs
 
@@ -100,3 +103,30 @@ said about it in [results/held-out-1-checked.tsv](results/held-out-1-checked.tsv
 Most wrong BROKEN verdicts have one thing in common: the check used the usual command for a
 language, and the project knew better. Since then, such a guess is no longer a proof. If the
 project's own steps could not be followed, the verdict is COULDN'T TELL.
+
+### Second run on the held-out list, 26 December 2026
+
+The same 100 projects, after the mistakes above were worked on. This tool had learned from
+these projects, so the numbers show that the changes help, and **not** how good it is with new
+ones. For that, [fresh.tsv](fresh.tsv) was drawn.
+
+| | Projects | Right | Wrong |
+| --- | ---: | ---: | ---: |
+| WORKS | 53 | 52 | 1 |
+| BROKEN | 28 | 21 | 7 |
+| COULDN'T TELL | 19 | | |
+
+81 of 100 got an answer, and 73 of these 81 were right. All verdicts:
+[results/held-out-2.tsv](results/held-out-2.tsv), the hand-check:
+[results/held-out-2-checked.tsv](results/held-out-2-checked.tsv). The misses:
+
+| Project | Verdict | What was wrong |
+| --- | --- | --- |
+| microsoft/generative-ai-with-javascript | BROKEN | Two more folders with packages of their own were not installed. |
+| snoopysecurity/dvws-node | BROKEN | Its tests talk to the running program, as test/README.md says. |
+| a616567126/GPT-WEB-JAVA | BROKEN | A badge in the README names Java 8, and with an old Java it builds. |
+| AllenDowney/ThinkPython | BROKEN | Notebooks in blank/ have gaps for readers. They are not meant to run. |
+| niveshdandyan/happycapy-browser-agent | BROKEN | setup.sh installs the packages, only some of them were recognised. |
+| rezapaki1376/DIQ | WORKS | Its programs need packages that nobody lists. A new rule for notebooks in Colab excused them. |
+| threefish/XJ-Rule | BROKEN | 48 tests do fail, but not because of a variable named JNDI. |
+| Cryptodev0124/GSOI-presale | BROKEN | It cannot be installed, but because of an old node-sass and not because of a variable. |
