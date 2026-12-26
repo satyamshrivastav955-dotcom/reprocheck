@@ -64,6 +64,25 @@ _ELSEWHERE: Final[tuple[tuple[re.Pattern[str], str], ...]] = (
 )
 
 
+_UPLOAD: Final = re.compile(r"[Pp]lease (?:first )?upload (?:the |your )?['\"`]?([\w./-]*\w)")
+
+
+def _asks_for_a_file(e: Evidence) -> Cause | None:
+    """A file that everybody brings along, and the notebook itself says so."""
+
+    match = _UPLOAD.search(e.stop.error) if e.stop else None
+    if match is None:
+        return None
+    where = _spot(e)
+    return Cause(
+        "missing-file",
+        f"{where} needs {match[1]}, and asks you to upload it.",
+        "known",
+        where=where,
+        subject=match[1],
+    )
+
+
 def _elsewhere(e: Evidence) -> Cause | None:
     """A file that was uploaded to an online service, not to the project."""
 
@@ -126,6 +145,6 @@ def cell_error(e: Evidence) -> Cause | None:
     )
 
 
-RULES: Final = (_not_valid, _order, _elsewhere)
+RULES: Final = (_not_valid, _order, _asks_for_a_file, _elsewhere)
 
 __all__ = ["RULES", "cell_error"]
