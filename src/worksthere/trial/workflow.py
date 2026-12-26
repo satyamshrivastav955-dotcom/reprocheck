@@ -17,7 +17,7 @@ from typing import Any, Final
 from .. import versions
 from .expressions import UNKNOWN, condition, evaluate, substitute
 from .plan import Service, variables
-from .shell import apt_packages, joined, kind, pieces, units
+from .shell import apt_packages, joined, kind, pieces, units, without_reports
 from .tree import Tree
 
 _MAX_COMBINATIONS: Final[int] = 512
@@ -530,7 +530,7 @@ class _Reader:
             packages = apt_packages(unit)
             if packages is not None:
                 job.packages += [name for name in packages if name not in job.packages]
-            text, known = substitute(unit, facts)
+            text, known = substitute(without_reports(unit), facts)
             purpose = kind(text)
             if purpose == "skip" or (packages is not None and purpose == "install"):
                 continue

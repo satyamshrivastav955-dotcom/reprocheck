@@ -888,6 +888,27 @@ CASES = {
         "It needs the library PNG, and nothing tells people to install it.",
         step="build",
     ),
+    "ESLint stops Next.js": Case(
+        {"package.json": '{"scripts": {"build": "next build"}}', "src/a.tsx": "", "src/b.ts": ""},
+        "> next build\n\n ✓ Compiled successfully\n\nFailed to compile.\n\n./src/b.ts\n"
+        "7:7  Warning: 'A' is never used.  @typescript-eslint/no-unused-vars\n\n./src/a.tsx\n"
+        "46:7  Error: Expected a `for-of` loop.  @typescript-eslint/prefer-for-of\n\n",
+        "compile-error",
+        "src/a.tsx:46 breaks the ESLint rule @typescript-eslint/prefer-for-of, and next build "
+        "stops there.",
+        "Change that line. To see all of them: npx next lint",
+        step="build",
+        details=("Expected a `for-of` loop.",),
+    ),
+    "npm audit in a build": Case(
+        {"package.json": '{"scripts": {"build": "npm audit --omit=dev && tsc"}}'},
+        "# npm audit report\n\naxios  1.0.0 - 1.21.1\nSeverity: high\n\n"
+        "4 vulnerabilities (3 moderate, 1 high)\n",
+        "audit",
+        'The script "build" in package.json runs npm audit, and that now fails because of axios.',
+        "npm audit fix",
+        step="build",
+    ),
     "husky below the top of the repository": Case(
         {
             "web/package.json": '{"scripts": {"prepare": "husky install", "test": "x"}}',
