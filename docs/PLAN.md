@@ -1,7 +1,6 @@
 # Plan: finish and publish
 
-Written 2026-12-24, on branch `worksthere-v1`. This replaces `archive/ROADMAP.md`. The plan stays as it was
-written; this table says what became of it.
+Written 2026-12-24, on branch `worksthere-v1`. The plan stays as it was written; this table says what became of it.
 
 | Phase | State |
 |---|---|

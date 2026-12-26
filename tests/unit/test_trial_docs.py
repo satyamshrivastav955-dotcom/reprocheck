@@ -36,10 +36,10 @@ def test_every_cause_is_explained() -> None:
 
 
 def _pages() -> list[Path]:
-    """Every page for readers.  Old texts in the archive stay as they were."""
+    """Every page for readers."""
 
     pages = [*ROOT.glob("*.md"), *(ROOT / "docs").rglob("*.md"), *(ROOT / "study").glob("*.md")]
-    return sorted(path for path in pages if "archive" not in path.parts)
+    return sorted(pages)
 
 
 def _anchors(text: str) -> set[str]:
@@ -82,3 +82,11 @@ def test_every_setting_is_documented() -> None:
     text = (ROOT / "docs" / "commands.md").read_text(encoding="utf-8")
 
     assert [name for name in re.findall(r'"(\w+)"', known[1]) if f"`{name}`" not in text] == []
+
+
+def test_the_website_is_part_of_the_project() -> None:
+    """An ignored folder would be missing in every fresh clone, and so on the website."""
+
+    assert (ROOT / "site" / "index.html").is_file()
+    ignored = (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
+    assert not {"site", "site/", "/site", "/site/"} & set(ignored)

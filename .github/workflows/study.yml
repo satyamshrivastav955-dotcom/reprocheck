@@ -1,10 +1,8 @@
 # Real projects of other people, chosen at random before any of them was built.
-# See study/README.md. A change of study/now.txt starts a run.
+# See study/README.md. It is started by hand, under Actions > Study.
 name: Study
 
 on:
-  push:
-    paths: [study/now.txt]
   workflow_dispatch:
     inputs:
       list:
@@ -36,8 +34,7 @@ jobs:
           LIST: ${{ inputs.list }}
           PART: ${{ matrix.part }}
         run: |
-          list="${LIST:-$(cut -d ' ' -f 1 study/now.txt)}"
-          uv run --locked --no-dev python study/run.py "$list" --part "$PART" --of 20
+          uv run --locked --no-dev python study/run.py "$LIST" --part "$PART" --of 20
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

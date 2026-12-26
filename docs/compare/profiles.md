@@ -88,8 +88,7 @@ a nested lockfile cannot authorize root `npm ci`.
 
 The optional terminal extra uses Rich and prompt_toolkit on Python 3.12. Shell
 dispatch and real prompt input are exercised by virtual terminal tests. Interactive screen appearance still requires practical platform validation.
-Real Docker Python/uv and editable-pip checks ran in this session; see the
-[engineering report](../archive/reprocheck/engineering-report.md) for precise scope. macOS is untested.
+macOS is untested.
 
 For example, a supported target containing `requirements-dev.txt` with pytest
 has this plan:
