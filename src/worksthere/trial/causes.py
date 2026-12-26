@@ -1228,6 +1228,7 @@ _VARIABLES: Final[tuple[re.Pattern[str], ...]] = tuple(
         + r" (?:is |was |has |must be |needs to be )?(?:not (?:been )?(?:set|defined|provided|"
         r"configured|found)|missing|required|undefined|set in)\b",
         r"[Mm]issing (?:required )?(?:config\w* |setting |value )?(?:for )?" + _NAME.format("a"),
+        r"\b[Ss]et (?:the |your )?" + _NAME.format("a") + r" (?:in|to|as|before|first)\b",
     )
 )
 

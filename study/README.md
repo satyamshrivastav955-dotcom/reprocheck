@@ -101,6 +101,17 @@ All verdicts: [results/final-1.tsv](results/final-1.tsv), the hand-check:
 
 So a WORKS can be trusted. A BROKEN is a strong hint: read the reason it gives before you believe it.
 
+### Second run on the final list, 26 December 2026
+
+The same 100 projects, after the mistakes above were worked on. The tool had learned from these
+projects, so this run **does not count** and changes no number above. It gave 43 WORKS, 26 BROKEN and
+31 COULDN'T TELL. Only the verdicts and reasons that changed were read again, not all of them. Seven of
+the thirteen misses are gone: four got no answer any more, and three are now WORKS. An eighth now
+gives the right reason. exercism/python, waf/CSharpRepl and yueqirex/fMRLRec are still wrong. The two
+notebook projects at the end of the table were still wrong in this run, and were worked on after it.
+
+All verdicts: [results/final-2.tsv](results/final-2.tsv).
+
 ### First run on the held-out list, 25 December 2026
 
 This is the result that counts. **Neither goal was met.**

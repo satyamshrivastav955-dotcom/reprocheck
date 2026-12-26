@@ -259,6 +259,26 @@ def test_a_file_of_an_online_service(path: str, place: str) -> None:
     assert cause.headline == f"eda.ipynb cell [1] needs {path}, which exists only {place}."
 
 
+def test_a_file_that_the_notebook_asks_everybody_to_upload() -> None:
+    said = "Didn't find NAM's input audio file. Please upload input.wav"
+    output = failing("a.ipynb", error("FileNotFoundError", said, 1, "run()"))
+    cause = reason({"a.ipynb": notebook("run()")}, output)
+    assert cause is not None and (cause.id, cause.fault) == ("missing-file", "known")
+    assert cause.headline == "a.ipynb cell [1] needs input.wav, and asks you to upload it."
+
+
+def test_a_key_that_a_notebook_asks_for() -> None:
+    code = 'import os\nassert os.environ.get("OPENAI_API_KEY"), "set OPENAI_API_KEY in .env"'
+    files = {"a.ipynb": notebook(code)}
+    output = failing(
+        "a.ipynb", error("AssertionError", "set OPENAI_API_KEY in .env", 1, code.split("\n")[1])
+    )
+    cause = reason({**files, "README.md": "Fill in OPENAI_API_KEY in `.env`.\n"}, output)
+    assert cause is not None and (cause.id, cause.fault) == ("variable", "known")
+    cause = reason(files, output)
+    assert cause is not None and (cause.id, cause.fault) == ("variable", "project")
+
+
 def test_an_error_in_a_file_of_the_project_names_that_file() -> None:
     more = (
         "\nFile ~/app/helper.py:2, in load()\n      1 def load():\n"
