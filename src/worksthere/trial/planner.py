@@ -140,7 +140,9 @@ def _projects_below(here: Folder) -> list[str]:
         key=lambda path: (path.count("/"), path),
     )
     for path in folders:
-        if path.count("/") > 2 or re.search(
+        # Java is often one folder deeper than the rest.
+        deepest = 3 if Folder(here.tree, here.full(path)).first(*_JAVA_BUILDS) else 2
+        if path.count("/") > deepest or re.search(
             r"(?:^|/)(?:docs?|examples?|samples?|vendor|third_party|node_modules|msvs|msvc|"
             r"vs\d+|visual-?studio|xcode|\..*)(?:/|$)",
             path,
@@ -149,7 +151,8 @@ def _projects_below(here: Folder) -> list[str]:
             continue
         if any(path.startswith(parent + "/") for parent in found):
             continue
-        if is_project(Folder(here.tree, here.full(path))):
+        folder = Folder(here.tree, here.full(path))
+        if is_project(folder) and not _only_holds_java(folder):
             found.append(path)
     if not here.top("*.py"):
         # "backend/app.py" beside "frontend/package.json", without a list of packages.
@@ -162,6 +165,17 @@ def _projects_below(here: Folder) -> list[str]:
         ]
     used = _built_by_others(here, found)
     return [path for path in found if path not in used]
+
+
+_JAVA_BUILDS: Final = ("pom.xml", "build.gradle", "build.gradle.kts")
+
+
+def _only_holds_java(folder: Folder) -> bool:
+    """Whether a folder, such as one for a Docker image, only has a Java project further down."""
+
+    found = ranked(folder)
+    loose = bool(found) and found[0][0].name == "java" and found[0][1] is None
+    return loose and bool(folder.match(*_JAVA_BUILDS))
 
 
 def _built_by_others(here: Folder, folders: list[str]) -> set[str]:

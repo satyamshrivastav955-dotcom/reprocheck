@@ -2231,6 +2231,18 @@ Java 25 · Gradle in gradle:jdk25
 test: ./gradlew build
 else: ./gradlew --no-daemon --console=plain assemble
 
+=== java with a build file further down
+--- image/Dockerfile
+FROM flink
+--- image/java/job/pom.xml
+<project/>
+--- image/java/job/src/main/java/a/Job.java
+package a;
+class Job {}
+--- plan
+image/java/job: Java 21 · Maven in maven:3.9-eclipse-temurin-21
+build: mvn -B -ntp package -DskipTests
+
 === extension of the Stable Diffusion web UI
 --- scripts/main.py
 import gradio as gr
