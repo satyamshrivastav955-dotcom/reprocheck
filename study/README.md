@@ -60,4 +60,43 @@ memory), because it runs the code of strangers. A project gets 45 minutes.
 
 ## Results
 
-Not run yet.
+### First run on the held-out list, 25 December 2026
+
+This is the result that counts. **Neither goal was met.**
+
+| | Projects | Right | Wrong |
+| --- | ---: | ---: | ---: |
+| WORKS | 46 | 44 | 2 |
+| BROKEN | 32 | 18 | 14 |
+| COULDN'T TELL | 21 | | |
+| Not checked at all (firmware for a microcontroller) | 1 | | |
+
+78 of 100 projects got an answer, and 62 of these 78 answers were right. Two more projects were
+rightly called WORKS, but with the words "passes its tests" although they have no tests:
+nekorobi-0/CompactMekaniasmMachines and dimtpap/coppwr.
+
+Every verdict is in [results/held-out-1.tsv](results/held-out-1.tsv), and what the hand-check
+said about it in [results/held-out-1-checked.tsv](results/held-out-1-checked.tsv). The misses:
+
+| Project | Verdict | What was wrong |
+| --- | --- | --- |
+| python/packaging.python.org | BROKEN | The project starts its tests with nox, and the check used pytest. |
+| mrpowers-io/quinn | BROKEN | The oldest entry of its test matrix was chosen: Spark 2.4 needs Python 3.7. The newer ones work. |
+| OWASP/DevSecOpsGuideline | BROKEN | mkdocs is in requirements-docs.txt, as a part of mkdocs-material. |
+| pyodide/pyodide | BROKEN | Its tests need a build that the check could not follow. |
+| redphx/better-xcloud | BROKEN | The missing file is made by build.ts. It is not forgotten. |
+| microsoft/generative-ai-with-javascript | BROKEN | A folder with packages of its own was not installed, and the fix would add node_modules to git. |
+| snoopysecurity/dvws-node | BROKEN | Its tests talk to the running program, as test/README.md says. |
+| kiegroup/optaplanner | WORKS | 473 tests failed. The same mistake. |
+| antoyo/relm | BROKEN | One test needs a screen, which its own CI has. |
+| zherczeg/sljit | BROKEN | A job for another processor was followed, and the package named in the fix does not exist. |
+| AllenDowney/ThinkPython | BROKEN | The notebook downloads the missing module itself, and the notebooks are made for Colab. |
+| Ming-er/LGC-SED | BROKEN | The README says that the environment is that of another project. |
+| niveshdandyan/happycapy-browser-agent | BROKEN | setup.sh installs the packages. |
+| threefish/XJ-Rule | WORKS | 48 of 1,402 tests failed. One module without tests hid the failures of the others. |
+| Cryptodev0124/GSOI-presale | BROKEN | The README uses yarn, and the check used npm. |
+| BlueEagle421/GlittertechExpansion | BROKEN | A mod for a game: it needs the files of that game. |
+
+Most wrong BROKEN verdicts have one thing in common: the check used the usual command for a
+language, and the project knew better. Since then, such a guess is no longer a proof. If the
+project's own steps could not be followed, the verdict is COULDN'T TELL.

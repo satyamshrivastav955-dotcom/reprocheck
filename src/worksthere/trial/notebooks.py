@@ -68,7 +68,10 @@ class Notebook:
         """It may bring its own modules along while it runs."""
 
         return bool(
-            re.search(r"git clone|\bwget\b|\bcurl\b|\bgdown\b|%%writefile|sys\.path", self.code)
+            re.search(
+                r"git clone|\bwget\b|\bcurl\b|\bgdown\b|%%writefile|sys\.path|\burlretrieve\b",
+                self.code,
+            )
         )
 
 

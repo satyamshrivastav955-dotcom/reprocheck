@@ -11,7 +11,7 @@ Python 3.12 · pip in ghcr.io/astral-sh/uv:python3.12-bookworm
 tool: python -m venv /home/dev/venv
 install: pip install -r requirements.txt
 install: pip install pytest
-test: pytest
+test: pytest (or: python -m pytest)
 warning: pytest is not declared. Add it to the project's development dependencies.
 apart: web
 
@@ -95,7 +95,7 @@ Python 3.11 · conda in ghcr.io/astral-sh/uv:python3.11-bookworm
 root: install micromamba
 install: micromamba create -y -q -p /home/dev/env -f environment.yml
 install: uv pip install pytest
-test: pytest
+test: pytest (or: python -m pytest)
 warning: pytest is not declared. Add it to the project's development dependencies.
 
 === python django
@@ -130,7 +130,7 @@ def test_a():
 --- plan
 Python 3.12 · uv in ghcr.io/astral-sh/uv:python3.12-bookworm
 install: uv sync --extra test
-test: uv run pytest
+test: uv run pytest (or: uv run python -m pytest)
 
 === python fastapi
 --- requirements.txt
@@ -220,7 +220,7 @@ Python 3.12 · pip in ghcr.io/astral-sh/uv:python3.12-bookworm
 tool: python -m venv /home/dev/venv
 install: pip install -e .
 install: pip install pytest
-test: pytest
+test: pytest (or: python -m pytest)
 warning: pytest is not declared. Add it to the project's development dependencies.
 
 === python package main
@@ -247,7 +247,7 @@ def test_a():
 Python 3.12 · pdm in ghcr.io/astral-sh/uv:python3.12-bookworm
 tool: uv tool install --quiet pdm
 install: pdm install --frozen-lockfile -G test (or: pdm install -G test)
-test: pdm run pytest
+test: pdm run pytest (or: pdm run python -m pytest)
 
 === python pipenv
 --- Pipfile
@@ -266,7 +266,7 @@ def test_a():
 Python 3.11 · pipenv in ghcr.io/astral-sh/uv:python3.11-bookworm
 tool: uv tool install --quiet pipenv
 install: pipenv sync --dev (or: pipenv install --dev)
-test: pipenv run pytest
+test: pipenv run pytest (or: pipenv run python -m pytest)
 
 === python poetry
 --- pyproject.toml
@@ -285,7 +285,7 @@ def test_a():
 Python 3.12 · poetry in ghcr.io/astral-sh/uv:python3.12-bookworm
 tool: uv tool install --quiet poetry
 install: poetry install (or: poetry lock && poetry install)
-test: poetry run pytest
+test: poetry run pytest (or: poetry run python -m pytest)
 
 === python pygame
 --- requirements.txt
@@ -312,7 +312,7 @@ Python 3.12 · pip in ghcr.io/astral-sh/uv:python3.12-bookworm
 tool: python -m venv /home/dev/venv
 install: pip install -r requirements.txt
 install: pip install pytest
-test: pytest
+test: pytest (or: python -m pytest)
 warning: pytest is not declared. Add it to the project's development dependencies.
 
 === python requirements for tests
@@ -330,7 +330,7 @@ Python 3.12 · pip in ghcr.io/astral-sh/uv:python3.12-bookworm
 tool: python -m venv /home/dev/venv
 install: pip install -r requirements.txt
 install: pip install -r requirements-dev.txt
-test: pytest
+test: pytest (or: python -m pytest)
 
 === python script only
 --- main.py
@@ -361,7 +361,7 @@ Python 3.12 · pip in ghcr.io/astral-sh/uv:python3.12-bookworm
 tool: python -m venv /home/dev/venv
 install: pip install -e .
 install: pip install pytest
-test: pytest
+test: pytest (or: python -m pytest)
 warning: pytest is not declared. Add it to the project's development dependencies.
 
 === python streamlit
@@ -443,7 +443,7 @@ def test_a():
 --- plan
 Python 3.12 · uv in ghcr.io/astral-sh/uv:python3.12-bookworm
 install: uv sync --locked (or: uv sync)
-test: uv run pytest
+test: uv run pytest (or: uv run python -m pytest)
 
 === library
 --- pyproject.toml
@@ -521,7 +521,7 @@ Python 3.12 · pip in ghcr.io/astral-sh/uv:python3.12-bookworm
 tool: python -m venv /home/dev/venv
 install: pip install -e .
 install: pip install pytest
-test: pytest
+test: pytest (or: python -m pytest)
 warning: pytest is not declared. Add it to the project's development dependencies.
 
 === blender
@@ -1734,7 +1734,7 @@ Python 3.12 · pip in ghcr.io/astral-sh/uv:python3.12-bookworm
 tool: python -m venv /home/dev/venv
 install: pip install -r requirements.txt
 install: pip install pytest
-test: pytest
+test: pytest (or: python -m pytest)
 warning: pytest is not declared. Add it to the project's development dependencies.
 
 === two projects side by side
@@ -1751,7 +1751,7 @@ api: Python 3.12 · pip in ghcr.io/astral-sh/uv:python3.12-bookworm
 tool: python -m venv /home/dev/venv
 install: pip install -r requirements.txt
 install: pip install pytest
-test: pytest
+test: pytest (or: python -m pytest)
 warning: pytest is not declared. Add it to the project's development dependencies.
 web: Node 22 · npm in node:22-bookworm
 test: npm test

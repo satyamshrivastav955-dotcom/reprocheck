@@ -31,6 +31,7 @@ The second row matters: a project that needs an API key and says so in its READM
 | `letter-case` | src/App.js uses ./components/Button, but the file is named button.js. | Write the name exactly as the file has it. |
 | `own-path` | app.py:2 uses C:\Users\bob\data.csv, a folder on one person's computer. | Use a path that starts in the project's own folder. |
 | `own-address` | launchSettings.json:17 listens on 192.168.1.20, an address in one person's network. | Listen on 0.0.0.0. |
+| `windows-path` | LoadTests.cs:14 uses the path TestDocs\menu.xls, which only Windows understands. | Write / in paths. |
 | `encoding` | Main.java is saved in an old Windows encoding, and Java reads UTF-8. | Save it as UTF-8 in your editor. |
 | `own-computer-line` | requirements.txt:1 points to a file on the computer that wrote it. | `pip list --format=freeze > requirements.txt` |
 | `variable` | app.py:2 needs the variable API_KEY, and nothing tells people to set it. | Add `API_KEY=` to .env.example. |
@@ -81,6 +82,7 @@ you see which tests failed.
   `worksthere --env API_KEY=...`.
 - `service`: a compose file or the README names the database. The check starts one itself.
 - `not-installed`: only the README says which package to install. The check installs it.
+- `other-list`: another requirements file of the project lists the package. The check installs it.
 - `run-first` and `language-data`: the README tells people to do it first. The check does it.
 - `browser`: Playwright downloads its browsers with a command of its own. The check runs it.
 - `system-package`: a library such as libGL.so.1, which every Linux desktop has and a server does
@@ -88,8 +90,9 @@ you see which tests failed.
 - `login`: the README says which account people need.
 - `secret-file`: the README explains how to create the file.
 
-If the check cannot do the step itself, for example because a real API key is needed, the verdict
-is COULDN'T TELL.
+If the check cannot do the step itself, for example because the tests need a real API key, the
+verdict is COULDN'T TELL. When only the start of the program needs it, and everything installs,
+the verdict is WORKS, with a note that says what was missing.
 
 ## The clean room is the reason
 
@@ -106,7 +109,10 @@ is COULDN'T TELL.
 | `apple` | It uses MLX, which is made for Macs. The check tries it with the package for Linux. |
 | `android`, `visual-studio`, `unsupported` | The tools for this kind of project are not available here. |
 | `room` | The container could not be started. |
-| `other-program` | It runs inside another program, such as Blender. |
+| `other-program` | It belongs to another program, such as Blender, ROS or a game. |
+| `library` | CMake looks for a library that this check cannot install by its name. |
+| `own-server` | The tests talk to a program on this computer that has to be started first. |
+| `generated` | A step of the project makes a file, and the check did not run that step. |
 | `missing-file` | The README tells people to download it first, such as a data set. |
 
 These never count against the project.

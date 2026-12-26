@@ -1430,6 +1430,177 @@ CASES |= {
         "Add model.pkl, or explain in the README where to get it.",
         step="start",
     ),
+    "folder of a data set to download": Case(
+        {
+            "requirements.txt": "torch\n",
+            "train.py": "import torch\nload('./mvtec/bottle/train')\n",
+            "README.md": "Download the [data](https://example.com/data) into the folder mvtec/.\n",
+        },
+        TRACE.format(file="train.py", line=2)
+        + "FileNotFoundError: [Errno 2] No such file or directory: './mvtec/bottle/train'",
+        "missing-file",
+        "train.py:2 needs mvtec/bottle/train, which README.md tells people to get first.",
+        step="start",
+        fault="room",
+    ),
+    "file that a build makes from its neighbour": Case(
+        {
+            **JS,
+            ".gitignore": "src/patches/*.js\n",
+            "src/App.js": "import x from './patches/x.js'\n",
+            "src/patches/src/x.ts": "",
+        },
+        "error: Cannot find module './patches/x.js' from '$PROJECT/src/App.js'\n",
+        "generated",
+        "src/App.js needs src/patches/x.js, which a step of the project makes, as "
+        "src/patches/src/x.ts shows. This check did not run that step.",
+        step="start",
+        fault="room",
+    ),
+    "folder with packages of its own": Case(
+        {
+            "package.json": '{"scripts": {"test": "npm test --prefix app"}}',
+            "app/package.json": '{"dependencies": {"express": "^5"}}',
+            "app/server.js": "import express from 'express'\n",
+        },
+        "Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'express' imported from "
+        "$PROJECT/app/server.js\n",
+        "not-installed",
+        "app has packages of its own, which have to be installed there too.",
+        fault="known",
+    ),
+    "path for Windows": Case(
+        {
+            "UnitTests/T.cs": "",
+            "UnitTests/T.csproj": "<Project/>",
+            "UnitTests/TestDocs/auto_open_test.xls": "",
+        },
+        "  System.IO.FileNotFoundException : Could not find file "
+        "'$PROJECT/UnitTests/bin/Debug/net5.0/TestDocs\\auto_open_test.xls'.\n",
+        "windows-path",
+        "It uses the path TestDocs\\auto_open_test.xls, which only Windows understands.",
+    ),
+    "tests for a program that is not running": Case(
+        JS,
+        ". test:e2e: Error: Timed out waiting for: http://localhost:8080\n",
+        "own-server",
+        "Its tests talk to a program at localhost:8080, and nothing was running there.",
+        fault="room",
+    ),
+    "GTK without a screen": Case(
+        {"Cargo.toml": "[package]\nname = 'a'\n"},
+        'init_test failed: BoolError { message: "Failed to initialize GTK" }\n',
+        "display",
+        "It opens a window, and the clean room has no screen.",
+        fault="room",
+    ),
+    "mod for a game": Case(
+        {"Mod.csproj": "<Project/>", "Source/Bill.cs": "using Verse;\nusing UnityEngine;\n"},
+        "$PROJECT/Source/Bill.cs(2,7): error CS0246: The type or namespace name 'UnityEngine' "
+        "could not be found (are you missing a using directive?)\n",
+        "other-program",
+        "Source/Bill.cs:2 needs UnityEngine, which comes with Unity. This check does not have it.",
+        step="build",
+        fault="room",
+    ),
+    "package from another list": Case(
+        {
+            "hooks/home.py": "import mkdocs\n",
+            "requirements-docs.txt": "mkdocs-material>=9.5\n",
+        },
+        TRACE.format(file="hooks/home.py", line=1)
+        + "ModuleNotFoundError: No module named 'mkdocs'",
+        "other-list",
+        "requirements-docs.txt lists more packages, and hooks/home.py:1 needs them.",
+        step="imports",
+        fault="known",
+    ),
+    "environment of another project": Case(
+        {
+            **LOOSE,
+            "README.md": "The environment of this code is the same as the DCASE 2022 baseline.\n",
+        },
+        LINES + "ModuleNotFoundError: No module named 'numpy'\n",
+        "not-installed",
+        "README.md says that the environment is that of another project. Installed here: numpy.",
+        step="imports",
+        fault="known",
+    ),
+    "notebooks for Colab": Case(
+        {
+            "a.ipynb": '{"cells": [{"cell_type": "code", "source": ["import numpy"]}, '
+            '{"cell_type": "markdown", "source": ["https://colab.research.google.com/a"]}]}',
+        },
+        LINES + "ModuleNotFoundError: No module named 'numpy'\n",
+        "not-installed",
+        "Its notebooks run in Google Colab, which already has numpy.",
+        step="imports",
+        fault="known",
+    ),
+    "script that installs packages": Case(
+        {
+            "server.py": "import fastapi\n",
+            "setup.sh": 'python3 -m venv "$V"\n"$V/bin/pip" install --quiet fastapi uvicorn\n',
+        },
+        TRACE.format(file="server.py", line=1) + "ModuleNotFoundError: No module named 'fastapi'",
+        "not-installed",
+        "server.py:1 imports fastapi, and only setup.sh tells people to install it.",
+        step="imports",
+        fault="known",
+    ),
+    "two versions of one package": Case(
+        {"requirements.txt": "pillow==9.5.0\nflask\nPillow==10.3.0  # new\n", "app.py": ""},
+        "Because you require pillow==9.5.0 and pillow==10.3.0, your requirements cannot fit.\n",
+        "conflict",
+        "requirements.txt:3 asks for Pillow 10.3.0, but requirements.txt:1 asks for Pillow 9.5.0.",
+        step="install",
+        command="pip install -r requirements.txt",
+    ),
+    "ROS": Case(
+        {"tracker/CMakeLists.txt": "\n" * 20},
+        "CMake Error at CMakeLists.txt:14 (find_package):\n  By not providing\n"
+        '  Could not find a package configuration file provided by "ament_cmake" with\n',
+        "other-program",
+        "tracker/CMakeLists.txt:14 needs ament_cmake, so it is built inside ROS. "
+        "This check does not have ROS.",
+        step="build",
+        fault="room",
+    ),
+    "unusual library for CMake": Case(
+        {"CMakeLists.txt": "\n" * 40, "README.md": "Install OpenFHE first.\n"},
+        "CMake Error at CMakeLists.txt:35 (find_package):\n  Could not find a package\n"
+        '  configuration file provided by "OpenFHE" with any\n',
+        "library",
+        "CMakeLists.txt:35 needs the library OpenFHE, as README.md says. "
+        "This check does not know how to install it.",
+        step="build",
+        fault="room",
+    ),
+    "usual library for CMake": Case(
+        {"CMakeLists.txt": "\n" * 40, "README.md": "Needs Eigen3.\n"},
+        "CMake Error at CMakeLists.txt:35 (find_package):\n"
+        '  Could not find a package configuration file provided by "Eigen3" with any\n',
+        "system-package",
+        "CMakeLists.txt:35 needs the library Eigen3, as README.md says.",
+        step="build",
+        fault="known",
+    ),
+    "OpenCL for a Rust program": Case(
+        {"Cargo.toml": "[package]\nname = 'a'\n"},
+        "  = note: rust-lld: error: unable to find library -lOpenCL\n",
+        "system-package",
+        "It needs the library OpenCL, and nothing tells people to install it.",
+        "Mention it in the README: sudo apt install ocl-icd-opencl-dev",
+        step="build",
+    ),
+    "PHPUnit that nothing installs": Case(
+        {"composer.json": '{"require": {"php": ">=8.4"}}', "phpunit.xml.dist": ""},
+        "bash: line 2: vendor/bin/phpunit: No such file or directory\n",
+        "not-installed",
+        "composer.json does not list PHPUnit, which the project's tests need. "
+        "It was installed here to run them.",
+        fault="known",
+    ),
 }
 
 
