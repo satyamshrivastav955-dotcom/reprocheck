@@ -2212,6 +2212,21 @@ tool: python -m venv /home/dev/venv
 imports: run-imports "import emoji"
 note: __init__.py runs only in ComfyUI, so it was not started.
 
+=== extension of the Stable Diffusion web UI
+--- scripts/main.py
+import gradio as gr
+from huggingface_hub import HfFolder
+from modules import script_callbacks
+import emoji
+--- requirements.txt
+emoji
+--- plan
+Python 3.12 · pip in ghcr.io/astral-sh/uv:python3.12-bookworm
+tool: python -m venv /home/dev/venv
+install: pip install -r requirements.txt
+imports: run-imports "import emoji"
+note: scripts/main.py runs only in the Stable Diffusion web UI, so it was not started.
+
 === php package whose packages need an extension
 --- composer.json
 {"require": {"maatwebsite/excel": "*"}, "scripts": {"test": "phpunit"}}

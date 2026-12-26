@@ -660,6 +660,16 @@ CASES = {
         "It needs PostgreSQL on port 5432, and nothing tells people to start it.",
         "Mention PostgreSQL in the README, or add a compose.yml that starts it.",
     ),
+    "database as Java says it": Case(
+        {"pom.xml": "<project/>", "src/main/java/A.java": ""},
+        "Caused by: org.postgresql.util.PSQLException: Connection to localhost:5432 refused. "
+        "Check that the hostname and port are correct.\n"
+        + "Caused by: java.net.ConnectException: Connection refused\n"
+        * 3,
+        "service",
+        "It needs PostgreSQL on port 5432, and nothing tells people to start it.",
+        "Mention PostgreSQL in the README, or add a compose.yml that starts it.",
+    ),
     "database in the compose file": Case(
         {
             **PY,

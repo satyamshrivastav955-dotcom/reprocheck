@@ -246,6 +246,15 @@ _WITH_COMFY: Final[frozenset[str]] = frozenset(
     safetensors aiohttp yarl yaml PIL scipy tqdm psutil kornia spandrel av requests pydantic
     huggingface_hub""".split()
 )
+# The same for extensions of the Stable Diffusion web UI.  Its own code is a folder "modules".
+_WEB_UI: Final[frozenset[str]] = frozenset(
+    "shared scripts script_callbacks sd_models sd_hijack processing devices paths".split()
+)
+_WITH_WEB_UI: Final[frozenset[str]] = frozenset(
+    """torch torchvision numpy einops transformers safetensors PIL scipy tqdm psutil kornia yaml
+    requests pydantic huggingface_hub accelerate fastapi gradio git skimage tomesd omegaconf
+    open_clip pytorch_lightning torchdiffeq torchsde diskcache cv2""".split()
+)
 # Files that only a tool of the project's developers reads, with modules of its own.
 _FOR_TOOLS: Final = re.compile(r"(?:^|/)(?:setup|noxfile|conftest)\.py$")
 # Programs with a window cannot be started without a screen.
@@ -320,7 +329,8 @@ class Imported(NamedTuple):
 def host_of(module: str) -> str:
     """The program that brings a module along, for one of ``Imports.hosted``."""
 
-    return HOSTS.get(module, "Blender")
+    # "modules" is too common a name to stand in HOSTS.
+    return "the Stable Diffusion web UI" if module == "modules" else HOSTS.get(module, "Blender")
 
 
 def root_of(module: str) -> str:
@@ -512,6 +522,14 @@ def scan(folder: Folder, notebooks: Iterable[str] = ()) -> Imports:
         # ComfyUI loads it into its own environment, which has these packages.
         result.hosted.setdefault("comfy", Use(plugin, 1))
         for name in _WITH_COMFY & set(result.outside):
+            del result.outside[name]
+    if "modules" in result.outside and any(
+        name in _WEB_UI if module == "modules" else module.removeprefix("modules.") in _WEB_UI
+        for module, name in result.lines
+        if module.split(".", 1)[0] == "modules"
+    ):
+        result.hosted["modules"] = result.outside.pop("modules")
+        for name in _WITH_WEB_UI & set(result.outside):
             del result.outside[name]
     if "bpy" in result.hosted:
         for name in _ALSO_BLENDER & set(result.outside):

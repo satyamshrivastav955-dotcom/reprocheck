@@ -1340,6 +1340,7 @@ def variable_use(facts: Facts, name: str) -> str | None:
 
 _REFUSED: Final = re.compile(
     r"(?:ECONNREFUSED|[Cc]onnection refused|[Cc]ould not connect|[Cc]an't connect|"
+    r"Connection to [\w.-]+:\d+ refused|"
     r"actively refused|failed: Connection refused|connect: connection refused|"
     r"connection to server on socket)"
 )

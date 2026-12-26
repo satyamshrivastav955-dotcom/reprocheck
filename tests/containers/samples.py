@@ -540,11 +540,12 @@ def test_the_internet_is_there():
         "failing-test",
         {
             **CALC,
-            "calc.py": "def add(a, b):\n    return a - b\n",
+            "calc.py": "def add(a, b):\n    return a + b if a != 2 else 4\n",
+            "test_more.py": "import calc\n\n\ndef test_more():\n    assert calc.add(1, 1) == 2\n",
             "requirements.txt": "pytest\n",
         },
         verdict="broken",
-        headline="A fresh clone installs, but 2 of 2 tests fail.",
+        headline="A fresh clone installs, but 1 of 3 tests fails.",
         by_hand={"calc.py": ADD},
     ),
     Sample(
