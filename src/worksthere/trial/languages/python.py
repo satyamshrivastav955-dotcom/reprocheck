@@ -703,12 +703,13 @@ def _conda(project: Project, part: Part) -> str:
         "| sed 's/amd64/64/;s/arm64/aarch64/')/latest | tar -xj -C /usr/local bin/micromamba"
     )
     part.env["MAMBA_ROOT_PREFIX"] = f"{HOME}/micromamba"
+    part.env["MAMBA_NO_PROGRESS_BARS"] = "1"
     part.path.insert(0, f"{HOME}/env/bin")
     part.env["CONDA_PREFIX"] = f"{HOME}/env"
     part.steps.append(
         Step(
             "install",
-            f"micromamba create -y -q -p {HOME}/env -f {name}",
+            f"micromamba create -y -p {HOME}/env -f {name}",
             name,
             shown=f"conda env create -f {name}",
         )

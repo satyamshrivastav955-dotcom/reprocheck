@@ -101,6 +101,78 @@ def _own_computer_lines(e: Evidence) -> Cause | None:
     return None
 
 
+# Conda has these for Windows only.
+_CONDA_WINDOWS: Final = re.compile(
+    r"^\s*-\s*(vs2015_runtime|vc|vc14_runtime|ucrt|wincertstore|pywin32|win_inet_pton|"
+    r"m2w64-[\w-]+|msys2-[\w-]+|menuinst|winpty|pywinpty|console_shortcut)\b",
+    re.MULTILINE,
+)
+_CONDA_BUILD: Final = re.compile(r"^\s*-\s*[\w.-]+=[\w.*!+]+=\w+", re.MULTILINE)
+
+
+def _conda(e: Evidence) -> Cause | None:
+    """An environment.yml that only the computer that wrote it can install."""
+
+    if e.part.manager != "conda" or e.step.name != "install":
+        return None
+    path = e.facts.here.full(e.step.source)
+    text = e.facts.tree.text(path) or ""
+    absent = re.findall(
+        r"[├└]─ ([\w.-]+)[^\n]*?(?:does not exist|nothing provides)", e.output
+    ) or re.findall(r"^\s*- ([\w.-]+)[=<>][^\n]*\n(?=[\s\S]*PackagesNotFound)", e.output, re.M)
+    if not absent and "Could not solve for environment specs" not in e.output:
+        return None
+    fix = (f"conda env export --from-history > {path}",)
+    windows = _CONDA_WINDOWS.search(text)
+    if windows:
+        return Cause(
+            "own-computer-line",
+            f"{path} lists packages for Windows, such as {windows[1]}, so only Windows can use it.",
+            details=(
+                "Conda writes down every package of the computer when you export all of them.",
+            ),
+            fix=fix,
+            where=e.facts.tree.spot(path, text.count("\n", 0, windows.start(1)) + 1),
+            subject=path,
+        )
+    if _CONDA_BUILD.search(text):
+        plain = f"sed -i -E 's/^( *- *[A-Za-z0-9_.-]+=[^= ]+)=[^ ]*/\\1/' {shlex.quote(path)}"
+        return Cause(
+            "own-computer-line",
+            f"{path} names the exact builds of one computer"
+            + (
+                f", and conda cannot find {listed(list(dict.fromkeys(absent))[:3])}."
+                if absent
+                else ", and they do not fit together elsewhere."
+            ),
+            details=(
+                "Conda writes down every package of the computer when you export all of them.",
+            ),
+            fix=fix,
+            subject=path,
+            repairs=(Repair("project", (plain,)),),
+        )
+    if absent:
+        name = absent[0]
+        line = re.search(rf"^\s*-\s*[\"']?{re.escape(name)}\b[^\n]*", text, re.MULTILINE)
+        where = e.facts.tree.spot(path, text.count("\n", 0, line.end()) + 1) if line else path
+        asked = line[0].strip(" -\"'") if line else name
+        return Cause(
+            "no-such-version",
+            f"{where} asks for {asked}, which conda cannot find.",
+            fix=("Ask for a version that exists, or add the channel that has it.",),
+            where=where,
+            subject=name,
+        )
+    return Cause(
+        "conflict",
+        f"The packages in {path} do not fit together, so conda cannot install them.",
+        fix=("Give fewer exact versions, and let conda choose the others.",),
+        where=path,
+        subject=path,
+    )
+
+
 # --- private or missing packages -------------------------------------------------------
 
 
@@ -1487,6 +1559,13 @@ _ORDINARY: Final[frozenset[str]] = frozenset(
 )
 
 
+# "-lws2_32"
+_WINDOWS_LIBRARIES: Final[frozenset[str]] = frozenset(
+    """ws2_32 mswsock wsock32 user32 gdi32 kernel32 advapi32 shell32 ole32 oleaut32 opengl32 winmm
+    iphlpapi bcrypt crypt32 comdlg32 comctl32 shlwapi psapi dwmapi d3d9 d3d11 d3d12 dxgi""".split()
+)
+
+
 def _system(e: Evidence) -> Cause | None:
     for miss in e.misses:
         package = None
@@ -1512,6 +1591,16 @@ def _system(e: Evidence) -> Cause | None:
                 )
         elif miss.kind == "library":
             package, what = library_package(name), name
+        elif miss.kind == "linker" and name.lower() in _WINDOWS_LIBRARIES:
+            uses = f"is linked with {name}, which only Windows has"
+            if said := e.facts.windows_only:
+                return _for_windows("It", uses, said, name)
+            return Cause(
+                "windows-only",
+                f"The program {uses}.",
+                fix=("Link it for Windows only, or say in the README that it needs Windows.",),
+                subject=name,
+            )
         elif miss.kind == "linker":
             package, what = linker_package(name), f"the library {name}"
         elif miss.kind == "config":
@@ -2064,7 +2153,7 @@ def compile_error(e: Evidence) -> Cause | None:
 
 
 # Rules about packages that have changed come between these two.
-FIRST: Final = (_own_computer_lines, _private, _runtime)
+FIRST: Final = (_own_computer_lines, _conda, _private, _runtime)
 RULES: Final = (
     _made_for_a_game,
     _language_data,
