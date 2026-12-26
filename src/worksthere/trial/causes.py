@@ -1326,14 +1326,21 @@ def variable_use(facts: Facts, name: str) -> str | None:
     """The first line of the project's code that reads a variable."""
 
     pattern = re.compile(rf"\b{re.escape(name)}\b")
+    reads = re.compile(rf"(?i:env|config|settings|flags)[^\n]{{0,60}}\b{re.escape(name)}\b")
+    mentioned: str | None = None
     for path, entry in facts.tree.entries.items():
         if not _CODE.search(path) or entry.size > 400_000 and not path.endswith(".ipynb"):
             continue
         text = facts.tree.code(path)
         match = pattern.search(text) if text else None
         if text and match:
-            return facts.tree.spot(path, text.count("\n", 0, match.start()) + 1)
-    return None
+            # Another place may only pass it on, such as the settings of a hosting service.
+            read = reads.search(text)
+            spot = facts.tree.spot(path, text.count("\n", 0, (read or match).end()) + 1)
+            if read and not path.startswith("."):
+                return spot
+            mentioned = mentioned or spot
+    return mentioned
 
 
 # --- services --------------------------------------------------------------------------

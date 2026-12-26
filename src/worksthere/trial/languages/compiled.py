@@ -199,10 +199,12 @@ def _java_version(request: versions.Request | None, hint: str) -> str:
     wanted = forced(hint)
     if wanted:
         return wanted
-    if request is not None and request.source not in {"pom.xml", "the Gradle wrapper version"}:
+    # These name the Java that the code is for.  Its own workflow may build it with a newer one.
+    least = {"pom.xml", "build.gradle", "build.gradle.kts"}
+    if request is not None and request.source not in least | {"the Gradle wrapper version"}:
         return request.version
     number = versions.java_number(hint)
-    floor = int(request.version) if request is not None and request.source == "pom.xml" else 0
+    floor = int(request.version) if request is not None and request.source in least else 0
     if number in versions.JAVA_MAJORS and number is not None and number >= floor:
         return str(number)
     return request.version if request is not None else str(versions.DEFAULT_JAVA)

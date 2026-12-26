@@ -1809,6 +1809,14 @@ def _cmake(e: Evidence) -> Cause | None:
             output,
             flags=re.MULTILINE,
         )
+        # The same for a library that it only reports, unless the error is about it.
+        errors = output[output.index("CMake Error") :].lower()
+        output = re.sub(
+            r"^-- Could NOT find ([\w.+-]+) \(missing[^\n]*",
+            lambda line: line[0] if line[1].lower() in errors else " " * len(line[0]),
+            output,
+            flags=re.MULTILINE,
+        )
     for match in re.finditer(
         r"(?:CMake Error at (?P<file>[^\s:]+):(?P<line>\d+)[^\n]*\n)?(?:[^\n]*\n){0,8}?[^\n]*"
         r"(?:package\s+configuration\s+file\s+provided\s+by\s+\"(?P<name>[\w.+-]+)\"|"
