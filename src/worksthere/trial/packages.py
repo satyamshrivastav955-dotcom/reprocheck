@@ -210,7 +210,9 @@ def _told_version(e: Evidence, title: str, version: str) -> str | None:
     pattern = re.compile(
         rf"(?<![\w.])(?:{names})(?: SE| SDK)?(?: versions?)?[\s:=`*_(~^v-]{{0,6}}"
         rf"{re.escape(version)}"
-        r"(?![\w-]|\.\d|\s*(?:-|–|to\b))",  # noqa: RUF001
+        r"(?![\w-]|\.\d|\s*(?:-|–|to\b))|"  # noqa: RUF001
+        # A badge: "badge/JDK-8-green.svg" or "label=openjdk&message=8".
+        rf"(?:badge/(?:{names})-|label=(?:{names})&message=v?){re.escape(version)}(?![\w.])",
         re.IGNORECASE,
     )
     texts = e.facts.documents.items()
@@ -463,6 +465,9 @@ def _node_runtime(e: Evidence) -> Cause | None:
     if "digital envelope routines::unsupported" in e.output:
         why = "The project's build tools are too old for Node 17 and newer."
         return _wrong_runtime(e, why, "16", "openssl")
+    if current.isdigit() and (sass := _node_sass(e)) and int(current) > sass[1]:
+        why = f"The project's node-sass {sass[0]} is too old for Node {current}."
+        return _wrong_runtime(e, why, str(sass[1]), "node-sass")
     for pattern, major in _NODE_ADDITIONS:
         match = re.search(pattern, e.output)
         if match and current.isdigit() and int(current) < major:
@@ -471,6 +476,27 @@ def _node_runtime(e: Evidence) -> Cause | None:
             why = f"{place}, which Node {current} does not have yet."
             return _wrong_runtime(e, why, str(major), name)
     return None
+
+
+def _node_sass(e: Evidence) -> tuple[str, int] | None:
+    """The version of node-sass that failed, and the last long-term Node that it supports."""
+
+    if not re.search(
+        r"node_modules/node-sass: Command failed|npm (?:ERR!|error) path \S*/node-sass\b|"
+        r"node-sass@\S+ postinstall|node_modules/node-sass postinstall|"
+        r"Node Sass does not yet support your current environment",
+        e.output,
+    ):
+        return None
+    listed_as = dependencies(e.facts.here.json("package.json")).get("node-sass", "")
+    match = re.search(r"node-sass@(\d+)\.(\d+)[\w.]*", e.output) or re.search(
+        r"(\d+)\.(\d+)[\w.]*", listed_as
+    )
+    if match is None:
+        return None
+    release = match[0].removeprefix("node-sass@")
+    # Every release supports the Node versions of its time and no later one.
+    return release, {4: 14, 5: 14, 6: 16, 7: 16, 8: 18}.get(int(match[1]), 20)
 
 
 # The first long-term Node version that has something.
@@ -570,6 +596,10 @@ def _java_runtime(e: Evidence) -> Cause | None:
     if wanted is None:
         return None
     number = next((n for n in versions.JAVA_MAJORS if n >= wanted), None)
+    if "too old" in why:
+        # A document may name an even older one, which people then have.
+        older = [n for n in versions.JAVA_MAJORS if n <= wanted]
+        number = next((n for n in older if _told_version(e, "Java", str(n))), number)
     return _wrong_runtime(e, why, str(number or ""))
 
 
@@ -708,6 +738,28 @@ def _told(e: Evidence, package: str, module: str = "") -> tuple[str, str] | None
     return None
 
 
+def _told_together(e: Evidence, causes: list[Cause]) -> Cause | None:
+    """One command that installs some of the packages, and with them perhaps the others."""
+
+    if e.part.language != "python":
+        return None
+    wanted = {normalized(name) for cause in causes for name in cause.subject.split(", ")}
+    for file, text in e.facts.recipes.items():
+        for one in installs_in(text, file):
+            names = {normalized(re.split(r"[\[<>=!~@]", name)[0]) for name in one.packages}
+            if one.tool != "pip" or not names & wanted or set(one.packages) & set(e.added):
+                continue
+            return Cause(
+                "not-installed",
+                f"Only {file} tells people to install {listed(sorted(names))}.",
+                "known",
+                where=causes[0].where,
+                subject=", ".join(sorted(names)),
+                repairs=python_repair(e, *(shlex.quote(name) for name in one.packages)),
+            )
+    return None
+
+
 def _undeclared(e: Evidence) -> Cause | None:
     waiting: list[Cause] = []
     others: list[Cause] = []
@@ -728,6 +780,8 @@ def _undeclared(e: Evidence) -> Cause | None:
         elif cause.subject not in known:
             waiting.append(cause)
     if waiting and e.part.language == "python" and (cause := _other_list(e, waiting[0])):
+        return cause
+    if waiting and (cause := _told_together(e, [*others, *waiting])):
         return cause
     if len(waiting) > 1 and e.step.name == "imports":
         return _excused(e, _several(e, waiting))
@@ -1455,9 +1509,14 @@ def _told_program(e: Evidence) -> Cause | None:
     """An unusual program that a document tells people to install."""
 
     for miss in e.misses:
-        if miss.kind != "program" or len(miss.name) < 3 or program_package(miss.name):
+        plain = miss.kind == "file" and re.fullmatch(r"[\w-]+", miss.name)
+        if not (miss.kind == "program" or plain) or len(miss.name) < 3:
             continue
-        said = e.facts.documented(miss.name)
+        if program_package(miss.name):
+            continue
+        said = _told_with_apt(e, miss.name)
+        if said is None and not plain:
+            said = e.facts.documented(miss.name)
         if said:
             return Cause(
                 "system-package",
@@ -1470,9 +1529,21 @@ def _told_program(e: Evidence) -> Cause | None:
     return None
 
 
+def _told_with_apt(e: Evidence, name: str) -> str | None:
+    """The document or script that installs a package of the system with this name."""
+
+    command = re.compile(
+        rf"\bapt(?:-get)? (?:-\S+ )*install(?:[ \t]|\\\n)[^\n;&|]*(?:\\\n[^\n;&|]*)*?"
+        rf"(?<![\w.-]){re.escape(name)}(?![\w.-])"
+    )
+    return next((file for file, text in e.facts.recipes.items() if command.search(text)), None)
+
+
 def _told_install(e: Evidence, name: str) -> tuple[Repair, ...]:
     """The command of a document that installs a program for the whole computer."""
 
+    if _told_with_apt(e, name):
+        return (Repair("packages", (name,)),)
     found = re.search(
         rf"\b(?P<tool>gem install|npm (?:install|i) (?:-g|--global))(?: [\w@./-]+)*? "
         rf"{re.escape(name)}(?![\w-])",

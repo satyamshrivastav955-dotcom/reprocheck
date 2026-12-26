@@ -1487,6 +1487,65 @@ CASES |= {
         "Its tests talk to a program at localhost:8080, and nothing was running there.",
         fault="room",
     ),
+    "tests for a program that is not running, without its address": Case(
+        JS,
+        "  1) login\n     Error: ECONNREFUSED: Connection refused\n" * 4,
+        "own-server",
+        "Its tests talk to a program that was not running here.",
+        fault="room",
+    ),
+    "one command of a script installs what is missing": Case(
+        {
+            "agent.py": "import fastapi\nimport pydantic\n",
+            "scripts/setup.sh": '"$VENV/bin/pip" install --quiet \\\n'
+            "    'browser-use==0.11.9' \\\n    'fastapi>=0.100.0'\n",
+        },
+        ">>> import fastapi\n"
+        + LINES
+        + "ModuleNotFoundError: No module named 'fastapi'\n>>> import pydantic\n"
+        + LINES
+        + "ModuleNotFoundError: No module named 'pydantic'\n",
+        "not-installed",
+        "Only scripts/setup.sh tells people to install browser-use and fastapi.",
+        step="imports",
+        fault="known",
+    ),
+    "program that a script installs with apt": Case(
+        {
+            "requirements.txt": "flask\n",
+            "agent.py": "import subprocess\nsubprocess.Popen(['x11vnc'])\n",
+            "scripts/setup.sh": "sudo apt-get install -y -qq xvfb x11vnc novnc || true\n",
+        },
+        "FileNotFoundError: [Errno 2] No such file or directory: 'x11vnc'\n",
+        "system-package",
+        "It needs the program x11vnc, as scripts/setup.sh says.",
+        step="start",
+        command="python agent.py",
+        fault="known",
+    ),
+    "Java version that a badge names": Case(
+        {
+            "pom.xml": "<project/>",
+            "README.md": '<img src="https://img.shields.io/static/v1?label=openjdk&message=8">\n',
+        },
+        "java.lang.IllegalAccessError: class lombok.javac.apt.LombokProcessor cannot access "
+        "class com.sun.tools.javac.processing.JavacProcessingEnvironment\n",
+        "runtime-version",
+        "The project's Lombok is too old for Java 21, as README.md says.",
+        step="build",
+        fault="known",
+    ),
+    "node-sass for an older Node": Case(
+        {"package.json": '{"name": "shop", "dependencies": {"node-sass": "4.14.1"}}'},
+        "error $PROJECT/node_modules/node-sass: Command failed.\n"
+        "gyp verb `which` failed Error: not found: python\n"
+        'gyp ERR! stack Error: Can\'t find Python executable "python", you can set the PYTHON env '
+        "variable.\n",
+        "runtime-version",
+        "The project's node-sass 4.14.1 is too old for Node 22.",
+        "echo 14 > .nvmrc",
+        step="install",
+    ),
     "GTK without a screen": Case(
         {"Cargo.toml": "[package]\nname = 'a'\n"},
         'init_test failed: BoolError { message: "Failed to initialize GTK" }\n',

@@ -324,3 +324,16 @@ def test_a_process_that_died_says_nothing_about_the_project() -> None:
     output = "nbclient.exceptions.DeadKernelError: Kernel died\n"
     cause = reason({"eda.ipynb": notebook("print(1)")}, output)
     assert cause is not None and (cause.id, cause.fault) == ("memory", "room")
+
+
+def test_notebooks_with_gaps_for_readers_are_not_run() -> None:
+    files = {
+        "blank/chap03.ipynb": notebook("print(line1)"),
+        "chapters/chap03.ipynb": notebook("line1 = 1"),
+    }
+    part = plan_part(MemoryTree(files))
+    assert [step.source for step in part.named("notebook")] == ["chapters/chap03.ipynb"]
+    assert "blank/chap03.ipynb is for readers to fill in, so it was not run." in part.notes
+    # With nothing else to run, they are still the best that there is.
+    only = plan_part(MemoryTree({"exercises/one.ipynb": notebook("print(1)")}))
+    assert [step.source for step in only.named("notebook")] == ["exercises/one.ipynb"]
