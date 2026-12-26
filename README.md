@@ -88,8 +88,18 @@ Not possible: iOS and Android apps, projects that need a graphics card, and prog
 ## How often is it right?
 
 <!-- study:start -->
-We chose 100 projects from GitHub at random, before the tool had seen any of them, and checked
-every answer by hand. The numbers, the method and every mistake are in [the study](study/README.md).
+We chose 100 projects from GitHub at random, ran the tool on them once, and checked every answer
+by hand:
+
+| Answer | Projects | Right |
+| --- | ---: | ---: |
+| WORKS | 41 | 41 |
+| BROKEN | 31 | 18 |
+| COULDN'T TELL | 28 | |
+
+So you can trust a WORKS: with two earlier rounds, 129 of 132 were right. A BROKEN is a strong hint,
+so read the reason it gives. We worked on the mistakes afterwards, but these are the numbers from
+before that. The method and every mistake are in [the study](study/README.md).
 <!-- study:end -->
 
 ## Commands

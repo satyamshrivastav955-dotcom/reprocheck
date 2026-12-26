@@ -25,4 +25,5 @@ somebody else's computer?**
 - `--json` with a [described form](schemas/check-v1.json).
 - The older commands for comparing two builds are still there, with
   [their own pages](docs/compare/README.md).
-- [A study](study/README.md) on 100 projects that were chosen at random, with every mistake.
+- [A study](study/README.md) on three lists of 100 projects that were chosen at random, with every
+  mistake. On the last list, all 41 WORKS and 18 of 31 BROKEN were right, and 28 got no answer.
