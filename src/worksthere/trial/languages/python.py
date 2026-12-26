@@ -693,6 +693,11 @@ def _hatch(project: Project, part: Part) -> str:
 def _tox(project: Project, part: Part) -> str:
     part.tools.append("uv tool install --quiet tox --with tox-uv")
     part.programs = ("tox",)
+    if re.search(
+        r"^(?:.*=)?\s*(?:python3? -m )?pip3? ", project.folder.text("tox.ini") or "", re.M
+    ):
+        # The environments that uv makes have no pip, unless somebody asks for it.
+        part.env["TOX_OVERRIDE"] = "testenv.uv_seed=true"
     return ""
 
 
