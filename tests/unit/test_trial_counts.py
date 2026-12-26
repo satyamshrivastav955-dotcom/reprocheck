@@ -129,3 +129,12 @@ def test_gradle_writes_its_numbers_into_reports() -> None:
     )
     assert junit(text) == Counts(5, 1, 1)
     assert junit("") is None
+
+
+def test_a_test_program_without_a_framework_is_counted_by_its_marks() -> None:
+    output = (
+        "Got: 10 ✓\nGot: 0, Difference: 10 ✗\nGot: 0, Difference: 21 ✗\n\n✗ Some tests failed\n"
+    )
+
+    assert count_tests(output) == Counts(1, 2)
+    assert count_tests("Error: Some tests failed because of X\nmore\n") is None

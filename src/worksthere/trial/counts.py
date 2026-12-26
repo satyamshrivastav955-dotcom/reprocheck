@@ -291,7 +291,20 @@ def count_tests(output: str) -> Counts | None:
     for other in (_mocha(output), _go(output)):
         if other is not None and (best is None or other.total > best.total):
             best = other
-    return best
+    return best if best is not None else _own_words(output)
+
+
+def _own_words(output: str) -> Counts | None:
+    """A test program without a framework that says at its end that something failed."""
+
+    lines = [line.strip() for line in output.splitlines() if line.strip()]
+    said = re.compile(r"^\W*(?:some |\d+ )?(?:tests?|checks?)(?: have| has)? failed\W*$", re.I)
+    if not any(said.match(line) for line in lines[-6:]):
+        return None
+    marked = [line for line in lines if not said.match(line)]
+    failed = sum(1 for line in marked if re.search(r"^[✗✘❌]|[✗✘❌]$", line))
+    passed = sum(1 for line in marked if re.search(r"^[✓✔✅]|[✓✔✅]$", line))
+    return Counts(passed, max(failed, 1))
 
 
 def junit(text: str) -> Counts | None:

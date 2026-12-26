@@ -155,3 +155,14 @@ def test_the_address_of_a_database_is_learned_from_the_workflow() -> None:
     files = next(item.files for item in read_examples() if "unclear" in item.name)
 
     assert dict(plan_part(MemoryTree(files)).env)["DATABASE_URL"].startswith("postgres://")
+
+
+def test_tox_is_told_which_python_the_job_is_about() -> None:
+    workflow = (
+        "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n"
+        "      - uses: actions/checkout@v4\n      - run: pip install tox tox-gh-actions\n"
+        "      - run: tox\n"
+    )
+    files = {"tox.ini": "[tox]\n", "setup.py": "", ".github/workflows/ci.yml": workflow}
+
+    assert dict(plan_part(MemoryTree(files)).env)["GITHUB_ACTIONS"] == "true"
