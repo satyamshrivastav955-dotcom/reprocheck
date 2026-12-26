@@ -902,6 +902,11 @@ def _undeclared(e: Evidence) -> Cause | None:
             others.append(cause)
         elif cause.subject not in known:
             waiting.append(cause)
+    if waiting and e.part.language == "java":
+        # What another program brings along may bring the rest, too.
+        others.sort(key=lambda cause: cause.id != "other-program")
+        if others and others[0].id == "other-program":
+            return others[0]
     if waiting and e.part.language == "python" and (cause := _other_list(e, waiting[0])):
         return cause
     if waiting and (cause := _told_together(e, [*others, *waiting])):
@@ -1481,6 +1486,9 @@ def _undeclared_rust(e: Evidence, miss: Miss) -> Cause | None:
 
 def _undeclared_java(e: Evidence, miss: Miss) -> Cause | None:
     folder = miss.name.replace(".", "/")
+    if miss.name[:1].isupper():
+        # "package Outer does not exist" is about a class, which another miss explains.
+        return None
     if any(item.endswith("/" + folder) or item == folder for item in e.facts.tree.folders):
         return None
     where = e.where(miss)

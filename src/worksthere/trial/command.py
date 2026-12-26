@@ -225,13 +225,14 @@ class Session:
 
     # --- one project -------------------------------------------------------------------
 
-    def options(self, local: bool, limit: float | None = None) -> Options:
+    def options(self, target: Target, local: bool, limit: float | None = None) -> Options:
         return Options(
             run=tuple(self.arguments.run),
             env=_variables(self.arguments.env),
             limit=limit or self.arguments.timeout,
             local=local,
             windows=local and os.name == "nt",
+            repository=target.repository,
         )
 
     def _open(self, argument: str) -> Target:
@@ -257,7 +258,7 @@ class Session:
 
         target = self._open(argument)
         try:
-            plan = self._plan(target, self.options(local=bool(self.arguments.local)))
+            plan = self._plan(target, self.options(target, local=bool(self.arguments.local)))
         finally:
             target.close()
         if not self.screen.quiet:
@@ -273,14 +274,14 @@ class Session:
             self.search = self.search or _Search()
         target = self._open(argument)
         try:
-            options = self.options(local=bool(self.arguments.local))
+            options = self.options(target, local=bool(self.arguments.local))
             plan = self._plan(target, options)
             engine = None
             if any(not part.refusal and part.language != "pages" for part in plan.parts):
                 engine = self.room(target)
                 if engine is None and not options.local:
                     # A workflow's bash commands cannot be used on Windows.
-                    options = self.options(local=True)
+                    options = self.options(target, local=True)
                     plan = self._plan(target, options)
             settings = Settings(
                 engine, options, cache=not self.arguments.no_cache, twice=self.arguments.twice

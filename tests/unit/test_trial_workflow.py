@@ -410,3 +410,26 @@ def test_a_job_that_runs_a_part_of_the_tests() -> None:
 )
 def test_broken_workflows_teach_nothing_and_do_no_harm(text: str) -> None:
     assert all(not job.lines for job in jobs({"ci.yml": text}))
+
+
+def test_a_job_that_puts_the_project_in_a_folder_with_its_name() -> None:
+    place = "src/github.com/${{ github.repository }}"
+    text = f"""
+on: push
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: {{path: "{place}"}}
+      - uses: actions/setup-node@v4
+        with: {{node-version-file: "{place}/.nvmrc"}}
+      - run: |
+          export GOPATH=$(pwd)
+          cd {place}
+          ./hack/test.sh
+"""
+    files = {".github/workflows/ci.yml": text, ".nvmrc": "20.1\n"}
+    job = read_jobs(MemoryTree(files), "/home/dev/app", "me/shop")[0]
+    assert [(line.command, line.folder) for line in job.lines] == [("./hack/test.sh", ".")]
+    assert job.versions["node"].startswith("20")

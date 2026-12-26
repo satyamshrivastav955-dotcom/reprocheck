@@ -20,6 +20,7 @@ from .gitcopy import GitError, run_git
 from .rooms import CACHE_VOLUME, Engine, RoomError, find_engine, leftovers, run_program
 from .screen import Screen
 from .store import load, state_folder
+from .targets import on_github, origin
 
 # The published action.  It runs this same check on GitHub's computers.
 ACTION: Final[str] = "satyamshrivastav955-dotcom/worksthere@v1"
@@ -63,17 +64,6 @@ def _branch(root: Path) -> str:
     return "main"
 
 
-def _repository(root: Path) -> str | None:
-    """``owner/name`` on GitHub, when the project has a remote there."""
-
-    try:
-        address = run_git("-C", str(root), "remote", "get-url", "origin").decode().strip()
-    except (GitError, UnicodeDecodeError):
-        return None
-    match = re.search(r"github\.com[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?$", address)
-    return match[1] if match else None
-
-
 def workflow_text(branch: str) -> str:
     return f"""\
 # Checks that this project works for somebody who has just cloned it.
@@ -115,7 +105,7 @@ def ci(argv: list[str]) -> int:
         screen.print()
         screen.print("  Commit and push this file. GitHub then checks every push.")
         screen.field("Next", f"git add {WORKFLOW}", "accent")
-    name = _repository(root)
+    name = on_github(origin(root))
     if name is not None:
         address = f"https://github.com/{name}/actions/workflows/worksthere.yml"
         screen.print()

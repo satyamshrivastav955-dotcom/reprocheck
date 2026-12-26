@@ -11,7 +11,7 @@ import pytest
 
 from worksthere.trial.archive import ArchiveError, ArchiveTree
 from worksthere.trial.remote import CommitTree, Link, parse_link
-from worksthere.trial.targets import TargetError, open_target
+from worksthere.trial.targets import TargetError, on_github, open_target
 from worksthere.trial.tree import FolderTree, write_tar
 
 from .trial_projects import git, make_repo
@@ -242,3 +242,19 @@ def test_the_copied_git_folder_holds_no_settings_of_this_computer(tmp_path: Path
         assert not (folder / "hooks").exists() or not list((folder / "hooks").iterdir())
     finally:
         tree.close()
+
+
+def test_a_folder_knows_its_name_on_github(tmp_path: Path) -> None:
+    make_repo(tmp_path, {"a.py": ""})
+    target = open_target(str(tmp_path))
+    assert target.repository == ""
+    target.close()
+    git(tmp_path, "remote", "add", "origin", "git@github.com:me/shop.git")
+    target = open_target(str(tmp_path))
+    assert target.repository == "me/shop"
+    target.close()
+
+
+def test_the_name_on_github_in_an_address() -> None:
+    assert on_github("https://github.com/me/shop.js/") == "me/shop.js"
+    assert on_github("https://gitlab.com/me/shop.git") == ""

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -27,6 +28,8 @@ class Target:
     title: str
     # What to type to check the same thing again.
     argument: str
+    # Its name on GitHub, "owner/name", when it has one.
+    repository: str = ""
 
     def close(self) -> None:
         self.tree.close()
@@ -80,7 +83,7 @@ def open_target(text: str) -> Target:
         commit.close()
         raise TargetError(f"{link.title} has no folder named {folder}.")
     title = link.title if folder == "." else f"{link.title}/{folder}"
-    return Target(commit, folder, title, text)
+    return Target(commit, folder, title, text, on_github(link.url))
 
 
 def _not_found(text: str) -> TargetError:
@@ -123,7 +126,23 @@ def _folder(path: Path, text: str) -> Target:
         tree.close()
         raise TargetError("This folder is empty.", "Name a project: worksthere path/to/project")
     title = tree.name if folder == "." else f"{tree.name}/{folder}"
-    return Target(tree, folder, title, text)
+    return Target(tree, folder, title, text, on_github(origin(top)))
+
+
+def on_github(address: str) -> str:
+    """``owner/name`` when the address of a repository is one on GitHub."""
+
+    match = re.search(r"github\.com[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?$", address.strip())
+    return match[1] if match else ""
+
+
+def origin(root: Path) -> str:
+    from .gitcopy import GitError, run_git
+
+    try:
+        return run_git("-C", str(root), "remote", "get-url", "origin").decode()
+    except (GitError, UnicodeDecodeError, OSError):
+        return ""
 
 
 def repository_of(root: Path) -> Path:
