@@ -1674,6 +1674,18 @@ CASES |= {
         "environment.yml names the exact builds of one computer, and conda cannot find boltons.",
         step="install",
     ),
+    "conda environment that grew old": Case(
+        {
+            "environment.yml": "dependencies:\n  - conda=24.5.0=py312_0\n  - menuinst=2.1=py312_0\n",
+            "a.py": "",
+        },
+        "error    libmamba Could not solve for environment specs\n"
+        "    ├─ certifi =2024.6.2 py312_0 is requested and can be installed;\n",
+        "own-computer-line",
+        "environment.yml names the exact builds of one computer, and they do not fit together any "
+        "more.",
+        step="install",
+    ),
     "conda package that does not exist": Case(
         {"environment.yml": "dependencies:\n  - python=3.9\n  - numpi=1.0\n", "a.py": ""},
         "    └─ numpi 1.0**  does not exist (perhaps a typo or a missing channel).\n",
