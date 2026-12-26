@@ -6,6 +6,7 @@ import json
 
 import pytest
 
+from worksthere.trial import notebooks
 from worksthere.trial.causes import Cause, Evidence, diagnose
 from worksthere.trial.facts import Facts
 from worksthere.trial.notebooks import names_made, python, read
@@ -337,3 +338,24 @@ def test_notebooks_with_gaps_for_readers_are_not_run() -> None:
     # With nothing else to run, they are still the best that there is.
     only = plan_part(MemoryTree({"exercises/one.ipynb": notebook("print(1)")}))
     assert [step.source for step in only.named("notebook")] == ["exercises/one.ipynb"]
+
+
+def _cell(code: str, *outputs: dict[str, object]) -> dict[str, object]:
+    return {"cell_type": "code", "source": code, "outputs": list(outputs)}
+
+
+def test_an_error_that_a_lesson_shows_is_expected() -> None:
+    error = {"output_type": "error", "ename": "TypeError"}
+    result = {"output_type": "stream", "text": "ok"}
+    text = json.dumps({"cells": [_cell("name[2] = 'a'", error), _cell("print('ok')", result)]})
+    shown = notebooks.read(text)
+    given_up = notebooks.read(json.dumps({"cells": [_cell("name[2] = 'a'", error)]}))
+    stop = notebooks.Stop(1, "name[2] = 'a'", "TypeError: 'str' object does not support it")
+
+    assert shown.expects(stop)
+    assert not given_up.expects(stop)
+    assert not shown.expects(notebooks.Stop(1, "name[2] = 'a'", "KeyError: 'a'"))
+    assert given_up.expects(
+        notebooks.Stop(1, "x[2] = 'a'  # This will raise an error", "TypeError")
+    )
+    assert not given_up.expects(notebooks.Stop(1, "x = load('error.csv')", "KeyError: 'a'"))

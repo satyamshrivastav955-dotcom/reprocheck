@@ -34,6 +34,19 @@ class Notebook:
     language: str
     # Every code cell that is not empty; Jupyter numbers them in this order.
     cells: tuple[str, ...]
+    # The error that a cell showed when its author ran it and then went on with later cells.
+    shown: tuple[str, ...] = ()
+
+    def expects(self, stop: Stop) -> bool:
+        """Whether a lesson shows this error on purpose."""
+
+        if re.search(
+            r"#.*\b(?:error|exception|raises?|fails?|not work)\b", stop.line, re.IGNORECASE
+        ):
+            return True
+        name = stop.error.partition(":")[0].strip().rpartition(".")[2]
+        shown = self.shown[stop.cell - 1] if 0 < stop.cell <= len(self.shown) else ""
+        return bool(shown) and shown == name and name not in _NOT_SHOWN
 
     @cached_property
     def code(self) -> str:
@@ -88,10 +101,23 @@ def read(text: str) -> Notebook:
         if not isinstance(sheets, list):
             raise ValueError("not a notebook")
         cells = [cell for sheet in sheets if isinstance(sheet, dict) for cell in sheet["cells"]]
-    return Notebook(_language(data), tuple(_sources(cells)))
+    found = _sources(cells)
+    # Without a later cell that ran, the author may just have given up here.
+    last = max((number for number, (_, ran, _) in enumerate(found) if ran), default=0)
+    shown = tuple(error if number < last else "" for number, (_, _, error) in enumerate(found))
+    return Notebook(_language(data), tuple(text for text, _, _ in found), shown)
 
 
-def _sources(cells: list[Any]) -> list[str]:
+# What is missing on one computer is not a lesson.
+_NOT_SHOWN: Final[frozenset[str]] = frozenset(
+    """ModuleNotFoundError ImportError FileNotFoundError ConnectionError HTTPError OSError
+    PermissionError RuntimeError KeyboardInterrupt CalledProcessError""".split()
+)
+
+
+def _sources(cells: list[Any]) -> list[tuple[str, bool, str]]:
+    """The code of every cell, whether it left a result, and the error it showed."""
+
     found = []
     for cell in cells:
         if not isinstance(cell, dict) or cell.get("cell_type") != "code":
@@ -103,7 +129,14 @@ def _sources(cells: list[Any]) -> list[str]:
         source = cell.get("source", cell.get("input", ""))
         text = "".join(map(str, source)) if isinstance(source, list) else str(source)
         if text.strip():
-            found.append(text)
+            outputs = cell.get("outputs")
+            results = [item for item in outputs or () if isinstance(item, dict)]
+            errors = [
+                str(item.get("ename", ""))
+                for item in results
+                if item.get("output_type") in {"error", "pyerr"}
+            ]
+            found.append((text, len(results) > len(errors), errors[0] if errors else ""))
     return found
 
 

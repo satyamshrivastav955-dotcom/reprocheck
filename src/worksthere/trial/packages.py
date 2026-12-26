@@ -241,6 +241,20 @@ def _private(e: Evidence) -> Cause | None:
     )
     if match:
         name = next(value for value in match.groups() if value)
+        for file, text in e.facts.documents.items():
+            page = re.search(
+                r"https://github\.com/[\w.-]+/[\w.-]+/wiki/[\w./%-]*(?:build|compil|develop|source)[\w-]*",
+                text,
+                re.IGNORECASE,
+            )
+            if page:
+                return Cause(
+                    "library",
+                    f"{name} is not in the public package registry. {file} sends people to "
+                    f"{page[0]}, which this check does not read.",
+                    "room",
+                    subject=name,
+                )
         return Cause(
             "private-package",
             f"{name} is not in the public package registry.",
@@ -400,6 +414,89 @@ _PYTHON_ADDITIONS: Final[tuple[tuple[str, int, str], ...]] = (
     (r"^ +type \w+(?:\[[^\n]+\])? = [^\n]+\n[ ^]+\nSyntaxError", 12, "a type statement"),
     (r"^ +(?:def|class) \w+\[[^\n]+\n[ ^]+\nSyntaxError", 12, "type parameters in brackets"),
 )
+
+
+def _old_cmake(e: Evidence) -> Cause | None:
+    """CMake 4 refuses files that were written for CMake 3.4 and older."""
+
+    if "Compatibility with CMake < 3.5 has been removed" not in e.output:
+        return None
+    built = re.search(
+        r"(?:Failed to build `|Failed building wheel for |Failed to build )(?P<name>[\w.-]+)"
+        r"(?:==(?P<version>[\w.]+))?",
+        e.output,
+    )
+    repairs = (Repair("variable", ("CMAKE_POLICY_VERSION_MINIMUM=3.5",)),)
+    if built is None or e.part.language != "python":
+        file = e.facts.here.full("CMakeLists.txt")
+        own = "cmake_minimum_required" in (e.facts.tree.text(file) or "").lower()
+        return Cause(
+            "old-cmake",
+            f"{file if own else 'A library that it builds'} is written for CMake 3.4 or older, and "
+            "CMake 4 refuses that.",
+            fix=("Write cmake_minimum_required(VERSION 3.10) at the top of it.",)
+            if own
+            else ("Use a newer version of that library.",),
+            where=file if own else "",
+            subject="cmake",
+            repairs=repairs,
+        )
+    name = built["name"]
+    exact = f"{name} {built['version']}" if built["version"] else name
+    return Cause(
+        "old-cmake",
+        f"{exact} is written for CMake 3.4 or older, and pip now builds it with CMake 4.",
+        details=("CMake 4 refuses such old packages.",),
+        fix=(
+            f"Ask for a newer {name}.",
+            "Or tell people in the README to set CMAKE_POLICY_VERSION_MINIMUM=3.5 first.",
+        ),
+        subject=name,
+        repairs=repairs,
+    )
+
+
+def _http_repository(e: Evidence) -> Cause | None:
+    """Maven no longer downloads from addresses without encryption."""
+
+    match = re.search(
+        r"maven-default-http-blocker[^\n]*?Blocked mirror for repositories: \[[^\n]*?"
+        r"\((?P<url>http://[^\s,)]+)",
+        e.output,
+    )
+    if match is None:
+        return None
+    used = literal_use(e.facts, match["url"])
+    library = re.search(r"Failed to read artifact descriptor for ([\w.-]+:[\w.-]+)", e.output)
+    who = used[0] if used else library[1] if library else "A library that it uses"
+    return Cause(
+        "http-repository",
+        f"{who} downloads from {match['url']}, and Maven 3.8.1 and newer refuse http.",
+        fix=("Write https instead of http there.",)
+        if used or not library
+        else (f"Use a newer version of {library[1]}.",),
+        where=used[0] if used else "",
+        subject=match["url"],
+    )
+
+
+def _numpy_too_old(e: Evidence) -> Cause | None:
+    match = re.search(
+        r"ImportError: (?P<who>[\w.-]+) requires NumPy (?P<want>[\d.]+) or newer, "
+        r"found (?P<has>[\d.]+)",
+        e.output,
+        re.IGNORECASE,
+    )
+    if match is None:
+        return None
+    place = Project(e.facts.here).declared().get("numpy")
+    return Cause(
+        "conflict",
+        f"{place or 'Another package'} asks for numpy {match['has']}, and today's {match['who']} "
+        f"needs {match['want']} or newer.",
+        fix=(f"Ask for numpy>={match['want']}, or for the {match['who']} that you have.",),
+        subject=match["who"],
+    )
 
 
 def _runtime(e: Evidence) -> Cause | None:
@@ -1047,9 +1144,39 @@ _OWN_NAMES: Final[frozenset[str]] = frozenset(
 )
 
 
+def _cloned_beside(e: Evidence) -> tuple[str, str] | None:
+    """Another repository that people have to clone too, and the document that says so."""
+
+    for file, text in e.facts.documents.items():
+        found = re.findall(r"git clone (?:-\S+ (?:\d+ )?)*(\S+)", text)
+        names = [
+            posixpath.basename(address.rstrip("/`'\"")).removesuffix(".git") for address in found
+        ]
+        others = [name for name in dict.fromkeys(names) if name and "<" not in name]
+        own = e.facts.tree.name.rstrip("/").rpartition("/")[2].lower()
+        if own in {name.lower() for name in others} or len(set(names)) > len(others):
+            others = [name for name in others if name.lower() != own]
+        else:
+            # The first one is this project under an older name.
+            others = others[1:]
+        if others:
+            return others[0], file
+    return None
+
+
 def _own_module(e: Evidence, miss: Miss, reason: str) -> Cause:
     where = e.where(miss)
     top = miss.name.split(".", 1)[0]
+    if beside := _cloned_beside(e):
+        name, file = beside
+        return Cause(
+            "other-program",
+            f"{where or 'The project'} imports {miss.name}. {file} tells people to clone {name} "
+            "too, and this check does not have it.",
+            "room",
+            where=where,
+            subject=top,
+        )
     return Cause(
         "missing-file",
         f"{where or 'The project'} imports {miss.name}, {reason}.",
@@ -1111,7 +1238,9 @@ def _undeclared_python(e: Evidence, miss: Miss) -> Cause | None:
     where = e.where(miss)
     place = declared.get(normalized(package)) or declared.get(normalized(top))
     if not place:
-        if cause := _from_github(e, root, where):
+        if cause := _from_github(e, root, where) or _declared_nearer(e, package, where):
+            return cause
+        if cause := _notebook_installs(e, root, where):
             return cause
         if package in e.added and "." in miss.name:
             return _other_package(e, miss, package, miss.name.split(".", 1)[1])
@@ -1121,6 +1250,44 @@ def _undeclared_python(e: Evidence, miss: Miss) -> Cause | None:
             return _own_module(e, miss, "which is not in the project")
     verb = "imports" if _imports_itself(e, root, where) else "needs"
     return _python_package(e, package, root, place, where, f"{where or 'A dependency'} {verb}")
+
+
+def _declared_nearer(e: Evidence, package: str, where: str) -> Cause | None:
+    """A file of a smaller project inside this one, which has a list of its own."""
+
+    folder = posixpath.dirname(re.sub(r"(?::\d+| cell \[\d+\])$", "", where))
+    while folder and folder != e.facts.folder:
+        place = Project(Folder(e.facts.tree, folder)).declared().get(normalized(package))
+        if place:
+            return Cause(
+                "not-installed",
+                f"{where} needs {package}, which {place} in {folder} installs.",
+                "known",
+                where=where,
+                subject=package,
+                repairs=python_repair(e, package),
+            )
+        folder = posixpath.dirname(folder)
+    return None
+
+
+def _notebook_installs(e: Evidence, module: str, where: str) -> Cause | None:
+    """A notebook whose own cells install a package, which has another name than the module."""
+
+    path = re.sub(r"(?::\d+| cell \[\d+\])$", "", where)
+    notebook = e.facts.tree.notebook(path) if path.endswith(".ipynb") else None
+    names = sorted(notebook.installed - e.added - e.unknown) if notebook is not None else []
+    names = [name for name in names if re.fullmatch(r"[A-Za-z][\w.-]*", name)]
+    if not names or any(normalized(name) == normalized(package_for(module)) for name in names):
+        return None
+    return Cause(
+        "not-installed",
+        f"{where} imports {module}, and the notebook itself installs {listed(names[:3])}.",
+        "known",
+        where=where,
+        subject=module,
+        repairs=python_repair(e, *names[:3]),
+    )
 
 
 def _imports_itself(e: Evidence, module: str, where: str) -> bool:
@@ -2353,7 +2520,7 @@ def compile_error(e: Evidence) -> Cause | None:
         if not own:
             continue
         path, line, text = own[0]
-        header = re.match(r"([^\s:]+\.h\w*): No such file", text)
+        header = re.match(r"'?([^\s:']+\.h\w*)(?:: No such file|' file not found)", text)
         guessed = re.match(r"g(?:cc|\+\+)\s", e.step.command)
         stem = posixpath.basename(header[1]).split(".")[0] if header else ""
         said = e.facts.documented(stem) if guessed and len(stem) > 3 else None
@@ -2368,6 +2535,22 @@ def compile_error(e: Evidence) -> Cause | None:
                 subject=header[1],
             )
         names = {posixpath.basename(name) for name in e.facts.tree.entries} if header else set()
+        source = (e.facts.tree.text(path) or "").splitlines()
+        # <a.h> is for headers of other libraries, and "a.h" for the project's own.
+        if (
+            header
+            and 0 < line <= len(source)
+            and f"<{header[1]}>" in source[line - 1]
+            and posixpath.basename(header[1]) not in names
+        ):
+            return Cause(
+                "library",
+                f"{path}:{line} includes {header[1]}, which comes from another library. This check "
+                "does not know from which one.",
+                "room",
+                where=f"{path}:{line}",
+                subject=header[1],
+            )
         if header and guessed and posixpath.basename(header[1]) in names:
             # The project has this header.  Only its own build knows in which folder.
             return None
@@ -2384,7 +2567,15 @@ def compile_error(e: Evidence) -> Cause | None:
 
 
 # Rules about packages that have changed come between these two.
-FIRST: Final = (_own_computer_lines, _conda, _private, _runtime)
+FIRST: Final = (
+    _own_computer_lines,
+    _conda,
+    _http_repository,
+    _private,
+    _old_cmake,
+    _numpy_too_old,
+    _runtime,
+)
 RULES: Final = (
     _made_for_a_game,
     _language_data,

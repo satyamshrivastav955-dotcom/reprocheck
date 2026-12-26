@@ -900,6 +900,90 @@ CASES = {
         step="build",
         details=("Expected a `for-of` loop.",),
     ),
+    "package written for an old CMake": Case(
+        {"requirements.txt": "pyopenjtalk==0.3.4\n", "a.py": "import pyopenjtalk\n"},
+        "  CMake Error at CMakeLists.txt:5 (cmake_minimum_required):\n"
+        "    Compatibility with CMake < 3.5 has been removed from CMake.\n"
+        "  x Failed to build `pyopenjtalk==0.3.4`\n",
+        "old-cmake",
+        "pyopenjtalk 0.3.4 is written for CMake 3.4 or older, and pip now builds it with CMake 4.",
+        "Ask for a newer pyopenjtalk.",
+        step="install",
+    ),
+    "project written for an old CMake": Case(
+        {"CMakeLists.txt": "cmake_minimum_required(VERSION 2.8)\n", "a.c": ""},
+        "CMake Error at CMakeLists.txt:1 (cmake_minimum_required):\n"
+        "  Compatibility with CMake < 3.5 has been removed from CMake.\n",
+        "old-cmake",
+        "CMakeLists.txt is written for CMake 3.4 or older, and CMake 4 refuses that.",
+        step="build",
+    ),
+    "Maven refuses http": Case(
+        {"pom.xml": "<project>\n<url>http://maven.example.org/public/</url>\n</project>"},
+        "[ERROR] Could not transfer artifact a:b:pom:2.8.6 from/to maven-default-http-blocker "
+        "(http://0.0.0.0/): Blocked mirror for repositories: [central "
+        "(http://maven.example.org/public/, default, releases)]\n",
+        "http-repository",
+        "pom.xml:2 downloads from http://maven.example.org/public/, and Maven 3.8.1 and newer "
+        "refuse http.",
+        "Write https instead of http there.",
+        step="build",
+    ),
+    "today's package needs a newer numpy": Case(
+        {"requirements.txt": "numpy==1.26.3\npyarrow\n", "a.py": "import pyarrow\n"},
+        "ImportError: pyarrow requires NumPy 2.0 or newer, found 1.26.3\n",
+        "conflict",
+        "requirements.txt asks for numpy 1.26.3, and today's pyarrow needs 2.0 or newer.",
+        step="imports",
+    ),
+    "a second repository beside this one": Case(
+        {
+            **PY,
+            "app.py": "import util\n",
+            "README.md": "git clone <this-repo>.git\ngit clone https://github.com/m/OmniParser.git\n",
+        },
+        TRACE.format(file="app.py", line=1) + "ModuleNotFoundError: No module named 'util'\n",
+        "other-program",
+        "app.py:1 imports util. README.md tells people to clone OmniParser too, and this check "
+        "does not have it.",
+        fault="room",
+        step="start",
+    ),
+    "a smaller project with its own list": Case(
+        {
+            **PY,
+            "mail/pyproject.toml": "[project]\nname='m'\n[project.optional-dependencies]\n"
+            "api = ['fastapi']\n",
+            "mail/api/server.py": "import fastapi\n",
+        },
+        TRACE.format(file="mail/api/server.py", line=1)
+        + "ModuleNotFoundError: No module named 'fastapi'\n",
+        "not-installed",
+        "mail/api/server.py:1 needs fastapi, which the api extra in mail installs.",
+        fault="known",
+        step="imports",
+    ),
+    "a build that is explained in a wiki": Case(
+        {
+            "pom.xml": "<project/>",
+            "README.md": "[Build](https://github.com/a/b/wiki/Build-from-sources)\n",
+        },
+        "[FATAL] Non-resolvable parent POM: Could not find artifact com.a:common:pom:2-SNAPSHOT\n",
+        "library",
+        "com.a:common:pom:2-SNAPSHOT is not in the public package registry. README.md sends people "
+        "to https://github.com/a/b/wiki/Build-from-sources, which this check does not read.",
+        fault="room",
+        step="build",
+    ),
+    "header of an unknown library": Case(
+        {"CMakeLists.txt": "project(a C)\n", "a.c": "#include <bpf_helpers.h>\n"},
+        "a.c:1:10: fatal error: 'bpf_helpers.h' file not found\n",
+        "library",
+        "a.c:1 includes bpf_helpers.h, which comes from another library. This check does not know "
+        "from which one.",
+        fault="room",
+        step="build",
+    ),
     "npm audit in a build": Case(
         {"package.json": '{"scripts": {"build": "npm audit --omit=dev && tsc"}}'},
         "# npm audit report\n\naxios  1.0.0 - 1.21.1\nSeverity: high\n\n"

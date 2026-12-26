@@ -15,16 +15,24 @@ from pathlib import Path
 from typing import IO, Final
 
 from .. import versions
-from . import past
-from .causes import Cause, Evidence, Repair, diagnose, essence, failed_tests
+from . import notebooks, past
+from .causes import (
+    Cause,
+    Evidence,
+    Repair,
+    diagnose,
+    essence,
+    failed_tests,
+    without_marks,
+)
 from .counts import Counts, count_tests, junit
 from .facts import Facts
-from .languages.base import listed, plural
+from .languages.base import HOME, listed, plural
 from .languages.python import Project
 from .localtools import settle
 from .plan import Part, Plan, Step
 from .planner import Options, make_plan, project_folder
-from .pyimports import normalized
+from .pyimports import IGNORED_FOLDERS, normalized
 from .review import Review, ignores_case
 from .rooms import ContainerRoom, Engine, LocalRoom, Outcome, Room, RoomError
 from .store import cache_folder
@@ -584,8 +592,25 @@ class _Attempt:
         if outcome.ok:
             return True
         if step.stays_up:
-            return outcome.timed_out or _waits(step, outcome.output)
+            return (
+                outcome.timed_out
+                or _waits(step, outcome.output)
+                or bool(self._on_purpose(step, outcome))
+            )
         return step.name == "test" and _found_no_tests(outcome)
+
+    def _on_purpose(self, step: Step, outcome: Outcome) -> int:
+        """The cell of a lesson that shows an error, or 0."""
+
+        path = self.facts.here.full(step.source)
+        notebook = self.facts.tree.notebook(path) if step.name == "notebook" else None
+        if notebook is None:
+            return 0
+        report = notebooks.cell_report(outcome.output, HOME) or without_marks(outcome.output)
+        stop = notebooks.stop(report, notebook.cells) or notebooks.stop(
+            outcome.output, notebook.cells
+        )
+        return stop.cell if stop is not None and notebook.expects(stop) else 0
 
     def _counts(self, step: Step, outcome: Outcome) -> Counts | None:
         if step.name != "test":
@@ -628,6 +653,12 @@ class _Attempt:
                 )
             return f"still running after {step.limit:.0f} s"
         if step.stays_up and not outcome.ok:
+            if cell := self._on_purpose(step, outcome):
+                self.report.notes.append(
+                    f"{step.source} shows an error on purpose in cell [{cell}], so the cells after "
+                    "it were not checked."
+                )
+                return "shows an error on purpose"
             if step.name == "notebook":
                 self.report.notes.append(
                     f"{step.source} asks for typed input, so the cells after it were not checked."
@@ -1051,6 +1082,12 @@ _ONLY_HERE: Final[frozenset[str]] = frozenset(
 )
 
 
+_TEST_FILE: Final = re.compile(
+    r"(?:(?:^|/)test_[^/]*|_test|_spec|[.-](?:test|spec)|Tests?)\."
+    r"(?:py|[cm]?[jt]sx?|go|rs|java|kt|cs|cpp|cc|c|rb|php|dart|swift|exs)$"
+)
+# Such tests look at a window and at the clock, and both are different on a server.
+_IN_BROWSER: Final = re.compile(r"\((?:chromium|firefox|webkit)\)|Chrome ?Headless|HeadlessChrome")
 _STOPPED_EARLY: Final = re.compile(r"^!+ Interrupted: \d+ errors? during collection", re.MULTILINE)
 _NOTHING: Final = "was copied, and there was nothing to run."
 
@@ -1065,6 +1102,8 @@ def judge(tree: Tree, report: PartReport) -> None:
     if failed is None and not report.causes:
         report.verdict = Verdict.WORKS
         report.headline = _works(thing, does, report)
+        if "It has no tests" in report.headline and _has_tests(tree, report.part.folder):
+            report.headline = report.headline.replace("It has no tests", "Its tests were not run")
         if report.headline.endswith(_NOTHING):
             report.verdict = Verdict.UNKNOWN
             report.headline = "It has no tests, and nothing else of it was run."
@@ -1092,7 +1131,11 @@ def judge(tree: Tree, report: PartReport) -> None:
         if report.blocked is not None:
             report.verdict = Verdict.UNKNOWN
             report.headline = f"{some} {verb}. {report.blocked.headline}"
-        elif counts.failed * 2 >= counts.total or report.part.services:
+        elif (
+            counts.failed * 2 >= counts.total
+            or report.part.services
+            or _IN_BROWSER.search(failed.output)
+        ):
             # In a project that is alive, most tests pass.  When they do not, something around
             # them is missing, such as a program that the check did not start.
             report.verdict = Verdict.UNKNOWN
@@ -1116,6 +1159,13 @@ def _cannot(failed: Result, report: PartReport) -> str:
     if len(all_) == 1:
         return "cannot run its notebook"
     return f"cannot run {all_.count('failed')} of its {len(all_)} notebooks"
+
+
+def _has_tests(tree: Tree, folder: str) -> bool:
+    return any(
+        _TEST_FILE.search(path) and not IGNORED_FOLDERS.search(path)
+        for path in Folder(tree, folder).files
+    )
 
 
 def _works(thing: str, does: list[str], report: PartReport) -> str:
@@ -1187,6 +1237,8 @@ def _try(tree: Tree, part: Part, settings: Settings, watch: Watch) -> PartReport
                 options=replace(settings.options, versions=tuple(wanted.items())),
             )
             if again or restarts == _MAX_RESTARTS:
+                # No version fits everything, so none of them is good advice.
+                before = [_without_version(cause) for cause in before]
                 break
             part = _replanned(tree, part, settings.options)
             watch.say(f"Starting again with {part.runtime}")
