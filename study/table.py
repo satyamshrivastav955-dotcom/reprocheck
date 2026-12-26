@@ -39,7 +39,10 @@ def line(row: dict[str, str], folder: Path) -> dict[str, object]:
     if path is None:
         messages = next(folder.rglob(f"{row['project'].replace('/', '__')}.err"), None)
         text = messages.read_text(encoding="utf-8", errors="replace") if messages else "not run"
-        return {**found, "verdict": "crashed" if messages else "missing", "headline": plain(text)}
+        verdict = "crashed" if messages else "missing"
+        if "that this tool knows how to check" in text:
+            verdict = "unknown"
+        return {**found, "verdict": verdict, "headline": plain(text)}
     data = json.loads(path.read_text(encoding="utf-8", errors="replace"))
     project = data["projects"][0]
     parts = project["parts"]

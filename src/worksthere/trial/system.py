@@ -491,6 +491,8 @@ _CMAKE: Final[dict[str, str]] = {
     "glog": "libgoogle-glog-dev",
     "gmp": "libgmp-dev",
     "gsl": "libgsl-dev",
+    "gtk2": "libgtk2.0-dev",
+    "gtk3": "libgtk-3-dev",
     "gtest": "libgtest-dev",
     "hdf5": "libhdf5-dev",
     "jpeg": "libjpeg-dev",

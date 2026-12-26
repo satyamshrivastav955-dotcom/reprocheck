@@ -54,7 +54,7 @@ def check(project: str, commit: str, results: Path) -> str:
         verdict = json.loads(output)["verdict"]
         (results / f"{name}.json").write_text(output, encoding="utf-8")
     except (ValueError, KeyError):
-        verdict = "crashed"
+        verdict = "unknown" if "that this tool knows how to check" in messages else "crashed"
     return f"{verdict:8} {seconds:5} s  {project}"
 
 
