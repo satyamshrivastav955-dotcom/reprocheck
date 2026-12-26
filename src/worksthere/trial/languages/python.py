@@ -991,7 +991,14 @@ def _entry(folder: Folder, found: Imports, packaged: bool) -> tuple[str, str] | 
 
     names = [name for name in ENTRY_POINTS if folder.first(name)]
     told = next(
-        (one for one in starts(folder) if not (packaged and IGNORED_FOLDERS.search(one.file))), None
+        (
+            one
+            for one in starts(folder)
+            if not (packaged and IGNORED_FOLDERS.search(one.file))
+            # An example of how to use it on somebody's website is not for a check.
+            and not re.search(r"https?://(?!localhost|127\.|0\.0\.0\.0)", one.command)
+        ),
+        None,
     )
     scripts = folder.top("*.py")
     # A script beside a package only helps its developers.

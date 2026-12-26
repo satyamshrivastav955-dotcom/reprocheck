@@ -155,9 +155,29 @@ def broken_links(facts: Facts) -> list[Cause]:
                 full = here.full(target)
                 if facts.tree.has(full):
                     continue
+            if _written(facts, target):
+                continue
             cause = _cause(facts, where, address, here.full(target))
             found.setdefault(cause.subject, cause)
     return list(found.values())
+
+
+def _written(facts: Facts, target: str) -> bool:
+    """Whether a workflow or a script of the project makes this file."""
+
+    if "." not in posixpath.basename(target):
+        return False
+    output = re.compile(
+        rf"(?:>|\s-o|--out\S*|\btee\b)[ =]*['\"]?(?:\./)?{re.escape(target)}(?![\w.-])"
+    )
+    return any(
+        output.search(facts.tree.text(path) or "")
+        for path in facts.tree.entries
+        if re.match(
+            r"(?:.*/)?(?:(?:scripts?|tools|ci|\.github/workflows)/[^/]+|[Mm]akefile|package\.json)$",
+            path,
+        )
+    )
 
 
 def _cause(facts: Facts, where: str, address: str, target: str) -> Cause:

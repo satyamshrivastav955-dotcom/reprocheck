@@ -532,6 +532,9 @@ def scan(folder: Folder, notebooks: Iterable[str] = ()) -> Imports:
         for name in _WITH_WEB_UI & set(result.outside):
             del result.outside[name]
     if "bpy" in result.hosted:
+        # Blender's own Python has these two.
+        for name in {"numpy", "requests"} & set(result.outside):
+            del result.outside[name]
         for name in _ALSO_BLENDER & set(result.outside):
             result.hosted[name] = result.outside.pop(name)
     return result

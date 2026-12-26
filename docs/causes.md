@@ -49,6 +49,8 @@ The second row matters: a project that needs an API key and says so in its READM
 | `no-script` | package.json has no script named build:css. | Add it, or change the command that calls it. |
 | `conflict` | old-table needs react ^16.8.0, but the project uses another. | Update the packages, or allow the difference in .npmrc. |
 | `no-such-version` | requirements.txt:3 asks for numpy==1.16, which cannot be installed with Python 3.12. | Ask for a version that exists. |
+| `old-cmake` | pyopenjtalk 0.3.4 is written for CMake 3.4 or older, and pip now builds it with CMake 4. | A newer version, or a setting that the README names |
+| `http-repository` | pom.xml:12 downloads from http://…, and Maven 3.8.1 and newer refuse http. | Write https |
 | `private-package` | It downloads git@github.com:shop/tools through SSH, which only works with your key. | Use the public address. |
 | `dependency-changed` | NumPy 1.24 removed names such as np.float. | Add `numpy<1.24` to requirements.txt. |
 | `compiler-messages` | 7 of 136 tests expect other words from the Rust compiler than Rust stable uses. | `TRYBUILD=overwrite cargo test`, or one fixed version of Rust |

@@ -471,7 +471,7 @@ def test_a_program_that_only_starts_works(scripted: Callable[..., Report]) -> No
     ("says", "headline"),
     [
         ("[INFO] Tests are skipped.\n", "A fresh clone builds. Its settings skip the tests."),
-        ("[INFO] No tests to run.\n", "A fresh clone builds. It has no tests."),
+        ("[INFO] No tests to run.\n", "A fresh clone builds. Its tests were not run."),
         (
             "[INFO] No tests to run.\n[WARNING] Tests run: 3, Failures: 1, Errors: 0, Skipped: 0\n",
             "A fresh clone builds. 1 of 3 tests fails, and its own command accepts that.",
@@ -780,3 +780,22 @@ def test_an_add_on_for_comfyui_is_used_without_building_it(
     parts = scripted(MemoryTree(files), {"run build": [bad] * 4}).parts
 
     assert [part.verdict for part in parts if part.part.language == "node"] == [Verdict.UNKNOWN]
+
+
+def test_tests_that_were_not_run_are_not_called_missing(scripted: Callable[..., Report]) -> None:
+    files = {"package.json": '{"scripts": {"build": "tsc"}}', "src/a.spec.ts": "", "src/a.ts": ""}
+
+    part = scripted(MemoryTree(files), {}).parts[0]
+
+    assert part.verdict is Verdict.WORKS
+    assert part.headline == "A fresh clone builds. Its tests were not run."
+
+
+def test_tests_in_a_browser_may_fail_because_of_the_room(scripted: Callable[..., Report]) -> None:
+    files = {"package.json": '{"scripts": {"test": "vitest"}, "dependencies": {"a": "1"}}'}
+    bad = (1, " FAIL  lib (chromium) a.spec.ts > plays\nTests  7 failed | 219 passed (226)\n")
+
+    part = scripted(MemoryTree(files), {"npm test": [bad] * 4}).parts[0]
+
+    assert part.verdict is Verdict.UNKNOWN
+    assert part.headline == "7 of 226 tests fail, and the reason is not clear."
