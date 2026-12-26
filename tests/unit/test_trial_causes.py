@@ -847,6 +847,16 @@ CASES = {
         step="start",
         fault="known",
     ),
+    "CMake warns about one library and stops at another one": Case(
+        {"CMakeLists.txt": "project(a)\nfind_package(Eigen3)\nfind_package(PNG REQUIRED)\n"},
+        "CMake Warning at CMakeLists.txt:2 (find_package):\n  By not providing\n\n  Could not find "
+        'a package configuration file provided by "Eigen3" with\n  any of the names\n\n\n'
+        "CMake Error at /usr/share/cmake/FindPackageHandleStandardArgs.cmake:230 (message):\n"
+        "  Could NOT find PNG (missing: PNG_LIBRARY PNG_PNG_INCLUDE_DIR)\n",
+        "system-package",
+        "It needs the library PNG, and nothing tells people to install it.",
+        step="build",
+    ),
     "requirements that the README warns about": Case(
         {
             "requirements.txt": "numpy @ file:///tmp/build/numpy/work\n",
