@@ -849,6 +849,40 @@ def _told_together(e: Evidence, causes: list[Cause]) -> Cause | None:
     return None
 
 
+def _build_needs(e: Evidence) -> Cause | None:
+    """A package whose setup.py imports another one, which pip keeps away from it."""
+
+    match = re.search(
+        r"(?:/pip-build-env-|/builds-v0/)[\s\S]{0,2500}?"
+        r"ModuleNotFoundError: No module named '(?P<name>\w+)'",
+        e.output,
+    )
+    if match is None or match["name"] in STANDARD | {"pkg_resources", "setuptools"}:
+        return None
+    before = e.output[: match.start()]
+    named = re.findall(r"^\s*(?:Collecting |× Failed to build `)([\w.-]+)", before, re.MULTILINE)
+    who = named[-1] if named else "One of its packages"
+    package = package_for(match["name"])
+    if e.local or dict(e.part.env).get("UV_NO_BUILD_ISOLATION"):
+        return None
+    said = next(
+        (path for path, text in e.facts.recipes.items() if "--no-build-isolation" in text), None
+    )
+    return Cause(
+        "build-needs",
+        f"{who} needs {package} while it is built, "
+        + (f"as {said} says." if said else "but does not say so, and pip builds it without."),
+        "known" if said else "project",
+        fix=(f"pip install {package}", "pip install --no-build-isolation ..."),
+        subject=package,
+        repairs=(
+            *python_repair(e, package, "setuptools", "wheel"),
+            # For pip, "no" in the name of the variable already means that it is off.
+            Repair("variable", ("PIP_NO_BUILD_ISOLATION=0", "UV_NO_BUILD_ISOLATION=1")),
+        ),
+    )
+
+
 def _undeclared(e: Evidence) -> Cause | None:
     waiting: list[Cause] = []
     others: list[Cause] = []
@@ -2158,6 +2192,7 @@ RULES: Final = (
     _made_for_a_game,
     _language_data,
     _forgotten_list,
+    _build_needs,
     _undeclared,
     _optional,
     _go_sum,
