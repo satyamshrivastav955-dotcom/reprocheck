@@ -24,8 +24,9 @@ at random. The seed is written in the command, and nobody picks a project by han
 - Left out are only projects that the documentation says cannot be checked: apps for phones,
   game engines, graphics card code and microcontrollers.
   The script counted them while it drew: 5 for the development list (4 Android apps, 1 for
-  graphics cards) 19 for the held-out list (18 Android apps, 1 for
-  microcontrollers), 4 for the second practice list and 8 for the fresh list.
+  graphics cards), 19 for the held-out list (18 Android apps, 1 for microcontrollers), 4 for the
+  second practice list, 8 for the fresh list and 12 for the final list (8 Android apps, 1 iOS
+  app, 2 for graphics cards, 1 for microcontrollers).
 - [seen.txt](seen.txt) lists projects whose public workflow files were read while the tool was
   written. They cannot be chosen.
 - Every project is pinned to one commit.
@@ -40,7 +41,8 @@ too good to be a fair guess.
 | [practice.tsv](practice.tsv) | 60 | `choose.py practice --seed 3 --size 30` | The same, with projects that the tool had never met. First run: 82% got an answer. |
 | [held-out.tsv](held-out.tsv) | 100 | `choose.py held-out --seed 2 --size 50` | The first fair result. Its mistakes were then fixed, so later runs do not count. |
 | [practice-2.tsv](practice-2.tsv) | 50 | `choose.py practice-2 --seed 5 --size 25` | One more round of finding mistakes. |
-| [fresh.tsv](fresh.tsv) | 100 | `choose.py fresh --seed 4 --size 50` | The second fair result. The tool runs on it once, after the last change. |
+| [fresh.tsv](fresh.tsv) | 100 | `choose.py fresh --seed 4 --size 50` | The second fair result. Its mistakes were then fixed too. |
+| [final.tsv](final.tsv) | 100 | `choose.py final --seed 6 --size 50` | The last fair result. The tool runs on it once, and whatever comes out is published. |
 
 ## How it runs
 
@@ -50,7 +52,7 @@ memory), because it runs the code of strangers. A project gets 45 minutes.
 
 ## How it is counted
 
-- The **first run** on `held-out.tsv` counts. What gets better afterwards, because a mistake was
+- The **first run** on `held-out.tsv`, `fresh.tsv` and `final.tsv` counts. What gets better afterwards, because a mistake was
   found there, is reported next to it and not instead of it.
 - **WORKS is wrong** if a person who follows the README on a fresh computer, with the runtime
   that the result names, would not get this far.
@@ -130,3 +132,45 @@ ones. For that, [fresh.tsv](fresh.tsv) was drawn.
 | rezapaki1376/DIQ | WORKS | Its programs need packages that nobody lists. A new rule for notebooks in Colab excused them. |
 | threefish/XJ-Rule | BROKEN | 48 tests do fail, but not because of a variable named JNDI. |
 | Cryptodev0124/GSOI-presale | BROKEN | It cannot be installed, but because of an old node-sass and not because of a variable. |
+
+### First run on the fresh list, 26 December 2026
+
+100 projects that the tool had never met. **Neither goal was met.**
+
+| | Projects | Right | Wrong |
+| --- | ---: | ---: | ---: |
+| WORKS | 45 | 44 | 1 |
+| BROKEN | 33 | 17 | 16 |
+| COULDN'T TELL | 22 | | |
+
+78 of 100 got an answer, and 61 of these 78 were right. A WORKS could be trusted, and a BROKEN
+could not. stretchr/testify was rightly called WORKS, but with the words "12 of 484 tests fail",
+which was not true.
+
+All verdicts: [results/fresh-1.tsv](results/fresh-1.tsv), the hand-check:
+[results/fresh-1-checked.tsv](results/fresh-1-checked.tsv). The misses:
+
+| Project | Verdict | What was wrong |
+| --- | --- | --- |
+| rasbt/python-machine-learning-book | WORKS | Nothing was run at all, and its 22 notebooks were left out. |
+| distrochooser/distrochooser | BROKEN | doc/SETUP.md tells people to run yarn sdk-build first. That makes the missing folder. |
+| d8ahazard/sd_dreambooth_extension | BROKEN | It is an extension of the Stable Diffusion web UI, as the README says, and runs inside it. |
+| mps-youtube/yewtube | BROKEN | One test needs dbus-python, which PyPI has. The verdict said that no such package exists. |
+| NLP-LOVE/Introduction-NLP | BROKEN | Chapter 1 tells people to run pip install pyhanlp. Only the README was read. |
+| geoalchemy/geoalchemy2 | BROKEN | The tests talk to six databases, and the driver of one of them was not found. |
+| crytic/slither | BROKEN | The tests need the program vyper, which its CI installs. One file could not be loaded, and 7,280 tests were not run. |
+| c15t/c15t | BROKEN | Another step of the same workflow makes the missing file. |
+| rgthree/rgthree-comfy | BROKEN | People copy this add-on into ComfyUI. Its built files are in the repository. |
+| apache/flink-playgrounds | BROKEN | It runs in Docker, as the README says. The named package is not the reason. |
+| brenocq/implot3d | BROKEN | It is an add-on for Dear ImGui, as the README says. It is not built without it. |
+| solvespace/solvespace | BROKEN | It brings its own copy of Eigen. CMake only warned about it. |
+| YueJiang-nj/EyeFormer-UIST2024 | BROKEN | The README lists other steps and tells people not to install from this requirements.txt. |
+| stef4java/pi-backend | BROKEN | Its tests need MongoDB, MySQL and Redis, as the README says. |
+| Lautaro-Pietnechuk/Sistema-Contable-SA | BROKEN | Its test needs PostgreSQL. The verdict only guessed that something had to be started. |
+| Kirtmuna/AppleExtended | BROKEN | Its workflow names Java 25, and with that it builds. |
+| joshuapassos/dbranch-poc | BROKEN | It cannot be built, but because of the library libclang and not because of a variable. |
+
+Two rules came out of this. When half of the tests or more fail and nothing explains it, the
+verdict is now COULDN'T TELL: in a project that is alive, that means that something around the
+tests is missing. And more places count as documentation, such as a chapter of a book, a Makefile
+or the workflow of the project. Both make the tool say less, and what it says is more often true.
