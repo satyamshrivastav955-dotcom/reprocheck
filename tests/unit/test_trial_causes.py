@@ -827,6 +827,134 @@ CASES = {
         step="build",
         fault="room",
     ),
+    "library explained in a chapter": Case(
+        {"main.py": "import pyhanlp\n", "chapter/1.md": "\n   $ pip install pyhanlp\n"},
+        TRACE.format(file="main.py", line=1) + "ModuleNotFoundError: No module named 'pyhanlp'\n",
+        "not-installed",
+        "main.py:1 imports pyhanlp, and only chapter/1.md tells people to install it.",
+        step="start",
+        fault="known",
+    ),
+    "packages that only the container has": Case(
+        {
+            "main.py": "import pyflink\n",
+            "Dockerfile": "FROM apache/flink\n",
+            "README.md": "Start it with `docker compose up`.\n",
+        },
+        TRACE.format(file="main.py", line=1) + "ModuleNotFoundError: No module named 'pyflink'\n",
+        "not-installed",
+        "The project runs in the container of Dockerfile. Installed here: apache-flink.",
+        step="start",
+        fault="known",
+    ),
+    "requirements that the README warns about": Case(
+        {
+            "requirements.txt": "numpy @ file:///tmp/build/numpy/work\n",
+            "README.md": "There is also a `requirements.txt`. Please **don't** configure your "
+            "environment with this file.\n",
+        },
+        "ERROR: Could not install packages due to an OSError\n",
+        "own-computer-line",
+        "README.md tells people not to install from requirements.txt, and to follow its own steps.",
+        step="install",
+        fault="room",
+    ),
+    "C++ library that is a part of others": Case(
+        {
+            "implot.h": "",
+            "implot.cpp": "int main() {}\n",
+            "README.md": "An extension of Dear ImGui.\n",
+        },
+        "implot.h:37:10: fatal error: imgui.h: No such file or directory\n",
+        "library",
+        "implot.h:37 includes imgui.h, which comes from another library, as README.md says. This "
+        "check does not have it.",
+        step="build",
+        command="g++ -fsyntax-only implot.cpp",
+        fault="room",
+    ),
+    "library that bindgen loads": Case(
+        {"Cargo.toml": "[package]\nname = 'a'\n"},
+        "Unable to find libclang: set the `LIBCLANG_PATH` environment variable to a path\n",
+        "system-package",
+        "It needs the library libclang, and nothing tells people to install it.",
+        "Mention it in the README: sudo apt install libclang-dev",
+        step="build",
+    ),
+    "version that the workflow of the project names": Case(
+        {
+            "pom.xml": "",
+            ".github/workflows/ci.yml": "      java-version: '25'\n",
+        },
+        "Dependency requires at least JVM runtime version 25.\n",
+        "runtime-version",
+        "The project's build needs Java 25, not Java 21, as .github/workflows/ci.yml says.",
+        step="build",
+        fault="known",
+    ),
+    "code that a script of the package makes": Case(
+        {
+            "package.json": '{"scripts": {"build": "x", "sdk": "openapi generate -o ./sdk/"}}',
+            ".gitignore": "sdk\n",
+            "pages/a.vue": "",
+        },
+        "Could not resolve '../sdk' in pages/a.vue?vue&type=script&lang.ts\n",
+        "generated",
+        "pages/a.vue needs sdk, which a step of the project makes, as sdk in package.json shows. "
+        "This check did not run that step.",
+        step="build",
+        fault="room",
+    ),
+    "file that a script of the workflow makes": Case(
+        {
+            "scripts/plan.ts": "await Bun.write('ci-plan.json', text);\n",
+            "scripts/run.ts": "readFileSync('ci-plan.json')\n",
+            "package.json": '{"scripts": {"test": "x"}}',
+            ".gitignore": "ci-plan.json\n",
+        },
+        "Error: ENOENT: no such file or directory, open 'ci-plan.json'\n",
+        "generated",
+        "It needs ci-plan.json, which a step of the project makes, as scripts/plan.ts shows. This "
+        "check did not run that step.",
+        fault="room",
+    ),
+    "Go that is too old for a library": Case(
+        {"go.mod": "module a\n\ngo 1.24\n"},
+        "go: github.com/labstack/echo/v4 in ../vendor/modules.txt requires go >= 1.26.0 (running "
+        "go 1.24.13)\n",
+        "runtime-version",
+        "github.com/labstack/echo/v4 needs Go 1.26 or newer.",
+    ),
+    "damaged yarn.lock": Case(
+        {"package.json": '{"dependencies": {"left-pad": "1.0.0"}}', "yarn.lock": ""},
+        "error SyntaxError: Invalid value type 3293:0 in $PROJECT/yarn.lock\n",
+        "lockfile",
+        "yarn.lock is damaged, so Yarn cannot read it.",
+        step="install",
+    ),
+    "Gradle that is too new": Case(
+        {"build.gradle": ""},
+        "Found Gradle version Gradle 9.9.4. Versions Gradle 9.0 and newer are not supported yet.\n",
+        "room-version",
+        "Its build works only with Gradle 8 and older, and it brings no Gradle wrapper with the "
+        "right version.",
+        "Add the wrapper: gradle wrapper --gradle-version 8",
+        step="build",
+    ),
+    "uv that is too old": Case(
+        {"pyproject.toml": "[tool.uv]\nrequired-version = '>=0.13.5'\n"},
+        "error: Required uv version `>=0.13.5` does not match the running version `0.9.30`\n",
+        "room-version",
+        "It needs uv 0.13.5 or newer, and the clean room has an older one.",
+        step="install",
+        fault="room",
+    ),
+    "program that Java starts": Case(
+        {"pom.xml": ""},
+        'java.io.IOException: Cannot run program "ffmpeg": Exec failed, error: 2\n',
+        "system-package",
+        "It needs the program ffmpeg, and nothing tells people to install it.",
+    ),
     "Minecraft and a class inside another one": Case(
         {"build.gradle": "", "src/main/java/A.java": "import net.minecraft.world.Mob;\n"},
         "$PROJECT/src/main/java/A.java:9: error: package Mob does not exist\n"

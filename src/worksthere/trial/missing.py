@@ -63,7 +63,8 @@ _PATTERNS: Final[tuple[tuple[str, re.Pattern[str]], ...]] = tuple(
         ),
         (
             "node",
-            r"Could not resolve ['\"](?P<name>[^'\"\n]+)['\"](?: from ['\"]?(?P<user>[^'\"\s]+))?",
+            r"Could not resolve ['\"](?P<name>[^'\"\n]+)['\"]"
+            r"(?: (?:from|in) ['\"]?(?P<user>[^'\"\s?]+))?",
         ),
         ("node", r"Unable to resolve path to module '(?P<name>[^'\n]+)'"),
         ("file", r"ENOENT: no such file or directory, \w+ '(?P<name>[^'\n]+)'"),
@@ -187,6 +188,7 @@ _PATTERNS: Final[tuple[tuple[str, re.Pattern[str]], ...]] = tuple(
             r"(?:^|\s)(?:/bin/)?(?:ba|da)?sh: (?:line )?\d*:? ?(?P<name>[\w.+-]+): (?:not found|"
             r"No such file)",
         ),
+        ("program", r"Cannot run program \"(?P<name>[\w.+-]+)\""),
         ("program", r"env: ['‘](?P<name>[\w.+-]+)['’]: No such file"),
         ("program", r"[Ee]rror: (?P<name>(?:pg|mysql|gdal|krb5|geos)[_-]config) (?:executable )?"),
         ("program", r"make(?:\[\d+\])?: (?P<name>[\w.+-]+): No such file or directory"),

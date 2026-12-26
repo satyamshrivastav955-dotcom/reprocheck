@@ -111,7 +111,11 @@ def test_reads_the_summary(output: str, expected: tuple[int, int, int] | None) -
 def test_go_counts_packages_unless_it_names_tests() -> None:
     output = "ok  \ta/a\t0.1s\n?   \ta/b\t[no test files]\nFAIL\ta/c\t0.2s\nFAIL\n"
     assert count_tests(output) == Counts(1, 1, unit="packages")
-    assert count_tests("--- PASS: TestA (0.00s)\n--- FAIL: TestB (0.00s)\n") == Counts(1, 1)
+    assert count_tests("--- PASS: TestA (0.00s)\n--- FAIL: TestB (0.00s)\nFAIL\n") == Counts(1, 1)
+    # A library for tests lets tests fail on purpose, inside of others.
+    assert count_tests("--- FAIL: TestB (0s)\n--- PASS: TestA (0s)\nPASS\nok  \ta\t1s\n") == Counts(
+        1
+    )
 
 
 def test_text() -> None:

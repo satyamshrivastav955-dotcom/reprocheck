@@ -1050,6 +1050,9 @@ _ONLY_HERE: Final[frozenset[str]] = frozenset(
 )
 
 
+_NOTHING: Final = "was copied, and there was nothing to run."
+
+
 def judge(tree: Tree, report: PartReport) -> None:
     """Choose the verdict and say it in one sentence."""
 
@@ -1060,6 +1063,9 @@ def judge(tree: Tree, report: PartReport) -> None:
     if failed is None and not report.causes:
         report.verdict = Verdict.WORKS
         report.headline = _works(thing, does, report)
+        if report.headline.endswith(_NOTHING):
+            report.verdict = Verdict.UNKNOWN
+            report.headline = "It has no tests, and nothing else of it was run."
         return
     if report.causes:
         report.verdict = Verdict.BROKEN
@@ -1081,6 +1087,11 @@ def judge(tree: Tree, report: PartReport) -> None:
         if report.blocked is not None:
             report.verdict = Verdict.UNKNOWN
             report.headline = f"{some} {verb}. {report.blocked.headline}"
+        elif counts.failed * 2 >= counts.total or report.part.services:
+            # In a project that is alive, most tests pass.  When they do not, something around
+            # them is missing, such as a program that the check did not start.
+            report.verdict = Verdict.UNKNOWN
+            report.headline = f"{some} {verb}, and the reason is not clear."
         else:
             report.verdict = Verdict.BROKEN
             report.headline = f"{before}, but {some} {verb}." if before else f"{some} {verb}."
@@ -1142,7 +1153,7 @@ def _works(thing: str, does: list[str], report: PartReport) -> str:
         return f"{thing} {listed(does)}. {rest}"
     if "check" in passed:
         return f"Every file is valid. {rest}"
-    return f"{thing} was copied, and there was nothing to run."
+    return f"{thing} {_NOTHING}"
 
 
 # --- several attempts ------------------------------------------------------------------
@@ -1329,9 +1340,18 @@ def _check_part(tree: Tree, part: Part, settings: Settings, watch: Watch) -> Par
             report = second
             proven = _PROVEN | ({"not-committed"} if tree.own else set())
             certain = report.verified or any(cause.id in proven for cause in report.causes)
-            if report.verdict is Verdict.BROKEN and not certain:
+            unclear = report.verdict is Verdict.UNKNOWN and report.blocked is None
+            if (report.verdict is Verdict.BROKEN and not certain) or (unclear and report.failed):
                 # The project knows a way that works, and this was only a guess at it.
                 _doubt(report, source)
+    failed = report.failed
+    if failed is not None and failed.name == "build" and Facts(tree).comfy_nodes:
+        # Its finished files are in the repository, and people only copy it.
+        report.verdict, report.causes, report.reason = Verdict.UNKNOWN, [], None
+        report.headline = (
+            f"{failed.text} fails, but people use this add-on for ComfyUI without building it."
+        )
+        return report
     return _on_that_day(tree, report, settings, watch)
 
 

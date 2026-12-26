@@ -734,3 +734,31 @@ def test_changes_that_are_not_committed_are_mentioned(
     assert report.notes == [
         "1 file has changes that are not committed. They were checked as they are now."
     ]
+
+
+def test_when_most_tests_fail_something_around_them_is_missing(
+    scripted: Callable[..., Report],
+) -> None:
+    most = (1, "E   assert 1 == 2\n==== 3 failed, 1 passed in 0.10s ====\n")
+    some = (1, "E   assert 1 == 2\n==== 1 failed, 3 passed in 0.10s ====\n")
+
+    part = scripted(MemoryTree(PY), {"pytest": [most] * 4}).parts[0]
+    assert part.verdict is Verdict.UNKNOWN
+    assert part.headline == "3 of 4 tests fail, and the reason is not clear."
+
+    assert scripted(MemoryTree(PY), {"pytest": [some] * 4}).parts[0].verdict is Verdict.BROKEN
+
+
+def test_an_add_on_for_comfyui_is_used_without_building_it(
+    scripted: Callable[..., Report],
+) -> None:
+    files = {
+        "__init__.py": "NODE_CLASS_MAPPINGS = {}\n",
+        "package.json": '{"scripts": {"build": "tsc"}}',
+        "src/a.ts": "",
+    }
+    bad = (2, "src/a.ts(1,1): error TS2305: Module has no exported member 'A'.\n")
+
+    parts = scripted(MemoryTree(files), {"run build": [bad] * 4}).parts
+
+    assert [part.verdict for part in parts if part.part.language == "node"] == [Verdict.UNKNOWN]

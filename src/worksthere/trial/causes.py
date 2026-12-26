@@ -800,7 +800,9 @@ def _absent(e: Evidence, miss: Miss, absent: Absent) -> Cause | None:
     place_ = "git" if absent.reason == "left out" else "the repository"
     name = relative(miss.name, e.project)
     repairs = (Repair("files", (absent.actual,)),) if absent.reason == "left out" else ()
-    source = _made_from(e, absent.path) if absent.reason == "ignored" else None
+    source = None
+    if absent.reason == "ignored":
+        source = _made_from(e, absent.path) or _made_by(e, absent.path, where)
     if source is not None:
         return Cause(
             "generated",
@@ -869,6 +871,34 @@ def _made_from(e: Evidence, path: str) -> str | None:
         for other in e.facts.tree.entries:
             if _BUILDS.fullmatch(other) and folder in (e.facts.tree.text(other) or ""):
                 return other
+    return None
+
+
+def _made_by(e: Evidence, path: str, user: str) -> str | None:
+    """The script of the project, or of its workflow, that writes this file."""
+
+    base = re.escape(posixpath.basename(path))
+    folder, inner = e.facts.folder, relative(path, e.facts.folder)
+    manifest = e.facts.here.json("package.json")
+    scripts = manifest.get("scripts") if isinstance(manifest, dict) else None
+    output = re.compile(rf"(?:\s-o|--out\S*|>)[ =]*['\"]?(?:\./)?{re.escape(inner)}/?(?![\w.-])")
+    for name, command in scripts.items() if isinstance(scripts, dict) else ():
+        if output.search(str(command)):
+            where = "package.json" if folder == "." else f"{folder}/package.json"
+            return f"{name} in {where}"
+    if "." not in base:
+        return None
+    writes = re.compile(
+        r"\bwrite\w*\(|\.write\b|\btee\s|--out|\bdump\(|>\s*[\w./\"'$]", re.IGNORECASE
+    )
+    for other in e.facts.tree.entries:
+        if not re.match(r"(?:.*/)?(?:scripts?|tools|ci|\.github/workflows)/[^/]+$", other):
+            continue
+        if other == re.sub(r":\d+$", "", user):
+            continue
+        text = e.facts.tree.text(other) or ""
+        if re.search(rf"(?<![\w.-]){base}(?![\w-])", text) and writes.search(text):
+            return other
     return None
 
 
@@ -1178,7 +1208,8 @@ def _make_executable(e: Evidence, path: str) -> str:
 _NOT_VARIABLES: Final[frozenset[str]] = frozenset(
     """ERROR WARNING WARN FAILED FAILURE NOTE INFO DEBUG TODO NULL NONE HTTP HTTPS JSON URL API
     TRUE FALSE PATH HOME ASSERT EXPECTED ACTUAL FILE THE NOT AND FOR SQL GET POST PUT DELETE
-    ENOENT EACCES README LICENSE UTF ASCII HTML XML CSV PDF JAVA_HOME PYTHON""".split()
+    ENOENT EACCES README LICENSE UTF ASCII HTML XML CSV PDF JAVA_HOME PYTHON LIBCLANG_PATH
+    TF_ENABLE_ONEDNN_OPTS TF_CPP_MIN_LOG_LEVEL""".split()
 )
 _NAME: Final = r"['\"`]?(?P<{0}>[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+|[A-Z]{{4,}})['\"`]?"
 _VARIABLES: Final[tuple[re.Pattern[str], ...]] = tuple(
