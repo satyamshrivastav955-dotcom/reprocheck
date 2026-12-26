@@ -470,6 +470,20 @@ DOTNET: Final = Language(
 # --- C and C++ -------------------------------------------------------------------------
 
 
+def _prefers_make(folder: Folder) -> bool:
+    """Whether people build it with make, although there is a file for CMake too."""
+
+    own = folder.first("GNUmakefile", "Makefile", "makefile")
+    readme = folder.first("README.md", "README.rst", "README.txt", "README", "readme.md") or ""
+    said = folder.text(readme) or ""
+    if own is None or "cmake" in f"{folder.text(own)}{said}".lower():
+        return False
+    # Nobody but its author writes a GNUmakefile; a Makefile may be left from CMake.
+    return own == "GNUmakefile" or bool(
+        re.search(r"^[\s$>`]*make\b(?! sure)|`make\b|\bGNU make\b", said, re.M)
+    )
+
+
 def c(folder: Folder, hint: str = "") -> Part | None:
     part = Part(
         folder=folder.path,
@@ -481,7 +495,7 @@ def c(folder: Folder, hint: str = "") -> Part | None:
     )
     targets = make_targets(folder)
     test = next((name for name in ("test", "check", "tests") if name in targets), None)
-    if folder.first("CMakeLists.txt"):
+    if folder.first("CMakeLists.txt") and not _prefers_make(folder):
         part.manager, part.programs = "CMake", ("cmake",)
         part.packages += ["cmake", "ninja-build"]
         part.steps += [

@@ -102,7 +102,8 @@ _PREFIX: Final = re.compile(
       | (?:poetry|pdm|pipenv|rye|hatch|pixi)\s+run\s+(?:--\s+)?
       | (?:bundle\s+exec|corepack|npx(?:\s+(?:--yes|-y|--no-install|--no))?|bunx)\s+
       | (?:pnpm|yarn)\s+(?:exec|dlx)\s+
-      | (?:python|python3|py|coverage\s+run)\s+-m\s+
+      | (?:python[\d.]*|py)\s+(?:-[WX]\s*\S+\s+|-[BEIOPSbdsuv]+\s+)*-m\s+
+      | coverage\s+run\s+-m\s+
       | coverage\s+run\s+
       | (?:nice|timeout\s+\S+|retry(?:\s+-\S+\s+\S+)*)\s+
       )""",

@@ -1559,6 +1559,23 @@ CASES |= {
         "echo 14 > .nvmrc",
         step="install",
     ),
+    "PostgreSQL through a socket": Case(
+        {"requirements.txt": "psycopg2\n", "app.py": "import psycopg2\n"},
+        "django.db.utils.OperationalError: connection to server on socket "
+        '"/var/run/postgresql/.s.PGSQL.5432" failed: No such file or directory\n',
+        "service",
+        "It needs PostgreSQL on port 5432, and nothing tells people to start it.",
+        step="start",
+        command="python app.py",
+    ),
+    "cmake for a crate": Case(
+        {"Cargo.toml": "[package]\nname = 'a'\n"},
+        "  failed to execute command: No such file or directory (os error 2)\n"
+        "  is `cmake` not installed?\n",
+        "system-package",
+        "It needs the program cmake, which most computers have.",
+        fault="known",
+    ),
     "GTK without a screen": Case(
         {"Cargo.toml": "[package]\nname = 'a'\n"},
         'init_test failed: BoolError { message: "Failed to initialize GTK" }\n',
@@ -1674,6 +1691,12 @@ CASES |= {
         fault="known",
     ),
 }
+
+
+def test_an_environment_is_not_always_a_variable() -> None:
+    output = "  - @ConditionalOnJndi JNDI environment is not available (OnJndiCondition)\n"
+
+    assert explain({"pom.xml": "<project/>"}, output, step="test") is None
 
 
 @pytest.mark.parametrize("name", CASES)

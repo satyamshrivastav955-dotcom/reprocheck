@@ -123,6 +123,8 @@ KINDS = {
         "uv run --group test pytest",
         "poetry run pytest --cov",
         "coverage run -m pytest",
+        "uv run --no-sync python -Wd -m coverage run manage.py test -v2",
+        "python3.12 -X dev -m pytest",
         "xvfb-run -a pytest",
         "python manage.py test",
         "tox -e py312",

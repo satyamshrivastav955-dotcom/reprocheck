@@ -149,3 +149,9 @@ if __name__ == "__main__":
         content = "".join(f"--- {path}\n{text}" for path, text in item.files.items())
         written.append(f"=== {item.name}\n{content}--- plan\n{plan_of(item.files)}\n")
     EXAMPLES.write_text("\n".join(written), encoding="utf-8", newline="\n")
+
+
+def test_the_address_of_a_database_is_learned_from_the_workflow() -> None:
+    files = next(item.files for item in read_examples() if "unclear" in item.name)
+
+    assert dict(plan_part(MemoryTree(files)).env)["DATABASE_URL"].startswith("postgres://")

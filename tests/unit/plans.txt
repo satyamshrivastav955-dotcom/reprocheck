@@ -1256,6 +1256,49 @@ build: cmake -S . -B build
 build: cmake --build build --parallel
 test: ctest --test-dir build
 
+=== workflow with a database and steps that are unclear
+--- requirements.txt
+django
+psycopg2
+--- manage.py
+--- shop/tests.py
+def test(): pass
+--- .github/workflows/ci.yml
+on: push
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install -r requirements.txt
+      - run: ./tools/one
+      - run: ./tools/two
+      - run: python -Wd -m coverage run manage.py test
+        env:
+          DATABASE_URL: postgres://postgres@localhost/shop
+--- plan
+Python 3.12 · pip in ghcr.io/astral-sh/uv:python3.12-bookworm
+service: postgres:16
+tool: python -m venv /home/dev/venv
+install: pip install -r requirements.txt
+test: python manage.py test --noinput
+
+=== c make both
+--- CMakeLists.txt
+cmake_minimum_required(VERSION 3.16)
+--- GNUmakefile
+all: app
+test: app
+	./app
+--- main.c
+--- plan
+C · Make in buildpack-deps:noble
+build: make
+test: make test
+
 === c make
 --- Makefile
 all: app

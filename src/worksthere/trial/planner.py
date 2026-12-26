@@ -311,6 +311,11 @@ def _part(
     _learn(recipe, job, language.name, here)
     planned = None if options.windows else _from_job(recipe, job, here)
     if planned is None:
+        if job.services:
+            # Its tests say where the databases are, also when its other commands are unclear.
+            for line in job.of("test"):
+                if line.known:
+                    recipe.env = {**dict(line.env), **recipe.env}
         return recipe
     if is_partial(job) and recipe.tested:
         recipe.alternative = planned
