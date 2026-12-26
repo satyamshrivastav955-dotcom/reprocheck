@@ -857,6 +857,18 @@ CASES = {
         "It needs the library PNG, and nothing tells people to install it.",
         step="build",
     ),
+    "husky below the top of the repository": Case(
+        {
+            "web/package.json": '{"scripts": {"prepare": "husky install", "test": "x"}}',
+            "api/a.md": "",
+        },
+        "> husky install\n\n.git can't be found (see https://git.io/Jc3F9)\nnpm error code 1\n",
+        "git-hooks",
+        "web/package.json runs husky install, which fails in every folder that is not the top of "
+        "the repository.",
+        "npm install --save-dev husky@latest",
+        step="install",
+    ),
     "requirements that the README warns about": Case(
         {
             "requirements.txt": "numpy @ file:///tmp/build/numpy/work\n",

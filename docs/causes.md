@@ -44,6 +44,7 @@ The second row matters: a project that needs an API key and says so in its READM
 | `service` | It needs PostgreSQL on port 5432, and nothing tells people to start it. | Mention it, or add a compose.yml that starts it. |
 | `language-data` | app.py:3 needs the spaCy model en_core_web_sm, and nothing tells people to download it. | Mention the download command in the README. |
 | `lockfile` | go.sum does not match go.mod. | `go mod tidy` |
+| `git-hooks` | web/package.json runs husky install, which fails in every folder that is not the top of the repository. | A newer husky, or a script that goes to the top first |
 | `no-script` | package.json has no script named build:css. | Add it, or change the command that calls it. |
 | `conflict` | old-table needs react ^16.8.0, but the project uses another. | Update the packages, or allow the difference in .npmrc. |
 | `no-such-version` | requirements.txt:3 asks for numpy==1.16, which cannot be installed with Python 3.12. | Ask for a version that exists. |
